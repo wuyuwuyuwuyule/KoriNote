@@ -281,7 +281,7 @@ object RichTextWebViewPool {
     fun warmUp(context: Context) {
         val appCtx = context.applicationContext
         appContextRef = appCtx
-        val runWarmup = {
+        val runWarmup: () -> Unit = {
             if (idleEntry == null && activeCount == 0) {
                 runCatching {
                     idleEntry = createEntry(
@@ -379,7 +379,7 @@ object RichTextWebViewPool {
     }
 
     fun clearIdlePool() {
-        val clearAction = {
+        val clearAction: () -> Unit = {
             idleEntry?.let { entry ->
                 idleEntry = null
                 destroyEntry(entry)
