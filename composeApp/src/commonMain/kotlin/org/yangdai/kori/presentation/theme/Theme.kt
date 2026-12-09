@@ -1,6 +1,6 @@
 package org.yangdai.kori.presentation.theme
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -12,7 +12,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -22,10 +24,7 @@ import org.yangdai.kori.presentation.screen.settings.AppColor
 import org.yangdai.kori.presentation.screen.settings.AppFontFamily
 
 // 色彩过渡动画时长常量（毫秒）
-private const val COLOR_ANIMATION_DURATION = 700
-
-// 通过对象而不是变量来跟踪首次启动状态，避免多处状态不一致
-private var isFirstLaunch = true
+private const val COLOR_ANIMATION_DURATION = 500
 
 data class AppConfig(
     val darkMode: Boolean = false,
@@ -43,72 +42,91 @@ val LocalAppConfig = staticCompositionLocalOf { AppConfig() }
 private fun Color.darken(factor: Float): Color = lerp(this, Color.Black, factor)
 
 /**
- * 为颜色方案中的单个颜色创建动画
+ * 对两个颜色方案按进度做线性插值
  */
-@Composable
-private fun animateColor(targetValue: Color): Color =
-    animateColorAsState(
-        targetValue = targetValue,
-        animationSpec = tween(COLOR_ANIMATION_DURATION)
-    ).value
+private fun lerpColorScheme(
+    start: ColorScheme,
+    stop: ColorScheme,
+    fraction: Float
+): ColorScheme {
+    return ColorScheme(
+        primary = lerp(start.primary, stop.primary, fraction),
+        onPrimary = lerp(start.onPrimary, stop.onPrimary, fraction),
+        primaryContainer = lerp(start.primaryContainer, stop.primaryContainer, fraction),
+        onPrimaryContainer = lerp(start.onPrimaryContainer, stop.onPrimaryContainer, fraction),
+        inversePrimary = lerp(start.inversePrimary, stop.inversePrimary, fraction),
+        secondary = lerp(start.secondary, stop.secondary, fraction),
+        onSecondary = lerp(start.onSecondary, stop.onSecondary, fraction),
+        secondaryContainer = lerp(start.secondaryContainer, stop.secondaryContainer, fraction),
+        onSecondaryContainer = lerp(start.onSecondaryContainer, stop.onSecondaryContainer, fraction),
+        tertiary = lerp(start.tertiary, stop.tertiary, fraction),
+        onTertiary = lerp(start.onTertiary, stop.onTertiary, fraction),
+        tertiaryContainer = lerp(start.tertiaryContainer, stop.tertiaryContainer, fraction),
+        onTertiaryContainer = lerp(start.onTertiaryContainer, stop.onTertiaryContainer, fraction),
+        background = lerp(start.background, stop.background, fraction),
+        onBackground = lerp(start.onBackground, stop.onBackground, fraction),
+        surface = lerp(start.surface, stop.surface, fraction),
+        onSurface = lerp(start.onSurface, stop.onSurface, fraction),
+        surfaceVariant = lerp(start.surfaceVariant, stop.surfaceVariant, fraction),
+        onSurfaceVariant = lerp(start.onSurfaceVariant, stop.onSurfaceVariant, fraction),
+        surfaceTint = lerp(start.surfaceTint, stop.surfaceTint, fraction),
+        inverseSurface = lerp(start.inverseSurface, stop.inverseSurface, fraction),
+        inverseOnSurface = lerp(start.inverseOnSurface, stop.inverseOnSurface, fraction),
+        error = lerp(start.error, stop.error, fraction),
+        onError = lerp(start.onError, stop.onError, fraction),
+        errorContainer = lerp(start.errorContainer, stop.errorContainer, fraction),
+        onErrorContainer = lerp(start.onErrorContainer, stop.onErrorContainer, fraction),
+        outline = lerp(start.outline, stop.outline, fraction),
+        outlineVariant = lerp(start.outlineVariant, stop.outlineVariant, fraction),
+        scrim = lerp(start.scrim, stop.scrim, fraction),
+        surfaceBright = lerp(start.surfaceBright, stop.surfaceBright, fraction),
+        surfaceDim = lerp(start.surfaceDim, stop.surfaceDim, fraction),
+        surfaceContainer = lerp(start.surfaceContainer, stop.surfaceContainer, fraction),
+        surfaceContainerHigh = lerp(start.surfaceContainerHigh, stop.surfaceContainerHigh, fraction),
+        surfaceContainerHighest = lerp(start.surfaceContainerHighest, stop.surfaceContainerHighest, fraction),
+        surfaceContainerLow = lerp(start.surfaceContainerLow, stop.surfaceContainerLow, fraction),
+        surfaceContainerLowest = lerp(start.surfaceContainerLowest, stop.surfaceContainerLowest, fraction),
+        primaryFixed = lerp(start.primaryFixed, stop.primaryFixed, fraction),
+        primaryFixedDim = lerp(start.primaryFixedDim, stop.primaryFixedDim, fraction),
+        onPrimaryFixed = lerp(start.onPrimaryFixed, stop.onPrimaryFixed, fraction),
+        onPrimaryFixedVariant = lerp(start.onPrimaryFixedVariant, stop.onPrimaryFixedVariant, fraction),
+        secondaryFixed = lerp(start.secondaryFixed, stop.secondaryFixed, fraction),
+        secondaryFixedDim = lerp(start.secondaryFixedDim, stop.secondaryFixedDim, fraction),
+        onSecondaryFixed = lerp(start.onSecondaryFixed, stop.onSecondaryFixed, fraction),
+        onSecondaryFixedVariant = lerp(start.onSecondaryFixedVariant, stop.onSecondaryFixedVariant, fraction),
+        tertiaryFixed = lerp(start.tertiaryFixed, stop.tertiaryFixed, fraction),
+        tertiaryFixedDim = lerp(start.tertiaryFixedDim, stop.tertiaryFixedDim, fraction),
+        onTertiaryFixed = lerp(start.onTertiaryFixed, stop.onTertiaryFixed, fraction),
+        onTertiaryFixedVariant = lerp(start.onTertiaryFixedVariant, stop.onTertiaryFixedVariant, fraction)
+    )
+}
 
 /**
- * 为颜色方案创建平滑过渡动画
- * @param targetColorScheme 目标颜色方案
- * @return 具有动画效果的颜色方案
+ * 使用单个 Animatable 驱动整套 ColorScheme 过渡：
+ * 首帧零动画零协程开销，仅当主题或配色实际切换时才做平滑插值。
  */
 @Composable
-private fun animateColorSchemeAsState(targetColorScheme: ColorScheme): ColorScheme {
-    return ColorScheme(
-        primary = animateColor(targetColorScheme.primary),
-        onPrimary = animateColor(targetColorScheme.onPrimary),
-        primaryContainer = animateColor(targetColorScheme.primaryContainer),
-        onPrimaryContainer = animateColor(targetColorScheme.onPrimaryContainer),
-        inversePrimary = animateColor(targetColorScheme.inversePrimary),
-        secondary = animateColor(targetColorScheme.secondary),
-        onSecondary = animateColor(targetColorScheme.onSecondary),
-        secondaryContainer = animateColor(targetColorScheme.secondaryContainer),
-        onSecondaryContainer = animateColor(targetColorScheme.onSecondaryContainer),
-        tertiary = animateColor(targetColorScheme.tertiary),
-        onTertiary = animateColor(targetColorScheme.onTertiary),
-        tertiaryContainer = animateColor(targetColorScheme.tertiaryContainer),
-        onTertiaryContainer = animateColor(targetColorScheme.onTertiaryContainer),
-        background = animateColor(targetColorScheme.background),
-        onBackground = animateColor(targetColorScheme.onBackground),
-        surface = animateColor(targetColorScheme.surface),
-        onSurface = animateColor(targetColorScheme.onSurface),
-        surfaceVariant = animateColor(targetColorScheme.surfaceVariant),
-        onSurfaceVariant = animateColor(targetColorScheme.onSurfaceVariant),
-        surfaceTint = animateColor(targetColorScheme.surfaceTint),
-        inverseSurface = animateColor(targetColorScheme.inverseSurface),
-        inverseOnSurface = animateColor(targetColorScheme.inverseOnSurface),
-        error = animateColor(targetColorScheme.error),
-        onError = animateColor(targetColorScheme.onError),
-        errorContainer = animateColor(targetColorScheme.errorContainer),
-        onErrorContainer = animateColor(targetColorScheme.onErrorContainer),
-        outline = animateColor(targetColorScheme.outline),
-        outlineVariant = animateColor(targetColorScheme.outlineVariant),
-        scrim = animateColor(targetColorScheme.scrim),
-        surfaceBright = animateColor(targetColorScheme.surfaceBright),
-        surfaceDim = animateColor(targetColorScheme.surfaceDim),
-        surfaceContainer = animateColor(targetColorScheme.surfaceContainer),
-        surfaceContainerHigh = animateColor(targetColorScheme.surfaceContainerHigh),
-        surfaceContainerHighest = animateColor(targetColorScheme.surfaceContainerHighest),
-        surfaceContainerLow = animateColor(targetColorScheme.surfaceContainerLow),
-        surfaceContainerLowest = animateColor(targetColorScheme.surfaceContainerLowest),
-        primaryFixed = animateColor(targetColorScheme.primaryFixed),
-        primaryFixedDim = animateColor(targetColorScheme.primaryFixedDim),
-        onPrimaryFixed = animateColor(targetColorScheme.onPrimaryFixed),
-        onPrimaryFixedVariant = animateColor(targetColorScheme.onPrimaryFixedVariant),
-        secondaryFixed = animateColor(targetColorScheme.secondaryFixed),
-        secondaryFixedDim = animateColor(targetColorScheme.secondaryFixedDim),
-        onSecondaryFixed = animateColor(targetColorScheme.onSecondaryFixed),
-        onSecondaryFixedVariant = animateColor(targetColorScheme.onSecondaryFixedVariant),
-        tertiaryFixed = animateColor(targetColorScheme.tertiaryFixed),
-        tertiaryFixedDim = animateColor(targetColorScheme.tertiaryFixedDim),
-        onTertiaryFixed = animateColor(targetColorScheme.onTertiaryFixed),
-        onTertiaryFixedVariant = animateColor(targetColorScheme.onTertiaryFixedVariant)
-    )
+private fun rememberAnimatedColorScheme(targetColorScheme: ColorScheme): ColorScheme {
+    var fromScheme by remember { mutableStateOf(targetColorScheme) }
+    var toScheme by remember { mutableStateOf(targetColorScheme) }
+    val progress = remember { Animatable(1f) }
+
+    LaunchedEffect(targetColorScheme) {
+        if (targetColorScheme == toScheme) return@LaunchedEffect
+        fromScheme = lerpColorScheme(fromScheme, toScheme, progress.value)
+        toScheme = targetColorScheme
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = COLOR_ANIMATION_DURATION)
+        )
+    }
+
+    val fraction = progress.value
+    return remember(fromScheme, toScheme, fraction) {
+        if (fraction >= 1f) toScheme
+        else lerpColorScheme(fromScheme, toScheme, fraction)
+    }
 }
 
 /**
@@ -165,12 +183,8 @@ fun ExpressiveTheme(
     customFontPath: String = "",
     content: @Composable () -> Unit
 ) {
-    // 首次启动，直接使用目标颜色方案，不使用动画
-    val colorScheme = if (isFirstLaunch) targetColorScheme
-    else animateColorSchemeAsState(targetColorScheme)
-
-    // 标记首次启动已完成
-    LaunchedEffect(Unit) { isFirstLaunch = false }
+    // 首帧零动画直接渲染目标颜色方案；后续切换主题时通过单 Animatable 平滑过渡
+    val colorScheme = rememberAnimatedColorScheme(targetColorScheme)
 
     // 仅在深色模式下处理AMOLED选项
     val finalColorScheme = if (darkMode) {

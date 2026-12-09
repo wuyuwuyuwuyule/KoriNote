@@ -9,7 +9,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,10 +31,10 @@ import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.presentation.component.TooltipIconButton
 import org.yangdai.kori.presentation.component.dialog.WarningDialog
 import org.yangdai.kori.presentation.component.main.AdaptiveNavigationDrawerLayout
-import org.yangdai.kori.presentation.component.main.DrawerItem
 import org.yangdai.kori.presentation.component.main.DrawerState
 import org.yangdai.kori.presentation.component.main.MainScreenContent
 import org.yangdai.kori.presentation.component.main.NavigationDrawerContent
+import org.yangdai.kori.presentation.component.main.rememberInteractiveDrawerState
 import org.yangdai.kori.presentation.navigation.Screen
 import org.yangdai.kori.presentation.util.AppLockManager
 import org.yangdai.kori.presentation.util.rememberIsScreenWidthExpanded
@@ -47,7 +46,7 @@ fun MainScreen(
 ) {
     val scope = rememberCoroutineScope()
     val isWideScreen = rememberIsScreenWidthExpanded()
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val drawerState = rememberInteractiveDrawerState(initialValue = DrawerValue.Closed)
 
     // Persistent drawer/folder state stored in MainViewModel (prevents reset on back navigation)
     val currentDrawerItem by viewModel.currentDrawerItem.collectAsStateWithLifecycle()
@@ -65,11 +64,6 @@ fun MainScreen(
     AdaptiveNavigationDrawerLayout(
         showPermanentDrawer = isWideScreen,
         drawerState = drawerState,
-        // Allow swipe-to-open drawer when on 全部 / 最近删除, and swipe-to-close when open;
-        // on custom folder pages, keep drawer gesture off so HorizontalPager swipes cleanly.
-        gesturesEnabled = drawerState.isOpen ||
-            currentDrawerItem == DrawerItem.AllNotes ||
-            currentDrawerItem is DrawerItem.Trash,
         drawerContent = {
             NavigationDrawerContent(
                 drawerState = DrawerState(
@@ -112,12 +106,8 @@ fun MainScreen(
         MainScreenContent(
             viewModel = viewModel,
             currentDrawerItem = currentDrawerItem,
+            drawerState = drawerState,
             onSelectDrawerItem = { viewModel.selectDrawerItem(it) },
-            onOpenDrawer = {
-                if (!isWideScreen) {
-                    scope.launch { drawerState.open() }
-                }
-            },
             navigateToScreen = navigateToScreen,
             navigationIcon = {
                 if (!isWideScreen) {

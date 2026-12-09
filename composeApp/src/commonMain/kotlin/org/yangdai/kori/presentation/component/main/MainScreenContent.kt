@@ -10,7 +10,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.clearText
@@ -87,13 +91,16 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastRoundToInt
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.delete
@@ -155,6 +162,104 @@ operator fun Digit.compareTo(other: Digit): Int {
     return fullNumber.compareTo(other.fullNumber)
 }
 
+private class DrawerPullNestedScrollConnection(
+    private val pagerState: PagerState,
+    private val drawerState: InteractiveDrawerState,
+    private val scope: CoroutineScope,
+    private val velocityThresholdPx: Float,
+    private val isRtl: Boolean,
+    private val isWideScreenProvider: () -> Boolean,
+    private val isSelectionModeProvider: () -> Boolean
+) : NestedScrollConnection {
+    private var gestureLockedToDrawer = false
+    private var gestureLockedToPager = false
+
+    fun resetLocks() {
+        gestureLockedToDrawer = false
+        gestureLockedToPager = false
+    }
+
+    private fun isAtStartOfAllPage(): Boolean =
+        !isWideScreenProvider() &&
+            !isSelectionModeProvider() &&
+            pagerState.currentPage == 0 &&
+            pagerState.currentPageOffsetFraction <= 0.001f
+
+    override fun onPreScroll(
+        available: Offset,
+        source: NestedScrollSource
+    ): Offset {
+        if (source != NestedScrollSource.UserInput) {
+            return Offset.Zero
+        }
+
+        val directionalX = if (isRtl) -available.x else available.x
+        if (directionalX == 0f) {
+            return Offset.Zero
+        }
+
+        if (gestureLockedToDrawer && !drawerState.isNestedScrollDragging) {
+            gestureLockedToDrawer = false
+        }
+
+        // Once this gesture engaged the drawer, lock ALL horizontal deltas (right & left)
+        // to the drawer until pointer up so dragging back left never leaks to HorizontalPager.
+        if (gestureLockedToDrawer) {
+            drawerState.dispatchRawDelta(directionalX)
+            return Offset(available.x, 0f)
+        }
+
+        // If drawer is not fully closed, prevent HorizontalPager from moving underneath
+        if (!drawerState.isFullyClosed) {
+            gestureLockedToDrawer = true
+            drawerState.beginNestedDrag()
+            drawerState.dispatchRawDelta(directionalX)
+            return Offset(available.x, 0f)
+        }
+
+        // Keep gestures that started as folder swipes strictly on HorizontalPager
+        if (gestureLockedToPager) {
+            return Offset.Zero
+        }
+
+        if (isAtStartOfAllPage()) {
+            if (directionalX > 0f && abs(available.x) >= abs(available.y)) {
+                gestureLockedToDrawer = true
+                drawerState.beginNestedDrag()
+                drawerState.dispatchRawDelta(directionalX)
+                return Offset(available.x, 0f)
+            } else if (directionalX < 0f && abs(available.x) >= abs(available.y)) {
+                gestureLockedToPager = true
+                return Offset.Zero
+            }
+        } else if (abs(available.x) >= abs(available.y)) {
+            gestureLockedToPager = true
+        }
+
+        return Offset.Zero
+    }
+
+    override suspend fun onPreFling(available: Velocity): Velocity {
+        val wasLockedToDrawer = gestureLockedToDrawer
+        resetLocks()
+        if (wasLockedToDrawer || drawerState.isNestedScrollDragging) {
+            val directionalVelocity = if (isRtl) -available.x else available.x
+            drawerState.finishNestedDrag(
+                scope = scope,
+                velocityPx = directionalVelocity,
+                velocityThresholdPx = velocityThresholdPx
+            )
+            return available
+        }
+        return Velocity.Zero
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        resetLocks()
+        return Velocity.Zero
+    }
+}
+
 @OptIn(
     ExperimentalComposeUiApi::class, ExperimentalMaterial3Api::class,
     ExperimentalMaterial3ExpressiveApi::class
@@ -163,8 +268,8 @@ operator fun Digit.compareTo(other: Digit): Int {
 fun MainScreenContent(
     viewModel: MainViewModel,
     currentDrawerItem: DrawerItem,
+    drawerState: InteractiveDrawerState,
     onSelectDrawerItem: (DrawerItem) -> Unit,
-    onOpenDrawer: () -> Unit,
     navigateToScreen: (Screen) -> Unit,
     navigationIcon: @Composable () -> Unit
 ) {
@@ -585,14 +690,51 @@ fun MainScreenContent(
                         else RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
                     )
             ) {
+                val density = LocalDensity.current
+                val layoutDirection = LocalLayoutDirection.current
+                val velocityThresholdPx = with(density) { 400.dp.toPx() }
+
                 if (currentDrawerItem is DrawerItem.Trash) {
                     val trashNotes by viewModel.trashNotes.collectAsStateWithLifecycle()
-                    Page(
-                        notes = trashNotes.first,
-                        selectedNotes = selectedNotes,
-                        noteItemProperties = noteItemProperties,
-                        isSelectionMode = isSelectionMode
-                    )
+                    var trashPullingDrawer by remember { mutableStateOf(false) }
+                    val trashDragState = rememberDraggableState { delta ->
+                        if (trashPullingDrawer) {
+                            drawerState.dispatchRawDelta(delta)
+                        } else if (delta > 0f && !isWideScreen && !isSelectionMode) {
+                            trashPullingDrawer = true
+                            drawerState.beginNestedDrag()
+                            drawerState.dispatchRawDelta(delta)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .draggable(
+                                orientation = Orientation.Horizontal,
+                                state = trashDragState,
+                                enabled = !isWideScreen &&
+                                    !isSelectionMode &&
+                                    (drawerState.isFullyClosed || drawerState.isNestedScrollDragging),
+                                reverseDirection = layoutDirection == LayoutDirection.Rtl,
+                                onDragStopped = { velocity ->
+                                    if (trashPullingDrawer) {
+                                        trashPullingDrawer = false
+                                        drawerState.finishNestedDrag(
+                                            scope = scope,
+                                            velocityPx = velocity,
+                                            velocityThresholdPx = velocityThresholdPx
+                                        )
+                                    }
+                                }
+                            )
+                    ) {
+                        Page(
+                            notes = trashNotes.first,
+                            selectedNotes = selectedNotes,
+                            noteItemProperties = noteItemProperties,
+                            isSelectionMode = isSelectionMode
+                        )
+                    }
                 } else {
                     val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
                     val uncategorizedNotes by viewModel.uncategorizedNotes.collectAsStateWithLifecycle()
@@ -623,65 +765,45 @@ fun MainScreenContent(
 
                     val latestCurrentDrawerItem by rememberUpdatedState(currentDrawerItem)
                     val latestPagerTabs by rememberUpdatedState(pagerTabs)
-                    val latestOnOpenDrawer by rememberUpdatedState(onOpenDrawer)
                     val latestIsSelectionMode by rememberUpdatedState(isSelectionMode)
                     val latestIsWideScreen by rememberUpdatedState(isWideScreen)
-                    val density = LocalDensity.current
+                    val isRtl = layoutDirection == LayoutDirection.Rtl
 
-                    // Allow swiping left-to-right on the "全部" (page 0) tab to open the left drawer
-                    val drawerPullConnection = remember(folderPagerState, density) {
-                        val openThresholdPx = with(density) { 48.dp.toPx() }
-                        val flingMinDragPx = with(density) { 8.dp.toPx() }
-                        var overdragX = 0f
-                        var triggeredInGesture = false
+                    // 1:1 interactive drawer pull on Page 0 ("全部") with strict gesture lock
+                    val drawerPullConnection = remember(
+                        folderPagerState,
+                        drawerState,
+                        scope,
+                        velocityThresholdPx,
+                        isRtl
+                    ) {
+                        DrawerPullNestedScrollConnection(
+                            pagerState = folderPagerState,
+                            drawerState = drawerState,
+                            scope = scope,
+                            velocityThresholdPx = velocityThresholdPx,
+                            isRtl = isRtl,
+                            isWideScreenProvider = { latestIsWideScreen },
+                            isSelectionModeProvider = { latestIsSelectionMode }
+                        )
+                    }
 
-                        object : NestedScrollConnection {
-                            private fun canPullDrawer(): Boolean =
-                                !latestIsWideScreen &&
-                                    !latestIsSelectionMode &&
-                                    folderPagerState.currentPage == 0 &&
-                                    folderPagerState.currentPageOffsetFraction <= 0.001f
-
-                            override fun onPreScroll(
-                                available: Offset,
-                                source: NestedScrollSource
-                            ): Offset {
-                                if (source != NestedScrollSource.UserInput || !canPullDrawer()) {
-                                    overdragX = 0f
-                                    triggeredInGesture = false
-                                    return Offset.Zero
-                                }
-                                if (available.x > 0f && abs(available.x) > abs(available.y)) {
-                                    if (!triggeredInGesture) {
-                                        overdragX += available.x
-                                        if (overdragX >= openThresholdPx) {
-                                            overdragX = 0f
-                                            triggeredInGesture = true
-                                            latestOnOpenDrawer()
-                                        }
+                    // Safety net: if a HorizontalPager drag is cancelled without onPreFling, settle drawer cleanly
+                    LaunchedEffect(folderPagerState, drawerPullConnection) {
+                        snapshotFlow { folderPagerState.isScrollInProgress }
+                            .distinctUntilChanged()
+                            .collect { inProgress ->
+                                if (!inProgress) {
+                                    drawerPullConnection.resetLocks()
+                                    if (drawerState.isNestedScrollDragging) {
+                                        drawerState.finishNestedDrag(
+                                            scope = scope,
+                                            velocityPx = 0f,
+                                            velocityThresholdPx = velocityThresholdPx
+                                        )
                                     }
-                                    return Offset(available.x, 0f)
                                 }
-                                if (available.x < 0f && overdragX > 0f) {
-                                    val reclaimed = (-available.x).coerceAtMost(overdragX)
-                                    overdragX -= reclaimed
-                                    return Offset(-reclaimed, 0f)
-                                }
-                                return Offset.Zero
                             }
-
-                            override suspend fun onPreFling(available: Velocity): Velocity {
-                                val dragged = overdragX
-                                val alreadyTriggered = triggeredInGesture
-                                overdragX = 0f
-                                triggeredInGesture = false
-                                if (!alreadyTriggered && canPullDrawer() && dragged >= flingMinDragPx && available.x > 350f) {
-                                    latestOnOpenDrawer()
-                                    return available
-                                }
-                                return Velocity.Zero
-                            }
-                        }
                     }
 
                     // Sync external selection (FolderFilterBar pill tap or left drawer) -> HorizontalPager
@@ -757,7 +879,8 @@ fun MainScreenContent(
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .nestedScroll(drawerPullConnection),
-                                userScrollEnabled = !isSelectionMode,
+                                userScrollEnabled = !isSelectionMode &&
+                                    (drawerState.isFullyClosed || drawerState.isNestedScrollDragging),
                                 beyondViewportPageCount = 1,
                                 key = { index -> pagerTabs.getOrNull(index)?.id ?: index.toString() }
                             ) { pageIndex ->

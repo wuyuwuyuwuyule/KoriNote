@@ -47,7 +47,9 @@ actual fun KoriTheme(
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkMode
+            val insetsController = WindowCompat.getInsetsController(window, view)
+            insetsController.isAppearanceLightStatusBars = !darkMode
+            insetsController.isAppearanceLightNavigationBars = !darkMode
         }
     }
 

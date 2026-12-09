@@ -441,6 +441,16 @@ class MainViewModel(
 
     /*----*/
 
+    private val initialStylePaneState: StylePaneState = StylePaneState(
+        theme = AppTheme.fromInt(dataStoreRepository.getInt(Constants.Preferences.APP_THEME, 0)),
+        color = AppColor.fromInt(dataStoreRepository.getInt(Constants.Preferences.APP_COLOR, 0)),
+        isAppInAmoledMode = dataStoreRepository.getBoolean(Constants.Preferences.IS_APP_IN_AMOLED_MODE, false),
+        fontSize = dataStoreRepository.getFloat(Constants.Preferences.FONT_SIZE, 1f).coerceIn(0.85f, 1.50f),
+        fontFamily = AppFontFamily.fromInt(dataStoreRepository.getInt(Constants.Preferences.FONT_FAMILY, 0)),
+        customFontPath = dataStoreRepository.getString(Constants.Preferences.CUSTOM_FONT_PATH, ""),
+        customFontName = dataStoreRepository.getString(Constants.Preferences.CUSTOM_FONT_NAME, "")
+    )
+
     val stylePaneState = combine(
         combine(
             dataStoreRepository.intFlow(Constants.Preferences.APP_THEME),
@@ -468,7 +478,7 @@ class MainViewModel(
             customFontPath = customFontPath,
             customFontName = customFontName
         )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, StylePaneState())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, initialStylePaneState)
 
     val securityPaneState = combine(
         dataStoreRepository.booleanFlow(Constants.Preferences.IS_SCREEN_PROTECTED),

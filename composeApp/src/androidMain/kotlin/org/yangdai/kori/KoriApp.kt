@@ -6,17 +6,29 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.core.net.toUri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.koin.android.ext.koin.androidContext
 import org.yangdai.kori.data.di.initKoin
 import org.yangdai.kori.presentation.util.Constants
 
 class KoriApp : Application() {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         initKoin {
             androidContext(this@KoriApp)
         }
 
+        appScope.launch {
+            registerDynamicShortcuts()
+        }
+    }
+
+    private fun registerDynamicShortcuts() {
         // Note shortcut (Rich Text default)
         val noteShortcut = ShortcutInfoCompat.Builder(applicationContext, "id_rich_text")
             .setShortLabel(getString(R.string.new_rich_text))
@@ -82,10 +94,12 @@ class KoriApp : Application() {
             )
             .build()
 
-        ShortcutManagerCompat.removeAllDynamicShortcuts(applicationContext)
-        ShortcutManagerCompat.pushDynamicShortcut(applicationContext, noteShortcut)
-        ShortcutManagerCompat.pushDynamicShortcut(applicationContext, noteMarkdownShortcut)
-        ShortcutManagerCompat.pushDynamicShortcut(applicationContext, noteTodoShortcut)
-        ShortcutManagerCompat.pushDynamicShortcut(applicationContext, noteDrawingShortcut)
+        runCatching {
+            ShortcutManagerCompat.removeAllDynamicShortcuts(applicationContext)
+            ShortcutManagerCompat.pushDynamicShortcut(applicationContext, noteShortcut)
+            ShortcutManagerCompat.pushDynamicShortcut(applicationContext, noteMarkdownShortcut)
+            ShortcutManagerCompat.pushDynamicShortcut(applicationContext, noteTodoShortcut)
+            ShortcutManagerCompat.pushDynamicShortcut(applicationContext, noteDrawingShortcut)
+        }
     }
 }
