@@ -25,6 +25,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
@@ -40,9 +43,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -57,6 +63,7 @@ import org.yangdai.kori.presentation.theme.AppConfig
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import kotlin.math.roundToInt
 
 private const val RICH_EDITOR_ENTRY_URL =
     "https://${WebViewAssetLoader.DEFAULT_DOMAIN}/assets/rich-editor/index.html"
@@ -278,6 +285,11 @@ actual fun RichTextEditor(
                 }
                 addJavascriptInterface(jsBridge, "AndroidBridge")
                 this.webViewClient = webViewClient
+                // Consume IME & navigationBars WindowInsets on WebView so Chromium never
+                // shrinks visualViewport independently before/during the IME animation.
+                ViewCompat.setOnApplyWindowInsetsListener(this) { _, _ ->
+                    WindowInsetsCompat.CONSUMED
+                }
                 webView = this
                 loadUrl(RICH_EDITOR_ENTRY_URL)
             }
@@ -285,6 +297,11 @@ actual fun RichTextEditor(
         update = { wv ->
             wv.setBackgroundColor(styles.backgroundColorInt)
         }
+    )
+
+    RichEditorInsetsBridge(
+        webView = webView,
+        isEditorReady = isEditorReady
     )
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -437,6 +454,38 @@ actual fun RichTextEditor(
             imageUrl = url,
             onDismissRequest = { clickedImageUrl = null }
         )
+    }
+}
+
+@Composable
+private fun RichEditorInsetsBridge(
+    webView: WebView?,
+    isEditorReady: Boolean
+) {
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val navBarInsets = WindowInsets.navigationBars
+
+    LaunchedEffect(webView, isEditorReady, density) {
+        val wv = webView ?: return@LaunchedEffect
+        if (!isEditorReady) return@LaunchedEffect
+        var lastBottomPx = -1
+        var lastNavPx = -1
+        snapshotFlow {
+            val imePx = imeInsets.getBottom(density)
+            val navPx = navBarInsets.getBottom(density)
+            Pair(maxOf(imePx, navPx), navPx)
+        }.collect { (bottomPx, navPx) ->
+            if (bottomPx == lastBottomPx && navPx == lastNavPx) return@collect
+            lastBottomPx = bottomPx
+            lastNavPx = navPx
+            val bottomCss = ((bottomPx * 100f) / density.density).roundToInt() / 100f
+            val navCss = ((navPx * 100f) / density.density).roundToInt() / 100f
+            wv.evaluateJavascript(
+                "window.KoriEditor&&window.KoriEditor.setBottomInset($bottomCss,$navCss);",
+                null
+            )
+        }
     }
 }
 

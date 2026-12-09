@@ -32,6 +32,7 @@ import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.presentation.component.TooltipIconButton
 import org.yangdai.kori.presentation.component.dialog.WarningDialog
 import org.yangdai.kori.presentation.component.main.AdaptiveNavigationDrawerLayout
+import org.yangdai.kori.presentation.component.main.DrawerItem
 import org.yangdai.kori.presentation.component.main.DrawerState
 import org.yangdai.kori.presentation.component.main.MainScreenContent
 import org.yangdai.kori.presentation.component.main.NavigationDrawerContent
@@ -64,9 +65,11 @@ fun MainScreen(
     AdaptiveNavigationDrawerLayout(
         showPermanentDrawer = isWideScreen,
         drawerState = drawerState,
-        // Disable edge-swipe drawer when closed so HorizontalPager can swipe folders smoothly,
-        // while still allowing swipe-to-close once the drawer is open.
-        gesturesEnabled = drawerState.isOpen,
+        // Allow swipe-to-open drawer when on 全部 / 最近删除, and swipe-to-close when open;
+        // on custom folder pages, keep drawer gesture off so HorizontalPager swipes cleanly.
+        gesturesEnabled = drawerState.isOpen ||
+            currentDrawerItem == DrawerItem.AllNotes ||
+            currentDrawerItem is DrawerItem.Trash,
         drawerContent = {
             NavigationDrawerContent(
                 drawerState = DrawerState(
@@ -110,6 +113,11 @@ fun MainScreen(
             viewModel = viewModel,
             currentDrawerItem = currentDrawerItem,
             onSelectDrawerItem = { viewModel.selectDrawerItem(it) },
+            onOpenDrawer = {
+                if (!isWideScreen) {
+                    scope.launch { drawerState.open() }
+                }
+            },
             navigateToScreen = navigateToScreen,
             navigationIcon = {
                 if (!isWideScreen) {

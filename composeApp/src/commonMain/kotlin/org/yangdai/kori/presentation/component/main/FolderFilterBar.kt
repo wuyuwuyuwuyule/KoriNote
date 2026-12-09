@@ -1,6 +1,5 @@
 package org.yangdai.kori.presentation.component.main
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,8 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,12 +25,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,6 +47,7 @@ import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.defaultFolderColor
 import org.yangdai.kori.presentation.theme.LocalAppConfig
+import kotlin.math.abs
 
 private val PillPinYellow = Color(0xFFF5A623)
 
@@ -51,6 +55,7 @@ private val PillPinYellow = Color(0xFFF5A623)
 fun FolderFilterBar(
     foldersWithNoteCounts: List<FolderDao.FolderWithNoteCount>,
     selectedDrawerItem: DrawerItem,
+    pagerState: PagerState? = null,
     onSelectAll: () -> Unit,
     onSelectUncategorized: () -> Unit,
     onSelectFolder: (FolderEntity) -> Unit,
@@ -65,25 +70,49 @@ fun FolderFilterBar(
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
 
-    LaunchedEffect(selectedDrawerItem, foldersWithNoteCounts) {
-        val targetIndex = when (selectedDrawerItem) {
-            DrawerItem.AllNotes -> 1
-            DrawerItem.Uncategorized -> 2
-            is DrawerItem.Folder -> {
-                val idx = foldersWithNoteCounts.indexOfFirst { it.folder.id == selectedDrawerItem.folder.id }
-                if (idx >= 0) idx + 3 else 1
-            }
+    // Tab order: 0 = 全部, 1..N = 自定义文件夹, N+1 = 未分类
+    val activeTabIndex by remember(pagerState, selectedDrawerItem, foldersWithNoteCounts) {
+        derivedStateOf {
+            if (pagerState != null) {
+                pagerState.targetPage
+            } else {
+                when (selectedDrawerItem) {
+                    DrawerItem.AllNotes -> 0
+                    is DrawerItem.Folder -> {
+                        val idx = foldersWithNoteCounts.indexOfFirst { it.folder.id == selectedDrawerItem.folder.id }
+                        if (idx >= 0) idx + 1 else 0
+                    }
 
-            else -> 1
+                    DrawerItem.Uncategorized -> foldersWithNoteCounts.size + 1
+                    else -> 0
+                }
+            }
         }
-        val visibleItems = listState.layoutInfo.visibleItemsInfo
-        val isFullyVisible = visibleItems.any {
-            it.index == targetIndex &&
-                it.offset >= listState.layoutInfo.viewportStartOffset &&
-                it.offset + it.size <= listState.layoutInfo.viewportEndOffset
+    }
+
+    LaunchedEffect(activeTabIndex, foldersWithNoteCounts.size) {
+        // LazyRow index 0 is the manage-folders icon button, so tab i maps to list index i + 1
+        val targetListIndex = activeTabIndex + 1
+        if (targetListIndex <= 1) {
+            if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                listState.animateScrollToItem(0)
+            }
+            return@LaunchedEffect
         }
-        if (!isFullyVisible) {
-            listState.animateScrollToItem(targetIndex)
+        val layoutInfo = listState.layoutInfo
+        val viewportStart = layoutInfo.viewportStartOffset
+        val viewportEnd = layoutInfo.viewportEndOffset
+        val viewportWidth = (viewportEnd - viewportStart).coerceAtLeast(0)
+        val margin = (viewportWidth * 0.12f).toInt()
+        val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetListIndex }
+        val isComfortablyVisible = itemInfo != null &&
+            itemInfo.offset >= viewportStart + margin &&
+            itemInfo.offset + itemInfo.size <= viewportEnd - margin
+        if (!isComfortablyVisible) {
+            listState.animateScrollToItem(
+                index = targetListIndex,
+                scrollOffset = -(viewportWidth / 3)
+            )
         }
     }
 
@@ -126,7 +155,9 @@ fun FolderFilterBar(
         item(key = "all_notes_pill") {
             FolderFilterPill(
                 label = stringResource(Res.string.all_pill),
-                selected = selectedDrawerItem == DrawerItem.AllNotes,
+                tabIndex = 0,
+                pagerState = pagerState,
+                fallbackSelected = selectedDrawerItem == DrawerItem.AllNotes,
                 accentDotColor = null,
                 isPinned = false,
                 unselectedContainerColor = unselectedContainerColor,
@@ -134,21 +165,10 @@ fun FolderFilterBar(
             )
         }
 
-        item(key = "uncategorized_pill") {
-            FolderFilterPill(
-                label = stringResource(Res.string.uncategorized),
-                selected = selectedDrawerItem == DrawerItem.Uncategorized,
-                accentDotColor = null,
-                isPinned = false,
-                unselectedContainerColor = unselectedContainerColor,
-                onClick = onSelectUncategorized
-            )
-        }
-
-        items(
+        itemsIndexed(
             items = foldersWithNoteCounts,
-            key = { it.folder.id }
-        ) { item ->
+            key = { _, item -> item.folder.id }
+        ) { index, item ->
             val dotColor = if (item.folder.colorValue != defaultFolderColor) {
                 Color(item.folder.colorValue)
             } else {
@@ -157,11 +177,26 @@ fun FolderFilterBar(
             val selected = (selectedDrawerItem as? DrawerItem.Folder)?.folder?.id == item.folder.id
             FolderFilterPill(
                 label = item.folder.name,
-                selected = selected,
+                tabIndex = index + 1,
+                pagerState = pagerState,
+                fallbackSelected = selected,
                 accentDotColor = dotColor,
                 isPinned = item.folder.isStarred,
                 unselectedContainerColor = unselectedContainerColor,
                 onClick = { onSelectFolder(item.folder) }
+            )
+        }
+
+        item(key = "uncategorized_pill") {
+            FolderFilterPill(
+                label = stringResource(Res.string.uncategorized),
+                tabIndex = foldersWithNoteCounts.size + 1,
+                pagerState = pagerState,
+                fallbackSelected = selectedDrawerItem == DrawerItem.Uncategorized,
+                accentDotColor = null,
+                isPinned = false,
+                unselectedContainerColor = unselectedContainerColor,
+                onClick = onSelectUncategorized
             )
         }
     }
@@ -170,27 +205,36 @@ fun FolderFilterBar(
 @Composable
 private fun FolderFilterPill(
     label: String,
-    selected: Boolean,
+    tabIndex: Int,
+    pagerState: PagerState?,
+    fallbackSelected: Boolean,
     accentDotColor: Color?,
     isPinned: Boolean,
     unselectedContainerColor: Color,
     onClick: () -> Unit
 ) {
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            unselectedContainerColor
-        },
-        label = "FolderPillContainer"
+    val selectionFraction by remember(pagerState, tabIndex, fallbackSelected) {
+        derivedStateOf {
+            if (pagerState == null) {
+                if (fallbackSelected) 1f else 0f
+            } else if (abs(pagerState.targetPage - pagerState.settledPage) > 1) {
+                if (pagerState.targetPage == tabIndex) 1f else 0f
+            } else {
+                val position = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                (1f - abs(position - tabIndex)).coerceIn(0f, 1f)
+            }
+        }
+    }
+
+    val containerColor = lerp(
+        start = unselectedContainerColor,
+        stop = MaterialTheme.colorScheme.primaryContainer,
+        fraction = selectionFraction
     )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        label = "FolderPillContent"
+    val contentColor = lerp(
+        start = MaterialTheme.colorScheme.onSurfaceVariant,
+        stop = MaterialTheme.colorScheme.onPrimaryContainer,
+        fraction = selectionFraction
     )
 
     val shape = RoundedCornerShape(18.dp)
@@ -225,7 +269,7 @@ private fun FolderFilterPill(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (selectionFraction >= 0.5f) FontWeight.SemiBold else FontWeight.Normal,
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

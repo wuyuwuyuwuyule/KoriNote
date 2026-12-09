@@ -102,6 +102,7 @@ import kori.composeapp.generated.resources.word_count_suffix
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import org.yangdai.kori.OS
 import org.yangdai.kori.currentPlatformInfo
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
@@ -245,6 +246,8 @@ fun NoteScreen(
     }
 
     val isActivelyEditing = isTitleFocused || isRichEditorEditing
+    val isAndroidRichText =
+        currentPlatformInfo.operatingSystem == OS.ANDROID && editingState.noteType == NoteType.RICH_TEXT
 
     EditorScaffold(
         modifier = Modifier.onPreviewKeyEvent { keyEvent ->
@@ -261,6 +264,7 @@ fun NoteScreen(
                 }
             } else false
         },
+        applyImePadding = !isAndroidRichText,
         topBar = {
             SingleRowTopAppBar(
                 modifier = Modifier.pointerInput(editingState.noteType) {
@@ -627,7 +631,7 @@ fun NoteScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .navigationBarsPadding(),
+                        .then(if (isAndroidRichText) Modifier else Modifier.navigationBarsPadding()),
                     noteId = editingState.id,
                     textFieldState = viewModel.contentState,
                     readOnly = isReadView,

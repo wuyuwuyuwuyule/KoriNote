@@ -80,13 +80,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastRoundToInt
+import kotlin.math.abs
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.delete
@@ -157,6 +164,7 @@ fun MainScreenContent(
     viewModel: MainViewModel,
     currentDrawerItem: DrawerItem,
     onSelectDrawerItem: (DrawerItem) -> Unit,
+    onOpenDrawer: () -> Unit,
     navigateToScreen: (Screen) -> Unit,
     navigationIcon: @Composable () -> Unit
 ) {
@@ -594,12 +602,12 @@ fun MainScreenContent(
                     val showSearchRes = textFieldState.text.isNotBlank() &&
                         searchBarState.currentValue == SearchBarValue.Collapsed
 
-                    // Ordered folder tabs: 0 = 全部, 1 = 未分类, 2+ = 自定义文件夹...
+                    // Ordered folder tabs: 0 = 全部, 1..N = 自定义文件夹..., N+1 = 未分类
                     val pagerTabs = remember(foldersWithNoteCounts) {
                         buildList<DrawerItem> {
                             add(DrawerItem.AllNotes)
-                            add(DrawerItem.Uncategorized)
                             foldersWithNoteCounts.forEach { add(DrawerItem.Folder(it.folder)) }
+                            add(DrawerItem.Uncategorized)
                         }
                     }
 
@@ -615,6 +623,66 @@ fun MainScreenContent(
 
                     val latestCurrentDrawerItem by rememberUpdatedState(currentDrawerItem)
                     val latestPagerTabs by rememberUpdatedState(pagerTabs)
+                    val latestOnOpenDrawer by rememberUpdatedState(onOpenDrawer)
+                    val latestIsSelectionMode by rememberUpdatedState(isSelectionMode)
+                    val latestIsWideScreen by rememberUpdatedState(isWideScreen)
+                    val density = LocalDensity.current
+
+                    // Allow swiping left-to-right on the "全部" (page 0) tab to open the left drawer
+                    val drawerPullConnection = remember(folderPagerState, density) {
+                        val openThresholdPx = with(density) { 48.dp.toPx() }
+                        val flingMinDragPx = with(density) { 8.dp.toPx() }
+                        var overdragX = 0f
+                        var triggeredInGesture = false
+
+                        object : NestedScrollConnection {
+                            private fun canPullDrawer(): Boolean =
+                                !latestIsWideScreen &&
+                                    !latestIsSelectionMode &&
+                                    folderPagerState.currentPage == 0 &&
+                                    folderPagerState.currentPageOffsetFraction <= 0.001f
+
+                            override fun onPreScroll(
+                                available: Offset,
+                                source: NestedScrollSource
+                            ): Offset {
+                                if (source != NestedScrollSource.UserInput || !canPullDrawer()) {
+                                    overdragX = 0f
+                                    triggeredInGesture = false
+                                    return Offset.Zero
+                                }
+                                if (available.x > 0f && abs(available.x) > abs(available.y)) {
+                                    if (!triggeredInGesture) {
+                                        overdragX += available.x
+                                        if (overdragX >= openThresholdPx) {
+                                            overdragX = 0f
+                                            triggeredInGesture = true
+                                            latestOnOpenDrawer()
+                                        }
+                                    }
+                                    return Offset(available.x, 0f)
+                                }
+                                if (available.x < 0f && overdragX > 0f) {
+                                    val reclaimed = (-available.x).coerceAtMost(overdragX)
+                                    overdragX -= reclaimed
+                                    return Offset(-reclaimed, 0f)
+                                }
+                                return Offset.Zero
+                            }
+
+                            override suspend fun onPreFling(available: Velocity): Velocity {
+                                val dragged = overdragX
+                                val alreadyTriggered = triggeredInGesture
+                                overdragX = 0f
+                                triggeredInGesture = false
+                                if (!alreadyTriggered && canPullDrawer() && dragged >= flingMinDragPx && available.x > 350f) {
+                                    latestOnOpenDrawer()
+                                    return available
+                                }
+                                return Velocity.Zero
+                            }
+                        }
+                    }
 
                     // Sync external selection (FolderFilterBar pill tap or left drawer) -> HorizontalPager
                     LaunchedEffect(targetPageIndex, pagerTabs.size) {
@@ -645,6 +713,7 @@ fun MainScreenContent(
                             FolderFilterBar(
                                 foldersWithNoteCounts = foldersWithNoteCounts,
                                 selectedDrawerItem = currentDrawerItem,
+                                pagerState = folderPagerState,
                                 onSelectAll = {
                                     if (textFieldState.text.isNotEmpty()) {
                                         textFieldState.clearText()
@@ -684,7 +753,10 @@ fun MainScreenContent(
                         } else {
                             HorizontalPager(
                                 state = folderPagerState,
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .nestedScroll(drawerPullConnection),
                                 userScrollEnabled = !isSelectionMode,
                                 beyondViewportPageCount = 1,
                                 key = { index -> pagerTabs.getOrNull(index)?.id ?: index.toString() }

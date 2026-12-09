@@ -85,6 +85,7 @@ declare global {
       scrollToTop: () => void
       flush: () => void
       openToolbarCustomizer: () => void
+      setBottomInset: (bottomInsetPx: number, navInsetPx?: number) => void
     }
   }
 }
@@ -144,6 +145,11 @@ let toastTimer: number | null = null
 let contentChangeTimer: number | null = null
 let blurHideTimer: number | null = null
 let appliedCustomFontUrl = ''
+const isAndroidHost = Boolean(window.AndroidBridge)
+let currentBottomInset = 0
+let currentNavInset = 0
+let insetSettleTimer: number | null = null
+let needsCaretCheckOnSettle = false
 
 // DOM refs
 const appEl = document.getElementById('app')!
@@ -1476,6 +1482,12 @@ function renderAllToolbarUI() {
   renderContextBar()
   renderSubPanel()
   renderMainToolbar()
+  if (isAndroidHost) {
+    syncEditorBottomPadding()
+    if (activePanel !== null) {
+      requestAnimationFrame(() => ensureCaretVisible(true))
+    }
+  }
 }
 
 function setReadOnlyMode(readOnly: boolean) {
@@ -1549,6 +1561,72 @@ function scheduleNotifyContentChanged() {
   }, 100)
 }
 
+function syncEditorBottomPadding() {
+  if (!isAndroidHost || !editorScrollEl) return
+  const toolbarHeight = shouldShowToolbar() ? toolbarDockEl.getBoundingClientRect().height : 0
+  const pad = Math.max(24, Math.ceil(currentBottomInset + toolbarHeight + 24))
+  editorScrollEl.style.paddingBottom = `${pad}px`
+}
+
+function ensureCaretVisible(smooth = false) {
+  if (!isAndroidHost || !editor || !editor.isFocused || !editorScrollEl) return
+  if (currentBottomInset <= currentNavInset + 16) return
+  try {
+    const head = editor.state.selection.head
+    const coords = editor.view.coordsAtPos(head)
+    const scrollRect = editorScrollEl.getBoundingClientRect()
+    const toolbarHeight = shouldShowToolbar() ? toolbarDockEl.getBoundingClientRect().height : 0
+    const visibleBottom = scrollRect.bottom - currentBottomInset - toolbarHeight - 20
+    const visibleTop = scrollRect.top + 16
+    if (coords.bottom > visibleBottom) {
+      editorScrollEl.scrollBy({
+        top: coords.bottom - visibleBottom,
+        behavior: smooth ? 'smooth' : 'auto',
+      })
+    } else if (coords.top < visibleTop) {
+      editorScrollEl.scrollBy({
+        top: coords.top - visibleTop,
+        behavior: smooth ? 'smooth' : 'auto',
+      })
+    }
+  } catch {
+    // ignore out-of-range coords during doc transitions
+  }
+}
+
+function applyNativeBottomInset(bottomInsetPx: number, navInsetPx?: number) {
+  const safeBottom = Number.isFinite(bottomInsetPx) ? Math.max(0, bottomInsetPx) : 0
+  const safeNav =
+    typeof navInsetPx === 'number' && Number.isFinite(navInsetPx)
+      ? Math.max(0, navInsetPx)
+      : currentNavInset
+
+  if (safeBottom > currentBottomInset + 0.5) {
+    needsCaretCheckOnSettle = true
+  } else if (safeBottom <= safeNav + 16) {
+    needsCaretCheckOnSettle = false
+  }
+
+  currentBottomInset = safeBottom
+  currentNavInset = safeNav
+
+  const rootStyle = document.documentElement.style
+  rootStyle.setProperty('--bottom-inset', `${safeBottom}px`)
+  rootStyle.setProperty('--nav-inset', `${safeNav}px`)
+
+  if (insetSettleTimer !== null) {
+    window.clearTimeout(insetSettleTimer)
+  }
+  insetSettleTimer = window.setTimeout(() => {
+    insetSettleTimer = null
+    syncEditorBottomPadding()
+    if (needsCaretCheckOnSettle) {
+      needsCaretCheckOnSettle = false
+      ensureCaretVisible(true)
+    }
+  }, 90)
+}
+
 function setupVisualViewportSync() {
   const syncViewport = () => {
     const vv = window.visualViewport
@@ -1582,9 +1660,22 @@ function setupVisualViewportSync() {
 }
 
 function initEditor() {
+  document.documentElement.classList.toggle('android-host', isAndroidHost)
   applyDarkModeClass(isDarkMode)
   buildLayout()
-  setupVisualViewportSync()
+  if (isAndroidHost) {
+    window.addEventListener(
+      'scroll',
+      () => {
+        if (window.scrollY !== 0 || window.scrollX !== 0) {
+          window.scrollTo(0, 0)
+        }
+      },
+      { passive: true }
+    )
+  } else {
+    setupVisualViewportSync()
+  }
 
   window.addEventListener('kori:image-preview', (ev) => {
     const src = (ev as CustomEvent<{ src?: string }>).detail?.src
@@ -1709,12 +1800,18 @@ function initEditor() {
         setEditingActive(true)
       }
       renderAllToolbarUI()
+      if (isAndroidHost && currentBottomInset > currentNavInset + 16) {
+        requestAnimationFrame(() => ensureCaretVisible(false))
+      }
     },
     onTransaction() {
       renderMainToolbar()
     },
     onUpdate() {
       scheduleNotifyContentChanged()
+      if (isAndroidHost && currentBottomInset > currentNavInset + 16) {
+        requestAnimationFrame(() => ensureCaretVisible(false))
+      }
     },
     onFocus() {
       if (blurHideTimer !== null) {
@@ -1857,6 +1954,9 @@ function initEditor() {
       isCustomizerOpen = true
       renderAllToolbarUI()
       renderCustomizerModal()
+    },
+    setBottomInset(bottomInsetPx: number, navInsetPx?: number) {
+      applyNativeBottomInset(bottomInsetPx, navInsetPx)
     },
   }
 

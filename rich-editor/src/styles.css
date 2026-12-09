@@ -16,6 +16,8 @@
   --danger-soft: rgba(239, 68, 68, 0.14);
   --shadow: 0 -4px 20px rgba(0, 0, 0, 0.08);
   --font-scale: 1;
+  --bottom-inset: 0px;
+  --nav-inset: 0px;
   --editor-font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC",
     "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
 }
@@ -546,6 +548,28 @@ body {
   display: none;
 }
 
+/* Android WebView host: keep WebView height fixed and glide toolbar on GPU compositor */
+html.android-host .toolbar-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding-bottom: 0;
+  transform: translate3d(0, calc(-1 * var(--bottom-inset, 0px)), 0);
+  will-change: transform;
+}
+
+html.android-host .toolbar-dock::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: calc(var(--bottom-inset, 0px) + 2px);
+  background: var(--surface);
+  pointer-events: none;
+}
+
 /* Contextual bars (table / link / image) */
 .context-bar {
   display: flex;
@@ -960,6 +984,14 @@ body {
   overflow: hidden;
   border-top: 1px solid var(--border);
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html.android-host .modal-backdrop {
+  padding-bottom: max(0px, calc(var(--bottom-inset, 0px) - var(--nav-inset, 0px)));
+}
+
+html.android-host .modal-sheet {
+  padding-bottom: var(--nav-inset, 0px);
 }
 
 .modal-header {

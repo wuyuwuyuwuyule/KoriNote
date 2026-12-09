@@ -19,11 +19,12 @@ import androidx.compose.ui.Modifier
 @Composable
 fun EditorScaffold(
     modifier: Modifier,
+    applyImePadding: Boolean = true,
     topBar: @Composable () -> Unit,
     bottomBar: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) = Scaffold(
-    modifier = modifier.imePadding(),
+    modifier = if (applyImePadding) modifier.imePadding() else modifier,
     topBar = topBar,
     bottomBar = bottomBar,
     containerColor = MaterialTheme.colorScheme.surface,

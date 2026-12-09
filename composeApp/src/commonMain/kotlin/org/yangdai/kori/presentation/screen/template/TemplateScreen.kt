@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
+import org.yangdai.kori.OS
 import org.yangdai.kori.currentPlatformInfo
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
@@ -142,6 +143,9 @@ fun TemplateScreen(
         isSearching = false
     }
 
+    val isAndroidRichText =
+        currentPlatformInfo.operatingSystem == OS.ANDROID && editingState.noteType == NoteType.RICH_TEXT
+
     EditorScaffold(
         modifier = Modifier.onPreviewKeyEvent { keyEvent ->
             if (keyEvent.type == KeyEventType.KeyDown && keyEvent.isCtrlPressed) {
@@ -160,6 +164,7 @@ fun TemplateScreen(
                 }
             } else false
         },
+        applyImePadding = !isAndroidRichText,
         topBar = {
             SingleRowTopAppBar(
                 modifier = Modifier.pointerInput(Unit) {
@@ -233,7 +238,10 @@ fun TemplateScreen(
 
         if (editingState.noteType == NoteType.RICH_TEXT) {
             RichTextEditor(
-                modifier = Modifier.fillMaxWidth().weight(1f).navigationBarsPadding(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .then(if (isAndroidRichText) Modifier else Modifier.navigationBarsPadding()),
                 noteId = editingState.id,
                 textFieldState = viewModel.contentState,
                 readOnly = isReadView,
