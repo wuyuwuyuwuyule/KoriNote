@@ -127,11 +127,11 @@ android {
     compileSdkExtension = 19
 
     defaultConfig {
-        applicationId = "org.yangdai.kori"
+        applicationId = "io.korinote.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 118
-        versionName = "1.1.8"
+        versionCode = 100
+        versionName = "1.0.0"
     }
     splits {
         abi {
@@ -201,6 +201,36 @@ for more information
              */
         }
     }
+    signingConfigs {
+        val keystorePath = providers.environmentVariable("KORINOTE_KEYSTORE_PATH")
+            .orElse(providers.gradleProperty("KORINOTE_KEYSTORE_PATH"))
+            .orNull
+        val keystorePassword = providers.environmentVariable("KORINOTE_KEYSTORE_PASSWORD")
+            .orElse(providers.gradleProperty("KORINOTE_KEYSTORE_PASSWORD"))
+            .orNull
+        val keyAliasProp = providers.environmentVariable("KORINOTE_KEY_ALIAS")
+            .orElse(providers.gradleProperty("KORINOTE_KEY_ALIAS"))
+            .orNull
+        val keyPasswordProp = providers.environmentVariable("KORINOTE_KEY_PASSWORD")
+            .orElse(providers.gradleProperty("KORINOTE_KEY_PASSWORD"))
+            .orNull
+
+        if (!keystorePath.isNullOrBlank() &&
+            !keystorePassword.isNullOrBlank() &&
+            !keyAliasProp.isNullOrBlank() &&
+            !keyPasswordProp.isNullOrBlank()
+        ) {
+            val keystoreFile = file(keystorePath)
+            if (keystoreFile.exists()) {
+                create("release") {
+                    storeFile = keystoreFile
+                    storePassword = keystorePassword
+                    keyAlias = keyAliasProp
+                    keyPassword = keyPasswordProp
+                }
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -209,6 +239,9 @@ for more information
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 rootProject.file("proguard-rules.pro")
             )
+            signingConfigs.findByName("release")?.let {
+                signingConfig = it
+            }
         }
     }
     applicationVariants.all {
@@ -218,7 +251,7 @@ for more information
             .forEach { output ->
                 val abi = output.filters.find { it.filterType == "ABI" }?.identifier ?: "universal"
                 val outputFileName =
-                    "Kori-android-$abi-${variant.versionName}-${variant.baseName}.apk"
+                    "KoriNote-android-$abi-${variant.versionName}-${variant.baseName}.apk"
                 output.outputFileName = outputFileName
             }
     }
@@ -256,7 +289,7 @@ compose.desktop {
             modules("jdk.unsupported", "jdk.unsupported.desktop", "java.net.http", "jdk.jsobject")
             macOS {
                 appCategory = "public.app-category.productivity"
-                bundleID = "org.yangdai.kori"
+                bundleID = "io.korinote.app"
                 infoPlist {
                     extraKeysRawXml = macExtraPlistKeys
                 }
@@ -279,9 +312,9 @@ compose.desktop {
                 TargetFormat.Deb,
                 TargetFormat.Rpm
             )
-            packageName = "Kori"
-            packageVersion = "1.1.8"
-            description = "Compose Multiplatform App"
+            packageName = "KoriNote"
+            packageVersion = "1.0.0"
+            description = "KoriNote - Offline Rich-Text Note-Taking App"
             licenseFile.set(rootProject.file("LICENSE.txt"))
         }
     }
@@ -293,10 +326,10 @@ val macExtraPlistKeys: String
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>Kori deep link</string>
+            <string>KoriNote deep link</string>
             <key>CFBundleURLSchemes</key>
             <array>
-                <string>kori</string>
+                <string>korinote</string>
             </array>
         </dict>
     </array>

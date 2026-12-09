@@ -305,8 +305,8 @@ private fun AdaptiveActionRowLayout(
 
                     NoteType.TODO -> TodoTextActionRow(textFieldState, onEditorRowAction)
 
-                    NoteType.Drawing -> {
-                        // 绘图不需要编辑栏
+                    NoteType.Drawing, NoteType.RICH_TEXT -> {
+                        // 绘图与富文本不需要原生底栏（富文本内置自定义工具栏）
                     }
                 }
             }

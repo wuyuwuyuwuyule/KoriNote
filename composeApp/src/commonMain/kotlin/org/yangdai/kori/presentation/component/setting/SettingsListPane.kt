@@ -31,7 +31,7 @@ import kori.composeapp.generated.resources.data
 import kori.composeapp.generated.resources.date_format
 import kori.composeapp.generated.resources.default_view
 import kori.composeapp.generated.resources.editor
-import kori.composeapp.generated.resources.guide
+import kori.composeapp.generated.resources.open_source_licenses
 import kori.composeapp.generated.resources.key
 import kori.composeapp.generated.resources.language
 import kori.composeapp.generated.resources.language_description
@@ -152,7 +152,7 @@ fun SettingsListPane(
         items = listOf {
             ListPaneItem(
                 title = stringResource(Res.string.app_info),
-                description = stringResource(Res.string.guide)
+                description = stringResource(Res.string.open_source_licenses)
                         + " • " + stringResource(Res.string.privacy_policy),
                 icon = Icons.Outlined.PermDeviceInformation,
                 isSelected = selectedItem == 7,

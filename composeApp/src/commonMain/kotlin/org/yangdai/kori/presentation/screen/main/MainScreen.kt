@@ -6,8 +6,10 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,6 +47,22 @@ fun MainScreen(
     val trashNotesCount by viewModel.trashNotesCount.collectAsStateWithLifecycle()
     val isAppProtected by viewModel.isAppProtected.collectAsStateWithLifecycle()
 
+    val selectedFolderId = (currentDrawerItem as? DrawerItem.Folder)?.folder?.id
+    var seenSelectedFolder by remember(selectedFolderId) { mutableStateOf(false) }
+    LaunchedEffect(selectedFolderId, foldersWithNoteCounts) {
+        if (selectedFolderId == null) return@LaunchedEffect
+        val matched = foldersWithNoteCounts.firstOrNull { it.folder.id == selectedFolderId }?.folder
+        if (matched != null) {
+            seenSelectedFolder = true
+            val currentFolder = (currentDrawerItem as? DrawerItem.Folder)?.folder
+            if (currentFolder != matched) {
+                currentDrawerItem = DrawerItem.Folder(matched)
+            }
+        } else if (seenSelectedFolder) {
+            currentDrawerItem = DrawerItem.AllNotes
+        }
+    }
+
     AdaptiveNavigationDrawerLayout(
         showPermanentDrawer = isWideScreen,
         drawerState = drawerState,
@@ -76,6 +94,7 @@ fun MainScreen(
         MainScreenContent(
             viewModel = viewModel,
             currentDrawerItem = currentDrawerItem,
+            onSelectDrawerItem = { currentDrawerItem = it },
             navigateToScreen = navigateToScreen,
             navigationIcon = {
                 if (!isWideScreen) {

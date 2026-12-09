@@ -70,6 +70,7 @@ import org.yangdai.kori.data.dataStore
 import org.yangdai.kori.data.getDatabaseBuilder
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
+import org.yangdai.kori.presentation.component.note.richtext.htmlToPlainText
 import org.yangdai.kori.data.local.getRoomDatabase
 import org.yangdai.kori.data.repository.DataStoreRepositoryImpl
 import org.yangdai.kori.data.repository.NoteRepositoryImpl
@@ -142,7 +143,7 @@ class MyAppWidget : GlanceAppWidget() {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Kori" + if (notes.isNotEmpty()) " " else "",
+                                text = LocalContext.current.getString(R.string.app_name) + if (notes.isNotEmpty()) " " else "",
                                 maxLines = 1,
                                 style = TextStyle(
                                     color = GlanceTheme.colors.onBackground,
@@ -354,9 +355,14 @@ class MyAppWidget : GlanceAppWidget() {
                                 )
                             }
                         } else {
+                            val previewText = if (it.noteType == NoteType.RICH_TEXT) {
+                                htmlToPlainText(it.content)
+                            } else {
+                                it.content.splitPropertiesAndContent().second
+                            }
                             Text(
                                 modifier = GlanceModifier.fillMaxWidth(),
-                                text = it.content.splitPropertiesAndContent().second,
+                                text = previewText,
                                 style = TextStyle(
                                     color = GlanceTheme.colors.onSurface,
                                     fontSize = config.fontSize.sp

@@ -319,7 +319,8 @@ fun FileScreen(
             onNoteTypeSelected = { noteType ->
                 showNoteTypeDialog = false
                 viewModel.updateFileType(noteType)
-            }
+            },
+            allowRichText = false
         )
     }
 

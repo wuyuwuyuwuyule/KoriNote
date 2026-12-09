@@ -46,11 +46,6 @@
     <string name="guide">Kullanım kılavuzu</string>
     <string name="privacy_policy">Gizlilik politikası</string>
     <string name="share_this_app">Bu uygulamayı paylaş</string>
-    <string name="shareContent">Kori, tamamen Compose Multiplatform ile oluşturulmuş modern bir Markdown not defteri uygulamasıdır.
-Uygulama, duyarlı bir tasarıma sahiptir ve tüm boyutlardaki cihazlara uygundur.
-Şimdi indirin ve deneyin:
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
     <string name="destination_folder">Hedef klasör</string>
     <string name="find">Bul</string>
     <string name="replace">Değiştir</string>

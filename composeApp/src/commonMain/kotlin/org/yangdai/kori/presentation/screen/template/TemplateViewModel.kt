@@ -31,6 +31,7 @@ import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.domain.repository.DataStoreRepository
 import org.yangdai.kori.domain.repository.NoteRepository
 import org.yangdai.kori.presentation.component.note.AIAssistEvent
+import org.yangdai.kori.presentation.component.note.richtext.isRichTextEmpty
 import org.yangdai.kori.presentation.navigation.Screen
 import org.yangdai.kori.presentation.navigation.UiEvent
 import org.yangdai.kori.presentation.screen.settings.EditorPaneState
@@ -72,7 +73,7 @@ class TemplateViewModel(
                         id = newId,
                         createdAt = currentTime,
                         updatedAt = currentTime,
-                        noteType = NoteType.entries[route.noteType]
+                        noteType = NoteType.entries.getOrElse(route.noteType) { NoteType.RICH_TEXT }
                     )
                 }
                 oNote = NoteEntity(isTemplate = true)
@@ -122,6 +123,20 @@ class TemplateViewModel(
         )
     )
 
+    val richEditorToolbarConfig = dataStoreRepository
+        .stringFlow(Constants.Preferences.RICH_EDITOR_TOOLBAR_CONFIG)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = dataStoreRepository.getString(Constants.Preferences.RICH_EDITOR_TOOLBAR_CONFIG)
+        )
+
+    fun saveRichEditorToolbarConfig(configJson: String) {
+        viewModelScope.launch {
+            dataStoreRepository.putString(Constants.Preferences.RICH_EDITOR_TOOLBAR_CONFIG, configJson)
+        }
+    }
+
     fun changeDefaultEditorWeight(weight: Float) {
         viewModelScope.launch {
             dataStoreRepository.putFloat(Constants.Preferences.EDITOR_WEIGHT, weight)
@@ -159,7 +174,12 @@ class TemplateViewModel(
         )
         saveScope.launch {
             if (oNote.id.isEmpty()) {
-                if (newNote.title.isNotBlank() || newNote.content.isNotBlank()) {
+                val hasContent = if (newNote.noteType == NoteType.RICH_TEXT) {
+                    !isRichTextEmpty(newNote.content)
+                } else {
+                    newNote.content.isNotBlank()
+                }
+                if (newNote.title.isNotBlank() || hasContent) {
                     val title = newNote.title
                         .ifBlank {
                             val defaultTitle =
@@ -188,7 +208,10 @@ class TemplateViewModel(
         dataStoreRepository.booleanFlow(Constants.Preferences.IS_AI_ENABLED),
         _templateEditingState.map { it.noteType }.distinctUntilChanged()
     ) { status, isAiEnabled, noteType ->
-        status == ConnectivityObserver.Status.Connected && isAiEnabled && noteType != NoteType.Drawing
+        status == ConnectivityObserver.Status.Connected &&
+            isAiEnabled &&
+            noteType != NoteType.Drawing &&
+            noteType != NoteType.RICH_TEXT
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _isGenerating = MutableStateFlow(false)

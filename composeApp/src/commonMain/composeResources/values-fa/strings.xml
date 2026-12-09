@@ -46,11 +46,6 @@
     <string name="guide">راهنمای کاربر</string>
     <string name="privacy_policy">سیاست حفظ حریم خصوصی</string>
     <string name="share_this_app">به اشتراک گذاری این برنامه</string>
-    <string name="shareContent">Kori یک برنامه یادداشت مدرن مارک‌داون است که کاملاً با Compose Multiplatform ساخته شده است.
-این برنامه دارای یک طراحی واکنش‌گرا است که آن را برای دستگاه‌هایی با هر اندازه مناسب می‌کند.
-همین الان دانلود و امتحان کنید:
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
     <string name="destination_folder">پوشه مقصد</string>
     <string name="find">یافتن</string>
     <string name="replace">جایگزینی</string>

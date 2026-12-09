@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">Kori 사용을 위해 잠금 해제</string>
+    <string name="unlock_to_use">KoriNote 사용을 위해 잠금 해제</string>
     <string name="dynamic_only_android_12">다이나믹 색상</string>
     <string name="screen_protection">화면 보호</string>
     <string name="screen_protection_detail">이 기능을 켜면 앱 콘텐츠를 캡처하거나 녹화할 수 없으며 백그라운드 앱 목록에 콘텐츠가 표시되지 않습니다.</string>

@@ -25,6 +25,18 @@
         <item quantity="other">%1$d個筆記</item>
     </plurals>
     <string name="pin">置頂</string>
+    <string name="pinned">置頂</string>
+    <string name="all_pill">全部</string>
+    <string name="untitled_note">無標題筆記</string>
+    <string name="image_note">圖片筆記</string>
+    <string name="no_notes">暫無筆記</string>
+    <string name="no_search_results">找不到相關筆記</string>
+    <string name="time_just_now">剛剛</string>
+    <string name="time_minutes_ago">%1$d分鐘前</string>
+    <string name="time_hours_ago">%1$d小時前</string>
+    <string name="time_yesterday">昨天 %1$s</string>
+    <string name="time_same_year">%1$d月%2$d日</string>
+    <string name="time_other_year">%1$d年%2$d月%3$d日</string>
     <string name="starred">已標記</string>
     <string name="others">其它</string>
     <string name="move">移動</string>
@@ -46,11 +58,14 @@
     <string name="guide">使用提示</string>
     <string name="privacy_policy">隱私權政策</string>
     <string name="share_this_app">分享應用程式</string>
-    <string name="shareContent">Kori 是一款現代的跨平台 Markdown 筆記軟體，完全使用 Compose Multiplatform 開發。
-採用響應式設計，適用於各種裝置尺寸。
-立即下載體驗吧：
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
+    <string name="shareContent">KoriNote 是一款本機優先的離線富文本筆記應用，支援所見即所得排版、可自訂工具列與清爽的卡片分類管理。基於開源專案 YangDai2003/Kori 衍生開發，遵循 AGPL-3.0 授權條款。</string>
+    <string name="open_source_licenses">開源授權與致謝</string>
+    <string name="upstream_project">上游開源專案（YangDai2003/Kori）</string>
+    <string name="license_dialog_title">開源授權與版權致謝</string>
+    <string name="license_dialog_body">KoriNote 是遵循 GNU Affero General Public License v3.0（AGPL-3.0）授權條款發布的自由開源軟體。\n\n上游衍生聲明：\n• 原專案：Kori（作者 Yang Dai，https://github.com/YangDai2003/Kori）— AGPL-3.0\n  2026 年基於原專案進行二次開發，新增離線所見即所得富文本編輯器、可自訂工具列、卡片流與橫向資料夾膠囊列等特性。\n\n富文本編輯器致謝：\n• TipTap 與 ProseMirror — MIT License\n\n主要開源元件：\n• Jetpack Compose &amp; Material 3 — Apache-2.0\n• AndroidX Room、DataStore、Glance、WebKit — Apache-2.0\n• Koin、Coil、Kotlinx Coroutines/Serialization — Apache-2.0</string>
+    <string name="privacy_dialog_title">隱私與本機儲存說明</string>
+    <string name="privacy_dialog_body">KoriNote 堅持本機離線優先，不會蒐集、追蹤或向第三方上傳你的任何個人資料。\n\n• 你的筆記、資料夾與本機圖片皆儲存於手機本機空間。\n• 富文本編輯器完全離線運行，不依賴任何雲端服務。\n• 網路權限僅在你主動設定選用 AI 助手或手動開啟外部網頁／網路媒體時使用。</string>
+    <string name="view_upstream_repo">造訪 Kori 原專案</string>
     <string name="destination_folder">移至資料夾</string>
     <string name="find">尋找</string>
     <string name="replace">取代</string>
@@ -84,6 +99,8 @@
     <string name="font">字型</string>
 
     <string name="type">類別</string>
+    <string name="rich_text">富文本</string>
+    <string name="customize_toolbar">自訂工具列</string>
     <string name="plain_text">純文字</string>
     <string name="created">建立於</string>
     <string name="updated">更新於</string>

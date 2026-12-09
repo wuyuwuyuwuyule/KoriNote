@@ -46,11 +46,6 @@
     <string name="guide">Guia do usuário</string>
     <string name="privacy_policy">Política de privacidade</string>
     <string name="share_this_app">Compartilhar este app</string>
-    <string name="shareContent">Kori é um moderno aplicativo de anotações em Markdown construído inteiramente com Compose Multiplatform.
-O aplicativo possui um design responsivo, tornando-o adequado para dispositivos de todos os tamanhos.
-Baixe e experimente agora:
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
     <string name="destination_folder">Pasta de destino</string>
     <string name="find">Localizar</string>
     <string name="replace">Substituir</string>

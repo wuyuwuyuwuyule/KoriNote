@@ -23,6 +23,7 @@ import kfile.normalizeFileName
 import org.yangdai.kori.R
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
+import org.yangdai.kori.presentation.component.note.richtext.wrapStandaloneHtmlDocument
 import java.io.File
 import java.util.Date
 import kotlin.time.Instant
@@ -69,17 +70,26 @@ actual fun formatNumber(int: Int): String {
 }
 
 actual fun clipEntryOf(string: String): ClipEntry {
-    val clipData = ClipData.newPlainText("Kori", string)
+    val clipData = ClipData.newPlainText("KoriNote", string)
     return ClipEntry(clipData)
 }
 
 @Composable
 actual fun Modifier.clickToShareFile(noteEntity: NoteEntity): Modifier {
     val context = LocalContext.current.applicationContext
-    val isMarkdown = noteEntity.noteType == NoteType.MARKDOWN
-    val fileName = noteEntity.title.normalizeFileName() + if (isMarkdown) ".md" else ".txt"
+    val extension = when (noteEntity.noteType) {
+        NoteType.MARKDOWN -> ".md"
+        NoteType.RICH_TEXT -> ".html"
+        else -> ".txt"
+    }
+    val fileName = noteEntity.title.normalizeFileName() + extension
     val file = File(context.cacheDir, fileName)
-    file.writeText(noteEntity.content)
+    val contentToWrite = if (noteEntity.noteType == NoteType.RICH_TEXT) {
+        wrapStandaloneHtmlDocument(noteEntity.title, noteEntity.content)
+    } else {
+        noteEntity.content
+    }
+    file.writeText(contentToWrite)
     val fileUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val sendIntent = Intent(Intent.ACTION_SEND).apply {
         type = "text/*"
@@ -177,7 +187,7 @@ fun Intent.parseSharedContent(context: Context): SharedContent {
 private fun Intent.parseActionSend(context: Context): SharedContent {
     var title = getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
     var text = getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-    var noteType = NoteType.PLAIN_TEXT
+    var noteType = NoteType.RICH_TEXT
 
     // Check for a single shared stream (e.g., sharing a file)
     val streamUri = getParcelableExtraCompat<Uri>(Intent.EXTRA_STREAM)

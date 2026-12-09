@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">Koriを使用するにはロックを解除してください</string>
+    <string name="unlock_to_use">KoriNoteを使用するにはロックを解除してください</string>
     <string name="dynamic_only_android_12">ダイナミックカラー</string>
     <string name="screen_protection">画面保護</string>
     <string name="screen_protection_detail">この機能を有効にすると、アプリのコンテンツをキャプチャまたは録画できなくなり、画面オフ時にアプリの内容がバックグラウンドアプリリストに表示されなくなります。</string>

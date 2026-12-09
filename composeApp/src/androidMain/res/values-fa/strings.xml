@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">برای استفاده از Kori قفل را باز کنید</string>
+    <string name="unlock_to_use">برای استفاده از KoriNote قفل را باز کنید</string>
     <string name="dynamic_only_android_12">رنگ پویا</string>
     <string name="screen_protection">محافظت از صفحه نمایش</string>
     <string name="screen_protection_detail">هنگام روشن بودن این ویژگی، محتوای برنامه نمی‌تواند ضبط یا ثبت شود و محتوا در فهرست برنامه‌های پس‌زمینه نمایش داده نخواهد شد.</string>

@@ -25,6 +25,18 @@
         <item quantity="other">%1$d个笔记</item>
     </plurals>
     <string name="pin">置顶</string>
+    <string name="pinned">置顶</string>
+    <string name="all_pill">全部</string>
+    <string name="untitled_note">无标题笔记</string>
+    <string name="image_note">图片笔记</string>
+    <string name="no_notes">暂无笔记</string>
+    <string name="no_search_results">未找到相关笔记</string>
+    <string name="time_just_now">刚刚</string>
+    <string name="time_minutes_ago">%1$d分钟前</string>
+    <string name="time_hours_ago">%1$d小时前</string>
+    <string name="time_yesterday">昨天 %1$s</string>
+    <string name="time_same_year">%1$d月%2$d日</string>
+    <string name="time_other_year">%1$d年%2$d月%3$d日</string>
     <string name="starred">已星标</string>
     <string name="others">其它</string>
     <string name="move">移动</string>
@@ -46,11 +58,14 @@
     <string name="guide">用户指南</string>
     <string name="privacy_policy">隐私权政策</string>
     <string name="share_this_app">分享应用</string>
-    <string name="shareContent">Kori 是一款现代化的全平台 Markdown 笔记应用，完全使用 Compose Multiplatform 构建。
-应用具有响应式设计，适用于各种设备尺寸。
-立即下载体验吧：
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
+    <string name="shareContent">KoriNote 是一款本地优先的离线富文本笔记应用，支持所见即所得排版、可自定义工具栏与清爽的卡片分类管理。基于开源项目 YangDai2003/Kori 衍生开发，遵循 AGPL-3.0 协议。</string>
+    <string name="open_source_licenses">开源协议与致谢</string>
+    <string name="upstream_project">上游开源项目（YangDai2003/Kori）</string>
+    <string name="license_dialog_title">开源协议与版权致谢</string>
+    <string name="license_dialog_body">KoriNote 是遵循 GNU Affero General Public License v3.0（AGPL-3.0）协议发布的自由开源软件。\n\n上游派生声明：\n• 原项目：Kori（作者 Yang Dai，https://github.com/YangDai2003/Kori）— AGPL-3.0\n  2026 年基于原项目进行二次开发，新增离线所见即所得富文本编辑器、可自定义工具栏、卡片流与横向文件夹胶囊栏等特性。\n\n富文本编辑器致谢：\n• TipTap 与 ProseMirror — MIT License\n\n主要开源组件：\n• Jetpack Compose &amp; Material 3 — Apache-2.0\n• AndroidX Room、DataStore、Glance、WebKit — Apache-2.0\n• Koin、Coil、Kotlinx Coroutines/Serialization — Apache-2.0</string>
+    <string name="privacy_dialog_title">隐私与本地存储说明</string>
+    <string name="privacy_dialog_body">KoriNote 坚持本地离线优先，不会收集、追踪或向第三方上传你的任何个人数据。\n\n• 你的笔记、文件夹和本地图片均保存在手机本地存储中。\n• 富文本编辑器完全离线运行，不依赖任何云端服务。\n• 网络权限仅在你主动配置可选 AI 助手或手动打开外部网页/网络媒体时使用。</string>
+    <string name="view_upstream_repo">访问 Kori 原项目</string>
     <string name="destination_folder">目标文件夹</string>
     <string name="find">查找</string>
     <string name="replace">替换</string>
@@ -84,6 +99,8 @@
     <string name="font">字体</string>
 
     <string name="type">类型</string>
+    <string name="rich_text">富文本</string>
+    <string name="customize_toolbar">自定义工具栏</string>
     <string name="plain_text">纯文本</string>
     <string name="created">创建于</string>
     <string name="updated">更新于</string>

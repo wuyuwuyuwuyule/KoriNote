@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">Freischalten, um Kori zu verwenden</string>
+    <string name="unlock_to_use">Freischalten, um KoriNote zu verwenden</string>
     <string name="dynamic_only_android_12">Dynamische Farbe</string>
     <string name="screen_protection">Bildschirmschutz</string>
     <string name="screen_protection_detail">Wenn diese Funktion aktiviert ist, können App-Inhalte nicht erfasst oder aufgezeichnet werden und die Inhalte werden nicht in der App-Liste im Hintergrund angezeigt.</string>

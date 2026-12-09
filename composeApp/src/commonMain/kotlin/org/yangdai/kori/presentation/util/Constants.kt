@@ -9,7 +9,8 @@ import kotlinx.coroutines.withContext
 import org.yangdai.kori.domain.repository.DataStoreRepository
 
 object Constants {
-    const val DEEP_LINK = "kori://screen"
+    const val DEEP_LINK = "korinote://screen"
+    const val APP_VERSION = "1.0.0"
 
     object Preferences {
         const val FOLDER_SORT_TYPE = "folder_sort_type"
@@ -33,6 +34,7 @@ object Constants {
         const val IS_DEFAULT_READING_VIEW = "is_default_reading_view"
         const val EDITOR_WEIGHT = "default_editor_weight"
         const val SYNTAX_HIGHLIGHTING = "syntax_highlighting"
+        const val RICH_EDITOR_TOOLBAR_CONFIG = "rich_editor_toolbar_config"
 
         const val DATE_FORMATTER = "date_formatter"
         const val TIME_FORMATTER = "time_formatter"
@@ -153,7 +155,7 @@ val SampleTodoNote = """
     Plan backyard herb garden @Home
     Pick up phone @MediaMarkt
     Research self-publishing services +Novel @Computer
-    x Download Kori mobile and desktop app @Phone
+    x Try KoriNote rich-text editor @Phone
     x 2025-03-02 2025-03-01 Review Tim's pull request +TodoTxtTouch @github
 """.trimIndent()
 
@@ -225,9 +227,9 @@ val SampleMarkdownNote = $$"""
 
     ## Links
     
-    [Kori](https://github.com/YangDai2003/Kori)
+    [YangDai2003/Kori (Upstream)](https://github.com/YangDai2003/Kori)
     
-    <https://play.google.com/store/apps/details?id=org.yangdai.kori>
+    [TipTap Editor](https://tiptap.dev)
     
     ## Images
 

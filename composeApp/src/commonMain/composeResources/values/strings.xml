@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name" translatable="false">Kori</string>
+    <string name="app_name" translatable="false">KoriNote</string>
     <string name="title">Title</string>
     <string name="content">Content</string>
     <string name="delete">Delete</string>
@@ -26,6 +26,18 @@
         <item quantity="other">%1$d notes</item>
     </plurals>
     <string name="pin">Pin</string>
+    <string name="pinned">Pinned</string>
+    <string name="all_pill">All</string>
+    <string name="untitled_note">Untitled</string>
+    <string name="image_note">Image note</string>
+    <string name="no_notes">No notes yet</string>
+    <string name="no_search_results">No matching notes</string>
+    <string name="time_just_now">Just now</string>
+    <string name="time_minutes_ago">%1$d min ago</string>
+    <string name="time_hours_ago">%1$d hr ago</string>
+    <string name="time_yesterday">Yesterday %1$s</string>
+    <string name="time_same_year">%1$d/%2$d</string>
+    <string name="time_other_year">%1$d/%2$d/%3$d</string>
     <string name="starred">Starred</string>
     <string name="others">Others</string>
     <string name="move">Move</string>
@@ -47,11 +59,14 @@
     <string name="guide">User guide</string>
     <string name="privacy_policy">Privacy policy</string>
     <string name="share_this_app">Share this app</string>
-    <string name="shareContent">Kori is a modern Markdown notepad app built entirely with Compose Multiplatform.
-The app boasts a responsive design, making it suitable for devices of all sizes.
-Download and try it now:
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
+    <string name="shareContent">KoriNote is an offline-first rich-text note-taking app with a WYSIWYG editor, customizable toolbar, and clean folder organization. Derived from YangDai2003/Kori under AGPL-3.0.</string>
+    <string name="open_source_licenses">Open source license &amp; credits</string>
+    <string name="upstream_project">Upstream project (YangDai2003/Kori)</string>
+    <string name="license_dialog_title">Open Source License &amp; Attribution</string>
+    <string name="license_dialog_body">KoriNote is free and open-source software licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).\n\nDerived from:\n• Kori by Yang Dai (https://github.com/YangDai2003/Kori) — AGPL-3.0\n  Modified in 2026 to add an offline WYSIWYG rich-text editor, customizable toolbar, and redesigned card list &amp; folder bar.\n\nRich-Text Editor:\n• TipTap &amp; ProseMirror — MIT License\n\nKey Open-Source Libraries:\n• Jetpack Compose &amp; Material 3 — Apache-2.0\n• AndroidX Room, DataStore, Glance, WebKit — Apache-2.0\n• Koin, Coil, Kotlinx Coroutines/Serialization — Apache-2.0</string>
+    <string name="privacy_dialog_title">Privacy &amp; Offline Storage</string>
+    <string name="privacy_dialog_body">KoriNote is offline-first and does not collect, track, or upload any personal data.\n\n• All notes, folders, and local images are stored privately on your device.\n• The rich-text editor runs completely offline without external requests.\n• Network permission is only used when you explicitly configure optional AI co-writer services or view external links/media.</string>
+    <string name="view_upstream_repo">View Kori on GitHub</string>
     <string name="destination_folder">Destination folder</string>
     <string name="find">Find</string>
     <string name="replace">Replace</string>
@@ -85,6 +100,8 @@ Download and try it now:
     <string name="font">Font</string>
 
     <string name="type">Type</string>
+    <string name="rich_text">Rich text</string>
+    <string name="customize_toolbar">Customize toolbar</string>
     <string name="plain_text">Plain text</string>
     <string name="markdown" translatable="false">Markdown</string>
     <string name="todo_text" translatable="false">Todo.txt</string>

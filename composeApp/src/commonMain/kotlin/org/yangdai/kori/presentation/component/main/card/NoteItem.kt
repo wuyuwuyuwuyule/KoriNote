@@ -1,50 +1,42 @@
 package org.yangdai.kori.presentation.component.main.card
 
-import androidx.compose.foundation.basicMarquee
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridItemScope
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.drawing
+import kori.composeapp.generated.resources.image_note
 import kori.composeapp.generated.resources.markdown
-import kori.composeapp.generated.resources.plain_text
+import kori.composeapp.generated.resources.pinned
 import kori.composeapp.generated.resources.todo_text
+import kori.composeapp.generated.resources.untitled_note
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.presentation.screen.settings.CardSize
-import org.yangdai.kori.presentation.util.formatInstant
-import kotlin.time.Instant
+import org.yangdai.kori.presentation.theme.LocalAppConfig
 
 data class NoteItemProperties(
     val showCreatedTime: Boolean = false,
@@ -61,15 +53,51 @@ fun LazyStaggeredGridItemScope.NoteItem(
     isSelectionMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit
-) = Card(
-    modifier = Modifier.animateItem(),
-    colors = if (isSelected) CardDefaults.outlinedCardColors() else CardDefaults.elevatedCardColors(),
-    border = if (isSelected) CardDefaults.outlinedCardBorder() else null
 ) {
-    Box(
+    NoteCard(
+        modifier = Modifier.animateItem(),
+        keyword = keyword,
+        note = note,
+        noteItemProperties = noteItemProperties,
+        isSelected = isSelected,
+        isSelectionMode = isSelectionMode,
+        onClick = onClick,
+        onLongClick = onLongClick
+    )
+}
+
+@Composable
+fun NoteCard(
+    note: NoteEntity,
+    noteItemProperties: NoteItemProperties,
+    modifier: Modifier = Modifier,
+    keyword: String = "",
+    isSelected: Boolean = false,
+    isSelectionMode: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
+) {
+    val isDark = LocalAppConfig.current.darkMode
+    val cardShape = RoundedCornerShape(16.dp)
+    val containerColor = when {
+        isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        isDark -> MaterialTheme.colorScheme.surfaceContainerLow
+        else -> MaterialTheme.colorScheme.surfaceContainerLowest
+    }
+    val border = when {
+        isSelected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        isDark -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+        else -> null
+    }
+
+    val interactiveModifier = if (onClick != null || onLongClick != null) {
         Modifier
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .pointerInput(Unit) {
+            .combinedClickable(
+                onClick = { onClick?.invoke() },
+                onLongClick = { onLongClick?.invoke() }
+            )
+            .pointerInput(onLongClick) {
+                if (onLongClick == null) return@pointerInput
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
@@ -80,99 +108,185 @@ fun LazyStaggeredGridItemScope.NoteItem(
                     }
                 }
             }
+    } else {
+        Modifier
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = border
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Row(
+            modifier = interactiveModifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val title = note.title
-            if (title.isNotBlank()) {
-                val annotatedString = buildAnnotatedString {
-                    if (keyword.isEmpty()) {
-                        append(title)
-                        return@buildAnnotatedString
-                    }
-                    val index = title.indexOf(keyword, ignoreCase = true)
-                    if (index != -1) {
-                        append(title.take(index))
-                        withStyle(
-                            style = SpanStyle(
-                                background = Color.Cyan.copy(alpha = 0.5f),
-                            )
-                        ) {
-                            append(title.substring(index, index + keyword.length))
+            AnimatedVisibility(visible = isSelectionMode) {
+                Checkbox(
+                    checked = isSelected,
+                    onCheckedChange = null
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                val (resolvedTitle, resolvedPreview) = remember(
+                    note.id,
+                    note.title,
+                    note.content,
+                    note.noteType
+                ) {
+                    resolveCardTitleAndPreview(note)
+                }
+                val hasImage = remember(note.id, note.noteType, note.content) {
+                    extractFirstNoteImageUrl(note) != null
+                }
+                val highlightColor = MaterialTheme.colorScheme.primaryContainer
+
+                val displayTitle = when {
+                    resolvedTitle.isNotBlank() -> resolvedTitle
+                    note.noteType == NoteType.Drawing -> stringResource(Res.string.drawing)
+                    hasImage -> stringResource(Res.string.image_note)
+                    else -> stringResource(Res.string.untitled_note)
+                }
+                val titleColor = if (resolvedTitle.isNotBlank()) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+
+                Text(
+                    text = buildHighlightedAnnotatedString(displayTitle, keyword, highlightColor),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (noteItemProperties.cardSize != CardSize.TITLE_ONLY && note.noteType != NoteType.Drawing) {
+                    val maxPreviewLines = if (noteItemProperties.cardSize == CardSize.DEFAULT) 2 else 1
+                    val overflow = if (noteItemProperties.clipOverflow) TextOverflow.Clip else TextOverflow.Ellipsis
+
+                    if (resolvedPreview.isNotBlank()) {
+                        val previewText = when (note.noteType) {
+                            NoteType.MARKDOWN -> {
+                                val rawLines = remember(note.id, note.title, note.content) {
+                                    val lines = note.content.lineSequence()
+                                        .map { it.trim() }
+                                        .filter { it.isNotEmpty() }
+                                    val trimmed = if (note.title.isBlank()) lines.drop(1) else lines
+                                    trimmed.take(4).joinToString("\n")
+                                }
+                                if (keyword.isNotBlank()) {
+                                    buildHighlightedAnnotatedString(resolvedPreview, keyword, highlightColor)
+                                } else {
+                                    buildMarkdownAnnotatedString(rawLines)
+                                }
+                            }
+
+                            NoteType.TODO -> {
+                                val rawLines = remember(note.id, note.title, note.content) {
+                                    val lines = note.content.lineSequence()
+                                        .map { it.trim() }
+                                        .filter { it.isNotEmpty() }
+                                    val trimmed = if (note.title.isBlank()) lines.drop(1) else lines
+                                    trimmed.take(4).joinToString("\n")
+                                }
+                                if (keyword.isNotBlank()) {
+                                    buildHighlightedAnnotatedString(resolvedPreview, keyword, highlightColor)
+                                } else {
+                                    buildTodoAnnotatedString(rawLines)
+                                }
+                            }
+
+                            else -> buildHighlightedAnnotatedString(resolvedPreview, keyword, highlightColor)
                         }
-                        append(title.substring(index + keyword.length))
-                    } else {
-                        append(title)
+
+                        Text(
+                            text = previewText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = maxPreviewLines,
+                            overflow = overflow
+                        )
                     }
                 }
-                Text(
-                    text = annotatedString,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    modifier = Modifier.basicMarquee()
-                )
-            }
 
-            // 内容预览
-            if (noteItemProperties.cardSize != CardSize.TITLE_ONLY) {
-                val content = note.content.lineSequence().take(10).joinToString("\n")
-                val type = note.noteType
-                if (type == NoteType.Drawing) DrawingImage(note, noteItemProperties)
-                else BasicText(
-                    text = when (type) {
-                        NoteType.PLAIN_TEXT -> buildPlainTextAnnotatedString(content)
-                        NoteType.MARKDOWN -> buildMarkdownAnnotatedString(content)
-                        NoteType.TODO -> buildTodoAnnotatedString(content)
-                    },
-                    style = MaterialTheme.typography.bodyMedium.copy(color = LocalContentColor.current),
-                    maxLines = if (noteItemProperties.cardSize == CardSize.DEFAULT) 8 else 3,
-                    overflow = if (noteItemProperties.clipOverflow) TextOverflow.Clip else TextOverflow.Ellipsis
-                )
-            }
+                // Bottom metadata line: "置顶" badge + relative Chinese time (+ subtle badge only for special note types)
+                Row(
+                    modifier = Modifier.padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val secondaryMetaColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                    val dotColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
 
-            // 底部行：笔记类型和更新时间信息
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (note.isPinned)
-                    Icon(
-                        modifier = Modifier.padding(end = 8.dp).size(16.dp),
-                        imageVector = Icons.Default.PushPin,
-                        tint = MaterialTheme.colorScheme.primary,
-                        contentDescription = null,
+                    if (note.isPinned) {
+                        Text(
+                            text = stringResource(Res.string.pinned),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "·",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = dotColor
+                        )
+                    }
+
+                    val instant = parseInstantOrNull(
+                        if (noteItemProperties.showCreatedTime) note.createdAt else note.updatedAt
                     )
+                    val timeLabel = instant?.let { formatRelativeInstant(it) }.orEmpty()
+                    if (timeLabel.isNotEmpty()) {
+                        Text(
+                            text = timeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = secondaryMetaColor,
+                            maxLines = 1
+                        )
+                    }
 
-                Text(
-                    text = when (note.noteType) {
-                        NoteType.PLAIN_TEXT -> stringResource(Res.string.plain_text)
+                    val specialTypeLabel = when (note.noteType) {
                         NoteType.MARKDOWN -> stringResource(Res.string.markdown)
                         NoteType.TODO -> stringResource(Res.string.todo_text)
                         NoteType.Drawing -> stringResource(Res.string.drawing)
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                )
+                        NoteType.RICH_TEXT, NoteType.PLAIN_TEXT -> null
+                    }
+                    if (specialTypeLabel != null) {
+                        if (timeLabel.isNotEmpty()) {
+                            Text(
+                                text = "·",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = dotColor
+                            )
+                        }
+                        Text(
+                            text = specialTypeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = secondaryMetaColor,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
 
-                Spacer(Modifier.weight(1f))
-
-                val instant =
-                    if (noteItemProperties.showCreatedTime) Instant.parse(note.createdAt)
-                    else Instant.parse(note.updatedAt)
-                Text(
-                    text = formatInstant(instant),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            if (noteItemProperties.cardSize != CardSize.TITLE_ONLY) {
+                NoteCardThumbnail(
+                    note = note,
+                    size = if (noteItemProperties.cardSize == CardSize.COMPACT) 60.dp else 72.dp
                 )
             }
         }
-
-        // 选择框
-        if (isSelectionMode)
-            Checkbox(
-                checked = isSelected,
-                onCheckedChange = null,
-                modifier = Modifier.padding(12.dp).align(Alignment.TopEnd)
-            )
     }
 }

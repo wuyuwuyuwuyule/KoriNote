@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">Kori ব্যবহার করতে আনলক করুন</string>
+    <string name="unlock_to_use">KoriNote ব্যবহার করতে আনলক করুন</string>
     <string name="dynamic_only_android_12">গতিশীল রঙ</string>
     <string name="screen_protection">স্ক্রিন সুরক্ষা</string>
     <string name="screen_protection_detail">এই বৈশিষ্ট্যটি চালু থাকলে, অ্যাপের বিষয়বস্তু ক্যাপচার বা রেকর্ড করা যাবে না এবং ব্যাকগ্রাউন্ড অ্যাপ তালিকায় বিষয়বস্তু প্রদর্শিত হবে না।</string>

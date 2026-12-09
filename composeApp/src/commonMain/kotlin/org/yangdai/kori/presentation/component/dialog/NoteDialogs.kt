@@ -65,6 +65,7 @@ import kori.composeapp.generated.resources.export_as
 import kori.composeapp.generated.resources.file
 import kori.composeapp.generated.resources.markdown
 import kori.composeapp.generated.resources.plain_text
+import kori.composeapp.generated.resources.rich_text
 import kori.composeapp.generated.resources.share_as
 import kori.composeapp.generated.resources.text
 import kori.composeapp.generated.resources.todo_text
@@ -75,6 +76,8 @@ import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.presentation.component.note.markdown.MarkdownDefaults.processMarkdown
+import org.yangdai.kori.presentation.component.note.richtext.htmlToPlainText
+import org.yangdai.kori.presentation.component.note.richtext.wrapStandaloneHtmlDocument
 import org.yangdai.kori.presentation.util.clickToShareFile
 import org.yangdai.kori.presentation.util.clickToShareText
 import org.yangdai.kori.presentation.util.clipEntryOf
@@ -200,6 +203,20 @@ fun ExportDialog(
                     LaunchedEffect(noteEntity.content) {
                         html = processMarkdown(noteEntity.content)
                     }
+                } else if (noteEntity.noteType == NoteType.RICH_TEXT) {
+                    TextOptionButton(buttonText = "HTML") {
+                        exportType = ExportType.HTML
+                        showSaveFileDialog = true
+                    }
+
+                    TextOptionButton(buttonText = "TXT") {
+                        exportType = ExportType.TXT
+                        showSaveFileDialog = true
+                    }
+
+                    LaunchedEffect(noteEntity.title, noteEntity.content) {
+                        html = wrapStandaloneHtmlDocument(noteEntity.title, noteEntity.content)
+                    }
                 } else {
                     TextOptionButton(buttonText = "TXT") {
                         exportType = ExportType.TXT
@@ -211,7 +228,12 @@ fun ExportDialog(
     )
 
     if (showSaveFileDialog) {
-        NoteExporter(exportType, noteEntity, html) {
+        val exportEntity = if (noteEntity.noteType == NoteType.RICH_TEXT && exportType == ExportType.TXT) {
+            noteEntity.copy(content = htmlToPlainText(noteEntity.content))
+        } else {
+            noteEntity
+        }
+        NoteExporter(exportType, exportEntity, html) {
             showSaveFileDialog = false
             onDismissRequest()
         }
@@ -222,14 +244,29 @@ fun ExportDialog(
 fun NoteTypeDialog(
     oNoteType: NoteType,
     onDismissRequest: () -> Unit,
-    onNoteTypeSelected: (NoteType) -> Unit
+    onNoteTypeSelected: (NoteType) -> Unit,
+    allowRichText: Boolean = true
 ) = DialogWithoutButtons(
     onDismissRequest = onDismissRequest,
     title = { Text(stringResource(Res.string.type)) },
     content = {
         var selectedNoteType by remember { mutableStateOf(oNoteType) }
+        val selectableTypes = if (allowRichText) {
+            listOf(
+                NoteType.RICH_TEXT,
+                NoteType.PLAIN_TEXT,
+                NoteType.MARKDOWN,
+                NoteType.TODO
+            )
+        } else {
+            listOf(
+                NoteType.PLAIN_TEXT,
+                NoteType.MARKDOWN,
+                NoteType.TODO
+            )
+        }
         Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
-            NoteType.entries.filter { it != NoteType.Drawing }.forEach { noteType ->
+            selectableTypes.forEach { noteType ->
                 Row(
                     modifier = Modifier
                         .padding(top = 8.dp)
@@ -249,6 +286,7 @@ fun NoteTypeDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     val typeName = when (noteType) {
+                        NoteType.RICH_TEXT -> stringResource(Res.string.rich_text)
                         NoteType.PLAIN_TEXT -> stringResource(Res.string.plain_text)
                         NoteType.MARKDOWN -> stringResource(Res.string.markdown)
                         NoteType.TODO -> stringResource(Res.string.todo_text)
@@ -301,7 +339,12 @@ fun ShareDialog(
                 onClick = {
                     hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
                     scope.launch {
-                        clipboard.setClipEntry(clipEntryOf(noteEntity.content))
+                        val copyText = if (noteEntity.noteType == NoteType.RICH_TEXT) {
+                            htmlToPlainText(noteEntity.content)
+                        } else {
+                            noteEntity.content
+                        }
+                        clipboard.setClipEntry(clipEntryOf(copyText))
                     }
                 }
             ) {
@@ -314,9 +357,14 @@ fun ShareDialog(
         }
     },
     content = {
+        val shareText = if (noteEntity.noteType == NoteType.RICH_TEXT) {
+            htmlToPlainText(noteEntity.content)
+        } else {
+            noteEntity.content
+        }
         Column(Modifier.fillMaxWidth()) {
             TextOptionButton(
-                modifier = Modifier.clickToShareText(noteEntity.content),
+                modifier = Modifier.clickToShareText(shareText),
                 buttonText = stringResource(Res.string.text)
             )
 

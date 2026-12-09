@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">Déverrouiller pour utiliser Kori</string>
+    <string name="unlock_to_use">Déverrouiller pour utiliser KoriNote</string>
     <string name="dynamic_only_android_12">Couleur dynamique</string>
     <string name="screen_protection">Protection de l\'écran</string>
     <string name="screen_protection_detail">Lorsque cette fonctionnalité est activée, le contenu de l\'application ne peut pas être capturé ou enregistré, et le contenu ne s\'affichera pas dans la liste des applications en arrière-plan.</string>

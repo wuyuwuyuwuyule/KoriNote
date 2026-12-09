@@ -200,7 +200,10 @@ class FileViewModel(
         dataStoreRepository.booleanFlow(Constants.Preferences.IS_AI_ENABLED),
         _fileEditingState.map { it.fileType }.distinctUntilChanged()
     ) { status, isAiEnabled, noteType ->
-        status == ConnectivityObserver.Status.Connected && isAiEnabled && noteType != NoteType.Drawing
+        status == ConnectivityObserver.Status.Connected &&
+            isAiEnabled &&
+            noteType != NoteType.Drawing &&
+            noteType != NoteType.RICH_TEXT
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _isGenerating = MutableStateFlow(false)

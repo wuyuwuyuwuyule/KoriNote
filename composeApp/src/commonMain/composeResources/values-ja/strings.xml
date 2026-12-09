@@ -46,11 +46,6 @@
     <string name="guide">ユーザーガイド</string>
     <string name="privacy_policy">プライバシーポリシー</string>
     <string name="share_this_app">このアプリを共有</string>
-    <string name="shareContent">KoriはCompose Multiplatformで完全に構築されたモダンなMarkdownメモ帳アプリです。
-アプリはレスポンシブデザインを備えており、あらゆるサイズのデバイスに適しています。
-今すぐダウンロードしてお試しください：
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
     <string name="destination_folder">宛先フォルダー</string>
     <string name="find">検索</string>
     <string name="replace">置換</string>

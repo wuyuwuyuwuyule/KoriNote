@@ -46,11 +46,6 @@
     <string name="guide">Hướng dẫn sử dụng</string>
     <string name="privacy_policy">Chính sách bảo mật</string>
     <string name="share_this_app">Chia sẻ ứng dụng này</string>
-    <string name="shareContent">Kori là một ứng dụng ghi chú Markdown hiện đại được xây dựng hoàn toàn bằng Compose Multiplatform.
-Ứng dụng có thiết kế phản hồi, giúp nó phù hợp với các thiết bị có mọi kích thước.
-Tải về và dùng thử ngay:
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
     <string name="destination_folder">Thư mục đích</string>
     <string name="find">Tìm</string>
     <string name="replace">Thay thế</string>

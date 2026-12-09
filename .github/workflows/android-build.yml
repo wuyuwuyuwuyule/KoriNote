@@ -1,0 +1,250 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - master
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: '构建类型（auto=有签名密钥时打正式版，否则打测试版）'
+        type: choice
+        default: 'auto'
+        options:
+          - auto
+          - debug
+          - release
+      publish_release:
+        description: '同时发布到 GitHub Releases（可直接点击下载 .apk，无需解压）'
+        type: boolean
+        default: false
+      release_tag:
+        description: '可选：手动发布 Release 时的版本标签（如 v1.0.0，留空则自动生成）'
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build-android:
+    name: Build KoriNote Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: 'rich-editor/pnpm-lock.yaml'
+
+      - name: Build offline rich-text editor
+        run: |
+          pnpm --dir rich-editor install --frozen-lockfile
+          pnpm --dir rich-editor typecheck
+          pnpm --dir rich-editor build
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure build variant and signing
+        id: config
+        env:
+          REQUESTED_TYPE: ${{ inputs.build_type || 'auto' }}
+          KEYSTORE_B64: ${{ secrets.KORINOTE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KORINOTE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS_VAL: ${{ secrets.KORINOTE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KORINOTE_KEY_PASSWORD }}
+        run: |
+          HAS_SIGNING="false"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS_VAL" ] && [ -n "$KEY_PASS" ]; then
+            HAS_SIGNING="true"
+          fi
+
+          if [ "$REQUESTED_TYPE" = "release" ]; then
+            if [ "$HAS_SIGNING" != "true" ]; then
+              echo "::error::选择了 release 构建，但尚未配置签名 Secrets（KORINOTE_KEYSTORE_BASE64 / KORINOTE_KEYSTORE_PASSWORD / KORINOTE_KEY_ALIAS / KORINOTE_KEY_PASSWORD）。请先配置 Secrets，或选择 auto / debug 构建。"
+              exit 1
+            fi
+            VARIANT="release"
+          elif [ "$REQUESTED_TYPE" = "debug" ]; then
+            VARIANT="debug"
+          else
+            if [ "$HAS_SIGNING" = "true" ]; then
+              VARIANT="release"
+            else
+              VARIANT="debug"
+            fi
+          fi
+
+          if [ "$VARIANT" = "release" ]; then
+            KEYSTORE_FILE="${RUNNER_TEMP}/korinote-release.jks"
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n' | base64 --decode > "$KEYSTORE_FILE"
+            echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
+            echo "gradle_task=:composeApp:assembleRelease" >> "$GITHUB_OUTPUT"
+            echo "variant=release" >> "$GITHUB_OUTPUT"
+            echo "signed_release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            echo "gradle_task=:composeApp:assembleDebug" >> "$GITHUB_OUTPUT"
+            echo "variant=debug" >> "$GITHUB_OUTPUT"
+            echo "signed_release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "Selected build variant: $VARIANT (has_signing=$HAS_SIGNING)"
+
+      - name: Build Android APKs
+        env:
+          KORINOTE_KEYSTORE_PATH: ${{ steps.config.outputs.keystore_path }}
+          KORINOTE_KEYSTORE_PASSWORD: ${{ secrets.KORINOTE_KEYSTORE_PASSWORD }}
+          KORINOTE_KEY_ALIAS: ${{ secrets.KORINOTE_KEY_ALIAS }}
+          KORINOTE_KEY_PASSWORD: ${{ secrets.KORINOTE_KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew ${{ steps.config.outputs.gradle_task }} --no-daemon --stacktrace
+
+      - name: Collect APKs and generate checksums
+        id: collect
+        env:
+          VARIANT: ${{ steps.config.outputs.variant }}
+          SIGNED_RELEASE: ${{ steps.config.outputs.signed_release }}
+        run: |
+          APK_DIR="composeApp/build/outputs/apk/${VARIANT}"
+          mkdir -p release-apks release-apks-arm64
+
+          shopt -s nullglob
+          APKS=("${APK_DIR}"/*.apk)
+          if [ ${#APKS[@]} -eq 0 ]; then
+            echo "::error::未在 ${APK_DIR} 找到生成的 APK 文件。"
+            ls -laR composeApp/build/outputs/apk/ || true
+            exit 1
+          fi
+
+          cp "${APKS[@]}" release-apks/
+          (cd release-apks && sha256sum *.apk > SHA256SUMS.txt)
+
+          ARM64_APKS=(release-apks/*arm64-v8a*.apk)
+          if [ ${#ARM64_APKS[@]} -gt 0 ]; then
+            cp "${ARM64_APKS[@]}" release-apks-arm64/
+            echo "has_arm64=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_arm64=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          {
+            echo "## KoriNote Android 构建完成"
+            echo ""
+            if [ "$SIGNED_RELEASE" = "true" ]; then
+              echo "- **构建类型**：正式版（Release，已使用固定签名密钥签名）"
+            else
+              echo "- **构建类型**：测试版（Debug，可直接安装体验；配置正式签名 Secrets 后将自动切换为固定签名正式版）"
+            fi
+            echo ""
+            echo "### 生成的 APK 列表"
+            echo ""
+            echo "| 文件名 | 大小 | 适用设备 |"
+            echo "| --- | --- | --- |"
+            for f in release-apks/*.apk; do
+              name="$(basename "$f")"
+              size="$(du -h "$f" | cut -f1)"
+              case "$name" in
+                *arm64-v8a*) desc="主流 64 位 Android 手机（**推荐下载**）" ;;
+                *armeabi-v7a*) desc="较老的 32 位 Android 设备" ;;
+                *) desc="全架构通用版（不区分机型）" ;;
+              esac
+              echo "| \`${name}\` | ${size} | ${desc} |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          ls -lh release-apks/
+
+      - name: Upload arm64-v8a APK (Recommended)
+        if: steps.collect.outputs.has_arm64 == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: KoriNote-arm64-v8a-${{ steps.config.outputs.variant }}
+          path: release-apks-arm64/*.apk
+          retention-days: 30
+
+      - name: Upload all APKs and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: KoriNote-all-apks-${{ steps.config.outputs.variant }}
+          path: |
+            release-apks/*.apk
+            release-apks/SHA256SUMS.txt
+          retention-days: 30
+
+      - name: Prepare Release metadata
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
+        id: release_meta
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          VARIANT: ${{ steps.config.outputs.variant }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            SHORT_SHA="${GITHUB_SHA:0:7}"
+            TAG="v1.0.0-${VARIANT}-${SHORT_SHA}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if [ "$VARIANT" = "release" ]; then
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          name: KoriNote ${{ steps.release_meta.outputs.tag }}
+          prerelease: ${{ steps.release_meta.outputs.prerelease }}
+          generate_release_notes: true
+          body: |
+            ## 安装说明
+
+            - **绝大多数现代 Android 手机**：请直接下载文件名包含 `arm64-v8a` 的 `.apk` 文件安装（体积最小）。
+            - **如不确定设备架构**：请下载文件名包含 `universal` 的通用版 `.apk`。
+            - **校验文件**：`SHA256SUMS.txt` 可用于核对安装包完整性。
+
+            > 开源协议：AGPL-3.0（基于 YangDai2003/Kori 与 TipTap/ProseMirror 派生开发）
+          files: |
+            release-apks/*.apk
+            release-apks/SHA256SUMS.txt
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/korinote-release.jks"

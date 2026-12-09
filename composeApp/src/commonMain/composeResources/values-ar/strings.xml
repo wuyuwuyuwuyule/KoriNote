@@ -50,11 +50,6 @@
     <string name="guide">دليل المستخدم</string>
     <string name="privacy_policy">سياسة الخصوصية</string>
     <string name="share_this_app">مشاركة هذا التطبيق</string>
-    <string name="shareContent">Kori هو تطبيق مفكرة ماركداون حديث تم إنشاؤه بالكامل باستخدام Compose Multiplatform.
-يتميز التطبيق بتصميم متجاوب، مما يجعله مناسبًا للأجهزة من جميع الأحجام.
-قم بتنزيله وتجربته الآن:
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
     <string name="destination_folder">مجلد الوجهة</string>
     <string name="find">بحث</string>
     <string name="replace">استبدال</string>

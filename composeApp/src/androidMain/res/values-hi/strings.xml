@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">Kori का उपयोग करने के लिए अनलॉक करें</string>
+    <string name="unlock_to_use">KoriNote का उपयोग करने के लिए अनलॉक करें</string>
     <string name="dynamic_only_android_12">गतिशील रंग</string>
     <string name="screen_protection">स्क्रीन सुरक्षा</string>
     <string name="screen_protection_detail">जब यह सुविधा चालू होती है, तो ऐप सामग्री को कैप्चर या रिकॉर्ड नहीं किया जा सकता है, और सामग्री पृष्ठभूमि ऐप सूची में प्रदर्शित नहीं की जाएगी।</string>

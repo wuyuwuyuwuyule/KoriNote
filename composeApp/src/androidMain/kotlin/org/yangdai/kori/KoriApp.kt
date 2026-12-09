@@ -17,9 +17,9 @@ class KoriApp : Application() {
             androidContext(this@KoriApp)
         }
 
-        // Note shortcut
-        val noteShortcut = ShortcutInfoCompat.Builder(applicationContext, "id_plain_text")
-            .setShortLabel(getString(R.string.new_plain_text))
+        // Note shortcut (Rich Text default)
+        val noteShortcut = ShortcutInfoCompat.Builder(applicationContext, "id_rich_text")
+            .setShortLabel(getString(R.string.new_rich_text))
             .setIcon(
                 IconCompat.createWithResource(
                     applicationContext,
@@ -29,7 +29,7 @@ class KoriApp : Application() {
             .setIntent(
                 Intent(applicationContext, MainActivity::class.java).apply {
                     action = Intent.ACTION_VIEW
-                    data = ("${Constants.DEEP_LINK}/note?noteType=0").toUri()
+                    data = ("${Constants.DEEP_LINK}/note?noteType=4").toUri()
                 }
             )
             .build()

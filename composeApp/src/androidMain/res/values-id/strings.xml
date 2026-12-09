@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">Buka kunci untuk menggunakan Kori</string>
+    <string name="unlock_to_use">Buka kunci untuk menggunakan KoriNote</string>
     <string name="dynamic_only_android_12">Warna dinamis</string>
     <string name="screen_protection">Perlindungan layar</string>
     <string name="screen_protection_detail">Saat fitur ini diaktifkan, konten aplikasi tidak dapat ditangkap atau direkam, dan konten tidak akan ditampilkan dalam daftar aplikasi latar belakang.</string>

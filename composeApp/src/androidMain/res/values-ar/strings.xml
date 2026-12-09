@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">فتح القفل لاستخدام Kori</string>
+    <string name="unlock_to_use">فتح القفل لاستخدام KoriNote</string>
     <string name="dynamic_only_android_12">اللون الديناميكي</string>
     <string name="screen_protection">حماية الشاشة</string>
     <string name="screen_protection_detail">عند تشغيل هذه الميزة، لا يمكن التقاط محتوى التطبيق أو تسجيله، ولن يظهر المحتوى في قائمة التطبيقات في الخلفية.</string>

@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwapHorizontalCircle
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.all_notes
 import kori.composeapp.generated.resources.created
+import kori.composeapp.generated.resources.customize_toolbar
 import kori.composeapp.generated.resources.find
 import kori.composeapp.generated.resources.replace
 import kori.composeapp.generated.resources.right_panel_open
@@ -110,6 +113,10 @@ import org.yangdai.kori.presentation.component.note.drawing.DrawingViewer
 import org.yangdai.kori.presentation.component.note.drawing.InkScreen
 import org.yangdai.kori.presentation.component.note.drawing.rememberDrawState
 import org.yangdai.kori.presentation.component.note.rememberFindAndReplaceState
+import org.yangdai.kori.presentation.component.note.richtext.RichTextEditor
+import org.yangdai.kori.presentation.component.note.richtext.htmlToPlainText
+import org.yangdai.kori.presentation.component.note.richtext.looksLikeHtml
+import org.yangdai.kori.presentation.component.note.richtext.plainTextToHtml
 import org.yangdai.kori.presentation.component.note.template.TemplateProcessor
 import org.yangdai.kori.presentation.navigation.Screen
 import org.yangdai.kori.presentation.navigation.UiEvent
@@ -130,6 +137,7 @@ fun NoteScreen(
     val showAI by viewModel.showAI.collectAsStateWithLifecycle()
     val isGenerating by viewModel.isGenerating.collectAsStateWithLifecycle()
     val snapshots by viewModel.snapshots.collectAsStateWithLifecycle()
+    val richEditorToolbarConfig by viewModel.richEditorToolbarConfig.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -183,6 +191,9 @@ fun NoteScreen(
     var showTemplatesBottomSheet by remember { mutableStateOf(false) }
     var showSnapshots by remember { mutableStateOf(false) }
     val printTrigger = remember { mutableStateOf(false) }
+    val focusRichEditorTrigger = remember { mutableStateOf(false) }
+    val scrollRichEditorToTopTrigger = remember { mutableStateOf(false) }
+    val openRichToolbarCustomizerTrigger = remember { mutableStateOf(false) }
     val cachedImageBitmap = remember { mutableStateOf<ImageBitmap?>(null) }
     val isWideScreen = rememberIsScreenWidthExpanded()
 
@@ -212,11 +223,15 @@ fun NoteScreen(
         },
         topBar = {
             SingleRowTopAppBar(
-                modifier = Modifier.pointerInput(Unit) {
+                modifier = Modifier.pointerInput(editingState.noteType) {
                     detectTapGestures(
                         onDoubleTap = {
-                            coroutineScope.launch {
-                                scrollState.animateScrollTo(0)
+                            if (editingState.noteType == NoteType.RICH_TEXT) {
+                                scrollRichEditorToTopTrigger.value = true
+                            } else {
+                                coroutineScope.launch {
+                                    scrollState.animateScrollTo(0)
+                                }
                             }
                         }
                     )
@@ -242,7 +257,7 @@ fun NoteScreen(
                 },
                 navigationIcon = { PlatformStyleTopAppBarNavigationIcon(navigateUp) },
                 actions = {
-                    if (!isReadView && editingState.noteType != NoteType.Drawing)
+                    if (!isReadView && editingState.noteType != NoteType.Drawing && editingState.noteType != NoteType.RICH_TEXT)
                         TooltipIconButton(
                             hint = "${stringResource(Res.string.find)} & ${stringResource(Res.string.replace)}",
                             actionText = "F",
@@ -274,15 +289,17 @@ fun NoteScreen(
             )
         },
         bottomBar = {
-            AdaptiveActionRow(
-                visible = !isReadView && !isSearching,
-                noteType = editingState.noteType,
-                noteId = editingState.id,
-                scrollState = scrollState,
-                contentState = viewModel.contentState,
-                showAIAssistPlaceholder = showAI,
-                onTemplatesAction = { showTemplatesBottomSheet = true }
-            )
+            if (editingState.noteType != NoteType.RICH_TEXT) {
+                AdaptiveActionRow(
+                    visible = !isReadView && !isSearching,
+                    noteType = editingState.noteType,
+                    noteId = editingState.id,
+                    scrollState = scrollState,
+                    contentState = viewModel.contentState,
+                    showAIAssistPlaceholder = showAI,
+                    onTemplatesAction = { showTemplatesBottomSheet = true }
+                )
+            }
         }
     ) {
         if (isWideScreen) {
@@ -291,7 +308,12 @@ fun NoteScreen(
                     state = viewModel.titleState,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     initFocus = true,
-                    onDone = { editingTitle = false }
+                    onDone = {
+                        editingTitle = false
+                        if (editingState.noteType == NoteType.RICH_TEXT && !isReadView) {
+                            focusRichEditorTrigger.value = true
+                        }
+                    }
                 )
             }
             AnimatedVisibility(isSearching) {
@@ -304,55 +326,80 @@ fun NoteScreen(
                     if (!isReadView || viewModel.titleState.text.isNotEmpty()) {
                         TitleTextField(
                             state = viewModel.titleState,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            onDone = {
+                                focusManager.clearFocus()
+                                if (editingState.noteType == NoteType.RICH_TEXT && !isReadView) {
+                                    focusRichEditorTrigger.value = true
+                                }
+                            }
                         )
                     }
                 }
             }
         }
 
-        if (editingState.noteType == NoteType.Drawing) {
-            DrawingViewer(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .verticalScroll(scrollState)
-                    .clickable { isReadView = !isReadView },
-                imageBitmap = cachedImageBitmap.value,
-                uuid = editingState.id
-            )
-        } else {
-            var firstVisibleCharPosition by remember { mutableIntStateOf(0) }
-            AdaptiveEditorViewer(
-                showDualPane = isWideScreen,
-                isReadView = isReadView,
-                defaultEditorWeight = editorState.editorWeight,
-                onEditorWeightChanged = { viewModel.changeDefaultEditorWeight(it) },
-                editor = { modifier ->
-                    AdaptiveEditor(
-                        modifier = modifier,
-                        noteType = editingState.noteType,
-                        textFieldState = viewModel.contentState,
-                        scrollState = scrollState,
-                        readOnly = isReadView,
-                        isLineNumberVisible = editorState.isLineNumberVisible,
-                        isLintingEnabled = editorState.isLintingEnabled,
-                        isSyntaxHighlightingEnabled = editorState.isSyntaxHighlightingEnabled,
-                        headerRange = selectedHeader,
-                        findAndReplaceState = findAndReplaceState,
-                        onScroll = { firstVisibleCharPosition = it }
-                    )
-                },
-                viewer = if (editingState.noteType == NoteType.MARKDOWN || editingState.noteType == NoteType.TODO) { modifier ->
-                    AdaptiveViewer(
-                        modifier = modifier,
-                        noteType = editingState.noteType,
-                        textFieldState = viewModel.contentState,
-                        isSheetVisible = isSideSheetOpen || showFolderDialog || showTemplatesBottomSheet,
-                        printTrigger = printTrigger,
-                        firstVisibleCharPosition = firstVisibleCharPosition
-                    )
-                } else null
-            )
+        when (editingState.noteType) {
+            NoteType.Drawing -> {
+                DrawingViewer(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .verticalScroll(scrollState)
+                        .clickable { isReadView = !isReadView },
+                    imageBitmap = cachedImageBitmap.value,
+                    uuid = editingState.id
+                )
+            }
+
+            NoteType.RICH_TEXT -> {
+                RichTextEditor(
+                    modifier = Modifier.fillMaxWidth().weight(1f).navigationBarsPadding(),
+                    noteId = editingState.id,
+                    textFieldState = viewModel.contentState,
+                    readOnly = isReadView,
+                    toolbarConfigJson = richEditorToolbarConfig,
+                    onToolbarConfigChanged = { viewModel.saveRichEditorToolbarConfig(it) },
+                    printTrigger = printTrigger,
+                    focusTrigger = focusRichEditorTrigger,
+                    scrollToTopTrigger = scrollRichEditorToTopTrigger,
+                    openCustomizerTrigger = openRichToolbarCustomizerTrigger
+                )
+            }
+
+            else -> {
+                var firstVisibleCharPosition by remember { mutableIntStateOf(0) }
+                AdaptiveEditorViewer(
+                    showDualPane = isWideScreen,
+                    isReadView = isReadView,
+                    defaultEditorWeight = editorState.editorWeight,
+                    onEditorWeightChanged = { viewModel.changeDefaultEditorWeight(it) },
+                    editor = { modifier ->
+                        AdaptiveEditor(
+                            modifier = modifier,
+                            noteType = editingState.noteType,
+                            textFieldState = viewModel.contentState,
+                            scrollState = scrollState,
+                            readOnly = isReadView,
+                            isLineNumberVisible = editorState.isLineNumberVisible,
+                            isLintingEnabled = editorState.isLintingEnabled,
+                            isSyntaxHighlightingEnabled = editorState.isSyntaxHighlightingEnabled,
+                            headerRange = selectedHeader,
+                            findAndReplaceState = findAndReplaceState,
+                            onScroll = { firstVisibleCharPosition = it }
+                        )
+                    },
+                    viewer = if (editingState.noteType == NoteType.MARKDOWN || editingState.noteType == NoteType.TODO) { modifier ->
+                        AdaptiveViewer(
+                            modifier = modifier,
+                            noteType = editingState.noteType,
+                            textFieldState = viewModel.contentState,
+                            isSheetVisible = isSideSheetOpen || showFolderDialog || showTemplatesBottomSheet,
+                            printTrigger = printTrigger,
+                            firstVisibleCharPosition = firstVisibleCharPosition
+                        )
+                    } else null
+                )
+            }
         }
     }
 
@@ -402,7 +449,13 @@ fun NoteScreen(
                     formatterState.dateFormatter,
                     formatterState.timeFormatter,
                 ).process(template.content)
-                viewModel.contentState.edit { appendLine(templateText) }
+                if (editingState.noteType == NoteType.RICH_TEXT) {
+                    val htmlSnippet = if (looksLikeHtml(templateText)) templateText else plainTextToHtml(templateText)
+                    val current = viewModel.contentState.text.toString()
+                    viewModel.contentState.setTextAndPlaceCursorAtEnd(current + htmlSnippet)
+                } else {
+                    viewModel.contentState.edit { appendLine(templateText) }
+                }
             },
             onSaveButtonClick = { viewModel.saveNoteAsTemplate() }
         )
@@ -411,7 +464,11 @@ fun NoteScreen(
     NoteSideSheet(
         isDrawerOpen = isSideSheetOpen,
         onDismiss = { isSideSheetOpen = false },
-        text = viewModel.contentState.text.toString(),
+        text = if (editingState.noteType == NoteType.RICH_TEXT) {
+            htmlToPlainText(viewModel.contentState.text.toString())
+        } else {
+            viewModel.contentState.text.toString()
+        },
         noteType = editingState.noteType,
         onHeaderClick = { selectedHeader = it },
         navigateTo = { navigateToScreen(it) },
@@ -462,7 +519,18 @@ fun NoteScreen(
                 }
             }
 
-            AnimatedVisibility(editingState.noteType == NoteType.MARKDOWN) {
+            AnimatedVisibility(editingState.noteType == NoteType.RICH_TEXT && !isReadView) {
+                TooltipIconButton(
+                    hint = stringResource(Res.string.customize_toolbar),
+                    icon = Icons.Outlined.Tune,
+                    onClick = {
+                        isSideSheetOpen = false
+                        openRichToolbarCustomizerTrigger.value = true
+                    }
+                )
+            }
+
+            AnimatedVisibility(editingState.noteType == NoteType.MARKDOWN || editingState.noteType == NoteType.RICH_TEXT) {
                 IconButton(onClick = { printTrigger.value = true }) {
                     Icon(
                         imageVector = Icons.Outlined.Print,

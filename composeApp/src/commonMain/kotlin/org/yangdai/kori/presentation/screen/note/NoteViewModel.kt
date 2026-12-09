@@ -39,6 +39,11 @@ import org.yangdai.kori.domain.repository.NoteRepository
 import org.yangdai.kori.domain.repository.SnapshotRepository
 import org.yangdai.kori.domain.sort.FolderSortType
 import org.yangdai.kori.presentation.component.note.AIAssistEvent
+import org.yangdai.kori.presentation.component.note.markdown.MarkdownDefaults
+import org.yangdai.kori.presentation.component.note.richtext.htmlToPlainText
+import org.yangdai.kori.presentation.component.note.richtext.isRichTextEmpty
+import org.yangdai.kori.presentation.component.note.richtext.looksLikeHtml
+import org.yangdai.kori.presentation.component.note.richtext.plainTextToHtml
 import org.yangdai.kori.presentation.navigation.Screen
 import org.yangdai.kori.presentation.navigation.UiEvent
 import org.yangdai.kori.presentation.screen.settings.EditorPaneState
@@ -74,8 +79,18 @@ class NoteViewModel(
         viewModelScope.launch {
             val savedId = savedStateHandle.get<String>("newId") ?: ""
             if (route.id.isEmpty() && savedId.isEmpty()) {
+                val resolvedNoteType = NoteType.entries.getOrElse(route.noteType) { NoteType.RICH_TEXT }
+                val initialContent = if (
+                    resolvedNoteType == NoteType.RICH_TEXT &&
+                    route.sharedContentText.isNotEmpty() &&
+                    !looksLikeHtml(route.sharedContentText)
+                ) {
+                    plainTextToHtml(route.sharedContentText)
+                } else {
+                    route.sharedContentText
+                }
                 titleState.setTextAndPlaceCursorAtEnd(route.sharedContentTitle)
-                contentState.setTextAndPlaceCursorAtEnd(route.sharedContentText)
+                contentState.setTextAndPlaceCursorAtEnd(initialContent)
                 val currentTime = Clock.System.now().toString()
                 val newId = Uuid.random().toString()
                 savedStateHandle["newId"] = newId
@@ -85,7 +100,7 @@ class NoteViewModel(
                         folderId = route.folderId,
                         createdAt = currentTime,
                         updatedAt = currentTime,
-                        noteType = NoteType.entries[route.noteType]
+                        noteType = resolvedNoteType
                     )
                 }
                 oNote = NoteEntity()
@@ -164,6 +179,20 @@ class NoteViewModel(
         )
     )
 
+    val richEditorToolbarConfig: StateFlow<String> = dataStoreRepository
+        .stringFlow(Constants.Preferences.RICH_EDITOR_TOOLBAR_CONFIG)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = dataStoreRepository.getString(Constants.Preferences.RICH_EDITOR_TOOLBAR_CONFIG)
+        )
+
+    fun saveRichEditorToolbarConfig(configJson: String) {
+        viewModelScope.launch {
+            dataStoreRepository.putString(Constants.Preferences.RICH_EDITOR_TOOLBAR_CONFIG, configJson)
+        }
+    }
+
     fun changeDefaultEditorWeight(weight: Float) {
         viewModelScope.launch {
             dataStoreRepository.putFloat(Constants.Preferences.EDITOR_WEIGHT, weight)
@@ -220,8 +249,33 @@ class NoteViewModel(
     }
 
     fun updateNoteType(noteType: NoteType) {
-        _noteEditingState.update {
-            it.copy(noteType = noteType)
+        val previousType = _noteEditingState.value.noteType
+        if (previousType == noteType) return
+        val currentContent = contentState.text.toString()
+        viewModelScope.launch {
+            val convertedContent = when {
+                noteType == NoteType.RICH_TEXT && previousType == NoteType.MARKDOWN -> {
+                    if (currentContent.isBlank()) ""
+                    else MarkdownDefaults.processMarkdown(currentContent)
+                }
+
+                noteType == NoteType.RICH_TEXT && previousType != NoteType.RICH_TEXT -> {
+                    if (currentContent.isBlank() || looksLikeHtml(currentContent)) currentContent
+                    else plainTextToHtml(currentContent)
+                }
+
+                previousType == NoteType.RICH_TEXT && noteType != NoteType.RICH_TEXT -> {
+                    htmlToPlainText(currentContent)
+                }
+
+                else -> currentContent
+            }
+            if (convertedContent != currentContent) {
+                contentState.setTextAndPlaceCursorAtEnd(convertedContent)
+            }
+            _noteEditingState.update {
+                it.copy(noteType = noteType)
+            }
         }
     }
 
@@ -261,7 +315,12 @@ class NoteViewModel(
         )
         saveScope.launch {
             if (oNote.id.isEmpty()) {
-                if (newNote.title.isNotBlank() || newNote.content.isNotBlank()) {
+                val hasContent = if (newNote.noteType == NoteType.RICH_TEXT) {
+                    !isRichTextEmpty(newNote.content)
+                } else {
+                    newNote.content.isNotBlank()
+                }
+                if (newNote.title.isNotBlank() || hasContent) {
                     noteRepository.insertNote(newNote)
                     oNote = newNote
                 }
@@ -301,7 +360,10 @@ class NoteViewModel(
         dataStoreRepository.booleanFlow(Constants.Preferences.IS_AI_ENABLED),
         _noteEditingState.map { it.noteType }.distinctUntilChanged()
     ) { status, isAiEnabled, noteType ->
-        status == ConnectivityObserver.Status.Connected && isAiEnabled && noteType != NoteType.Drawing
+        status == ConnectivityObserver.Status.Connected &&
+            isAiEnabled &&
+            noteType != NoteType.Drawing &&
+            noteType != NoteType.RICH_TEXT
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _isGenerating = MutableStateFlow(false)

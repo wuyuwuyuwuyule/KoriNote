@@ -1,46 +1,29 @@
-## Privacy Policy of Kori
+# Privacy Policy of KoriNote
 
-Kori is an open-source Multiplatform(Android, iOS, Linux, Windows, MacOS, Web) app developed by Yang Dai.  
-The source code is available on GitHub under the AGPL-3.0 license.
+KoriNote is an offline-first, open-source note-taking application derived from [YangDai2003/Kori](https://github.com/YangDai2003/Kori) and released under the **GNU AGPL-3.0** license.
 
-### Data Collection
+## Data Collection
 
-Kori does not collect any personal or confidential information such as addresses, names, or email addresses.
+KoriNote does **not** collect, track, analyze, or sell any personal or confidential user information. No analytics SDKs, crash telemetry, or advertising libraries are included.
 
-### Permissions Requested
+## Local Storage & Offline Editor
 
-The app requires the following permissions, as listed in the `AndroidManifest.xml` file:
+- All notes, folders, templates, settings, and inserted local images are stored privately on your device.
+- The built-in rich-text editor (TipTap / ProseMirror) is bundled locally inside the app and runs completely offline without sending note contents to external servers.
 
-| Permission                         | Purpose                                                                                                       |
-|------------------------------------|---------------------------------------------------------------------------------------------------------------|
-| `android.permission.INTERNET`      | Allows network connectivity for loading web content (images, videos, and other media) when rendering markdown |
+## Permissions Requested
 
-### Dependencies
+As declared in `AndroidManifest.xml`:
 
-The app uses the following open-source libraries:
+| Permission | Purpose |
+|---|---|
+| `android.permission.INTERNET` | Only used when you explicitly configure optional AI co-writer API endpoints or open external links / remote media inside notes. |
+| `android.permission.ACCESS_NETWORK_STATE` | Checks network availability before optional online AI requests. |
 
-- **Jetpack Compose**: For building the user interface.
-- **Kotlinx Serialization**: For serializing and deserializing data (e.g., JSON).
-- **Kotlinx Datetime**: For handling date and time operations.
-- **Room**: For local database management and persistence.
-- **DataStore**: For storing key-value pairs or typed objects with protocol buffers.
-- **Koin**: For dependency injection.
-- **Koog**: For fetching LLM responses.
-- **Coil**: For image loading and caching.
-- **AndroidX Biometric**: For biometric authentication (e.g., fingerprint).
-- **AndroidX DocumentFile**: For accessing and managing documents.
-- **AndroidX Browser**: For launching a web browser.
-- **Glance**: For creating app widgets.
+## Data Sharing & Third-Party Services
 
-### Data Sharing
+KoriNote does not share any user data with third parties by default. If you manually enable the optional AI co-writer feature and provide your own API key/endpoint, prompts you explicitly send will be transmitted directly to the provider you configured.
 
-Kori does not share any personal or sensitive user data with third parties.
+## Data Deletion
 
-### Data Deletion
-
-Usually all data is stored locally and can be cleared by the user at any time.  
-Users can also add personal cloud storage and upload data, in which case the application is not responsible for the actions of third parties.
-
----
-
-If you have any questions about this policy or personal information protection, please send your inquiries, opinions, or suggestions to: dy15800837435@gmail.com
+All data resides locally on your device. You can delete individual notes or folders in the app, export backups at any time, or clear app storage / uninstall the app to remove all local data permanently.

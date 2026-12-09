@@ -46,11 +46,6 @@
     <string name="guide">ব্যবহার নির্দেশিকা</string>
     <string name="privacy_policy">গোপনীয়তা নীতি</string>
     <string name="share_this_app">এই অ্যাপটি শেয়ার করুন</string>
-    <string name="shareContent">Kori হল একটি আধুনিক মার্কডাউন নোটপ্যাড অ্যাপ যা Compose Multiplatform দিয়ে তৈরি করা হয়েছে।
-অ্যাপটির রয়েছে স্থিতিস্থাপক ডিজাইন, যা এটিকে সকল আকারের ডিভাইসের জন্য উপযুক্ত করে তোলে।
-এখনই ডাউনলোড করে ব্যবহার করুন:
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
     <string name="destination_folder">গন্তব্য ফোল্ডার</string>
     <string name="find">খুঁজুন</string>
     <string name="replace">প্রতিস্থাপন</string>

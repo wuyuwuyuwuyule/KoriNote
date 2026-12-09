@@ -15,17 +15,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.Coffee
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.TipsAndUpdates
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,24 +49,35 @@ import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.circle
 import androidx.graphics.shapes.star
 import kori.composeapp.generated.resources.Res
-import kori.composeapp.generated.resources.guide
+import kori.composeapp.generated.resources.confirm
+import kori.composeapp.generated.resources.license_dialog_body
+import kori.composeapp.generated.resources.license_dialog_title
+import kori.composeapp.generated.resources.open_source_licenses
+import kori.composeapp.generated.resources.privacy_dialog_body
+import kori.composeapp.generated.resources.privacy_dialog_title
 import kori.composeapp.generated.resources.privacy_policy
-import kori.composeapp.generated.resources.report_a_bug_or_request_a_feature
 import kori.composeapp.generated.resources.shareContent
 import kori.composeapp.generated.resources.share_this_app
+import kori.composeapp.generated.resources.upstream_project
+import kori.composeapp.generated.resources.view_upstream_repo
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.OS
 import org.yangdai.kori.currentPlatformInfo
 import org.yangdai.kori.isDesktop
 import org.yangdai.kori.presentation.component.ConfettiEffect
 import org.yangdai.kori.presentation.component.login.LogoText
+import org.yangdai.kori.presentation.util.Constants
 import org.yangdai.kori.presentation.util.clickToShareText
+
+private const val UPSTREAM_KORI_URL = "https://github.com/YangDai2003/Kori"
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AboutPane() {
     val uriHandler = LocalUriHandler.current
     var showConfetti by remember { mutableStateOf(false) }
+    var showLicenseDialog by remember { mutableStateOf(false) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -118,10 +130,11 @@ fun AboutPane() {
         ) {
             LogoText()
             Text(
-                modifier = Modifier.padding(bottom = 36.dp).align(Alignment.BottomCenter),
-                text = (if (!currentPlatformInfo.isDesktop()) currentPlatformInfo.operatingSystem.name + " " else "")
-                        + currentPlatformInfo.version
-                        + "\n" + currentPlatformInfo.deviceModel,
+                modifier = Modifier.padding(bottom = 32.dp).align(Alignment.BottomCenter),
+                text = "v${Constants.APP_VERSION}\n" +
+                        (if (!currentPlatformInfo.isDesktop()) currentPlatformInfo.operatingSystem.name + " " else "") +
+                        currentPlatformInfo.version +
+                        "\n" + currentPlatformInfo.deviceModel,
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.labelSmallEmphasized
             )
@@ -131,23 +144,23 @@ fun AboutPane() {
 
         ListItem(
             modifier = Modifier.padding(bottom = 8.dp).clip(CircleShape),
-            onClick = { uriHandler.openUri("https://github.com/YangDai2003/Kori/issues") },
+            onClick = { showLicenseDialog = true },
             leadingContent = {
-                Icon(imageVector = Icons.Outlined.BugReport, contentDescription = null)
+                Icon(imageVector = Icons.Outlined.Gavel, contentDescription = null)
             },
-            content = { Text(stringResource(Res.string.report_a_bug_or_request_a_feature)) })
+            content = { Text(stringResource(Res.string.open_source_licenses)) })
 
         ListItem(
             modifier = Modifier.padding(bottom = 8.dp).clip(CircleShape),
-            onClick = { uriHandler.openUri("https://github.com/YangDai2003/Kori/blob/master/Guide.md") },
+            onClick = { uriHandler.openUri(UPSTREAM_KORI_URL) },
             leadingContent = {
-                Icon(imageVector = Icons.Outlined.TipsAndUpdates, contentDescription = null)
+                Icon(imageVector = Icons.Outlined.Code, contentDescription = null)
             },
-            content = { Text(stringResource(Res.string.guide)) })
+            content = { Text(stringResource(Res.string.upstream_project)) })
 
         ListItem(
             modifier = Modifier.padding(bottom = 8.dp).clip(CircleShape),
-            onClick = { uriHandler.openUri("https://github.com/YangDai2003/Kori/blob/master/PRIVACY_POLICY.md") },
+            onClick = { showPrivacyDialog = true },
             leadingContent = {
                 Icon(imageVector = Icons.Outlined.PrivacyTip, contentDescription = null)
             },
@@ -166,14 +179,54 @@ fun AboutPane() {
                 )
             },
             headlineContent = { Text(stringResource(Res.string.share_this_app)) })
+    }
 
-        ListItem(
-            modifier = Modifier.padding(bottom = 8.dp).clip(CircleShape),
-            onClick = { uriHandler.openUri("https://ko-fi.com/yangs_codehub") },
-            leadingContent = {
-                Icon(imageVector = Icons.Outlined.Coffee, contentDescription = null)
+    if (showLicenseDialog) {
+        AlertDialog(
+            onDismissRequest = { showLicenseDialog = false },
+            title = { Text(stringResource(Res.string.license_dialog_title)) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = stringResource(Res.string.license_dialog_body),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
             },
-            content = { Text("Buy a Coffee for the developer") })
+            dismissButton = {
+                TextButton(onClick = {
+                    showLicenseDialog = false
+                    uriHandler.openUri(UPSTREAM_KORI_URL)
+                }) {
+                    Text(stringResource(Res.string.view_upstream_repo))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLicenseDialog = false }) {
+                    Text(stringResource(Res.string.confirm))
+                }
+            }
+        )
+    }
+
+    if (showPrivacyDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrivacyDialog = false },
+            title = { Text(stringResource(Res.string.privacy_dialog_title)) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = stringResource(Res.string.privacy_dialog_body),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPrivacyDialog = false }) {
+                    Text(stringResource(Res.string.confirm))
+                }
+            }
+        )
     }
 
     if (showConfetti) {

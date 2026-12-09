@@ -16,6 +16,14 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
+-keepclassmembers class org.yangdai.kori.presentation.component.note.richtext.** {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+-keepclassmembers class org.yangdai.kori.presentation.component.note.richtext.**$* {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable

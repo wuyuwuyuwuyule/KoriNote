@@ -48,11 +48,6 @@
     <string name="guide">Руководство пользователя</string>
     <string name="privacy_policy">Политика конфиденциальности</string>
     <string name="share_this_app">Поделиться этим приложением</string>
-    <string name="shareContent">Kori - это современное приложение для заметок с поддержкой Markdown, полностью созданное с помощью Compose Multiplatform.
-Приложение обладает адаптивным дизайном, что делает его подходящим для устройств любого размера.
-Загрузите и попробуйте прямо сейчас:
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
     <string name="destination_folder">Целевая папка</string>
     <string name="find">Найти</string>
     <string name="replace">Заменить</string>

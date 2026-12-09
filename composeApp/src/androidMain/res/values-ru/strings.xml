@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">Разблокируйте для использования Kori</string>
+    <string name="unlock_to_use">Разблокируйте для использования KoriNote</string>
     <string name="dynamic_only_android_12">Динамический цвет</string>
     <string name="screen_protection">Защита экрана</string>
     <string name="screen_protection_detail">Когда эта функция включена, контент приложения не может быть захвачен или записан, и контент не будет отображаться в списке фоновых приложений.</string>

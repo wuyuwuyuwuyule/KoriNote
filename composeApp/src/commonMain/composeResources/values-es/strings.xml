@@ -46,11 +46,6 @@
     <string name="guide">Guía de usuario</string>
     <string name="privacy_policy">Política de privacidad</string>
     <string name="share_this_app">Compartir esta aplicación</string>
-    <string name="shareContent">Kori es una aplicación moderna de bloc de notas Markdown construida completamente con Compose Multiplataforma.
-La aplicación cuenta con un diseño receptivo, lo que la hace adecuada para dispositivos de todos los tamaños.
-Descargue y pruebe ahora:
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-</string>
     <string name="destination_folder">Carpeta de destino</string>
     <string name="find">Buscar</string>
     <string name="replace">Reemplazar</string>

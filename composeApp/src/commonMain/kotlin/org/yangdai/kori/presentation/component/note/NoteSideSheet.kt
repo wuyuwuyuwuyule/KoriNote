@@ -103,6 +103,7 @@ import kori.composeapp.generated.resources.paragraph_count
 import kori.composeapp.generated.resources.pending_tasks
 import kori.composeapp.generated.resources.plain_text
 import kori.composeapp.generated.resources.progress
+import kori.composeapp.generated.resources.rich_text
 import kori.composeapp.generated.resources.right_panel_close
 import kori.composeapp.generated.resources.settings
 import kori.composeapp.generated.resources.snapshots
@@ -331,6 +332,7 @@ fun NoteSideSheet(
                                         NoteSideSheetItem(
                                             key = stringResource(Res.string.type),
                                             value = when (noteType) {
+                                                NoteType.RICH_TEXT -> stringResource(Res.string.rich_text)
                                                 NoteType.PLAIN_TEXT -> stringResource(Res.string.plain_text)
                                                 NoteType.MARKDOWN -> stringResource(Res.string.markdown)
                                                 NoteType.TODO -> stringResource(Res.string.todo_text)
@@ -338,7 +340,7 @@ fun NoteSideSheet(
                                             }
                                         )
                                         drawerContent()
-                                        if (noteType == NoteType.PLAIN_TEXT || noteType == NoteType.MARKDOWN) {
+                                        if (noteType == NoteType.PLAIN_TEXT || noteType == NoteType.MARKDOWN || noteType == NoteType.RICH_TEXT) {
                                             val textState by produceState(TextState(), text) {
                                                 value = TextState.fromText(text)
                                             }

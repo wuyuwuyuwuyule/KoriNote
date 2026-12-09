@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">Kori استعمال کرنے کے لیے ان لاک کریں</string>
+    <string name="unlock_to_use">KoriNote استعمال کرنے کے لیے ان لاک کریں</string>
     <string name="dynamic_only_android_12">متحرک رنگ</string>
     <string name="screen_protection">اسکرین کی حفاظت</string>
     <string name="screen_protection_detail">جب یہ خصوصیت آن ہوتی ہے، تو ایپ کا مواد کیپچر یا ریکارڈ نہیں کیا جا سکتا، اور مواد بیک گراؤنڈ ایپ کی فہرست میں ظاہر نہیں ہوگا۔</string>

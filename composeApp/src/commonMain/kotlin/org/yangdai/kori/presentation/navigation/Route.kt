@@ -11,7 +11,7 @@ sealed class Screen {
     @Serializable
     data class Note(
         val id: String = "",
-        val noteType: Int = NoteType.PLAIN_TEXT.ordinal,
+        val noteType: Int = NoteType.RICH_TEXT.ordinal,
         val folderId: String? = null,
         val sharedContentTitle: String = "",
         val sharedContentText: String = ""

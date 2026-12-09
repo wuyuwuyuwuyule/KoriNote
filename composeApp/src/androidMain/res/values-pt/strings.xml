@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">Desbloqueie para usar o Kori</string>
+    <string name="unlock_to_use">Desbloqueie para usar o KoriNote</string>
     <string name="dynamic_only_android_12">Cor dinâmica</string>
     <string name="screen_protection">Proteção de tela</string>
     <string name="screen_protection_detail">Quando este recurso está ativado, o conteúdo do app não pode ser capturado ou gravado, e o conteúdo não será exibido na lista de apps em segundo plano.</string>

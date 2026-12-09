@@ -48,11 +48,6 @@
     <string name="guide">Podręcznik użytkownika</string>
     <string name="privacy_policy">Polityka prywatności</string>
     <string name="share_this_app">Udostępnij tę aplikację</string>
-    <string name="shareContent">Kori to nowoczesna aplikacja notatnika Markdown zbudowana w całości przy użyciu Compose Multiplatform.
-Aplikacja ma responsywny design, co czyni ją odpowiednią dla urządzeń o dowolnym rozmiarze.
-Pobierz i wypróbuj już teraz:
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
     <string name="destination_folder">Folder docelowy</string>
     <string name="find">Znajdź</string>
     <string name="replace">Zamień</string>

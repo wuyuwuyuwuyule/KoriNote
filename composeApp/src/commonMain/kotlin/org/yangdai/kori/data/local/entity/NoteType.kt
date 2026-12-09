@@ -7,6 +7,7 @@ enum class NoteType {
     PLAIN_TEXT,
     MARKDOWN,
     TODO,
-    Drawing
+    Drawing,
+    RICH_TEXT
     // 未来可以在这里添加更多类型
 }

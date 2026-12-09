@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">Sblocca per usare Kori</string>
+    <string name="unlock_to_use">Sblocca per usare KoriNote</string>
     <string name="dynamic_only_android_12">Colore dinamico</string>
     <string name="screen_protection">Protezione schermo</string>
     <string name="screen_protection_detail">Quando questa funzione è attivata, i contenuti dell\'app non possono essere catturati o registrati e i contenuti non verranno visualizzati nell\'elenco delle app in background.</string>

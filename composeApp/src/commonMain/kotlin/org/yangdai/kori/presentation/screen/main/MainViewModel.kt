@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -79,12 +80,11 @@ class MainViewModel(
         .map { password -> password.isNotEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    private var _currentFolderId by mutableStateOf("")
-    private val _currentFolderNotes = MutableStateFlow<List<NoteEntity>>(emptyList())
-    val currentFolderNotes = _currentFolderNotes.asStateFlow()
+    private val _currentFolderId = MutableStateFlow<String?>(null)
 
     private val _searchResults = MutableStateFlow<List<NoteEntity>>(emptyList())
     val searchResults = _searchResults.asStateFlow()
+    private var searchJob: Job? = null
 
     val searchHistorySet: StateFlow<Set<String>> = dataStoreRepository
         .stringSetFlow(Constants.Preferences.SEARCH_HISTORY)
@@ -183,21 +183,32 @@ class MainViewModel(
             initialValue = emptyList()
         )
 
-    fun loadNotesByFolder(folderId: String) {
-        _currentFolderId = folderId
-        viewModelScope.launch(Dispatchers.IO) {
-            noteRepository
-                .getNotesByFolderId(folderId, noteSortType)
-                .collect { notes -> _currentFolderNotes.value = notes }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val currentFolderNotes: StateFlow<List<NoteEntity>> = combine(
+        _currentFolderId,
+        _noteSortTypeFlow
+    ) { folderId, sortType -> folderId to sortType }
+        .flatMapLatest { (folderId, sortType) ->
+            if (folderId.isNullOrEmpty()) flowOf(emptyList())
+            else noteRepository.getNotesByFolderId(folderId, sortType)
         }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    fun loadNotesByFolder(folderId: String) {
+        _currentFolderId.value = folderId
     }
 
     fun searchNotes(keyword: String) {
+        searchJob?.cancel()
         if (keyword.isBlank()) {
             _searchResults.value = emptyList()
             return
         }
-        viewModelScope.launch {
+        searchJob = viewModelScope.launch {
             val currentSet = searchHistorySet.value
             // 创建一个新集合，首先添加新关键词，然后添加旧的关键词，但总数不超过30
             val newSet = buildSet {
@@ -306,7 +317,6 @@ class MainViewModel(
         viewModelScope.launch {
             dataStoreRepository.putInt(Constants.Preferences.NOTE_SORT_TYPE, sortType.value)
             noteSortType = sortType
-            loadNotesByFolder(_currentFolderId)
         }
     }
 

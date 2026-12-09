@@ -23,7 +23,9 @@ import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
-fun LogoText() {
+fun LogoText(
+    textStyle: TextStyle = MaterialTheme.typography.displaySmall
+) {
 
     val duration = 2500
     val delay = 5000L
@@ -32,6 +34,7 @@ fun LogoText() {
 
     AnimatedGradientText(
         text = stringResource(Res.string.app_name),
+        textStyle = textStyle,
         offsetX = offsetAnimator.value
     )
 
@@ -78,6 +81,8 @@ fun AnimatedGradientText(
         modifier = modifier,
         text = text,
         textAlign = textAlign,
+        maxLines = 1,
+        softWrap = false,
         style = textStyle.copy(
             brush = brush,
             fontWeight = FontWeight.SemiBold,
@@ -87,9 +92,9 @@ fun AnimatedGradientText(
     )
 }
 
-val brandColor1 = Color(0xFF4285F4)
-val brandColor2 = Color(0xFF9B72CB)
-val brandColor3 = Color(0xFFD96570)
+val brandColor1 = Color(0xFFE59A1A)
+val brandColor2 = Color(0xFFD97706)
+val brandColor3 = Color(0xFFC25E28)
 
 private val colors = listOf(
     brandColor1,

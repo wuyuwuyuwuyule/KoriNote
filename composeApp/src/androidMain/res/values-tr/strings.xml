@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="unlock_to_use">Kori\'yi kullanmak için kilidi açın</string>
+    <string name="unlock_to_use">KoriNote\'yi kullanmak için kilidi açın</string>
     <string name="dynamic_only_android_12">Dinamik renk</string>
     <string name="screen_protection">Ekran koruması</string>
     <string name="screen_protection_detail">Bu özellik açıldığında, uygulama içeriği yakalanamaz veya kaydedilemez ve içerik arka plan uygulama listesinde gösterilmez.</string>

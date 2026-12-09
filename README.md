@@ -1,119 +1,56 @@
-![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
-![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
-![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=F0F0F0)
-![iOS](https://img.shields.io/badge/iOS-000000?&logo=apple&logoColor=white)
-![Windows](https://custom-icon-badges.demolab.com/badge/Windows-0078D6?logo=windows11&logoColor=white)
+# KoriNote
 
-![Kotlin](https://img.shields.io/badge/kotlin-%237F52FF.svg?style=for-the-badge&logo=kotlin&logoColor=white)
-![Compose](https://img.shields.io/static/v1?style=for-the-badge&message=Jetpack+Compose&color=4285F4&logo=Jetpack+Compose&logoColor=FFFFFF&label=)
-![Material](https://custom-icon-badges.demolab.com/badge/material%20you-lightblue?style=for-the-badge&logoColor=333&logo=material-you)
-![LaTeX](https://img.shields.io/badge/latex-%23008080.svg?style=for-the-badge&logo=latex&logoColor=white)
-![Markdown](https://img.shields.io/badge/markdown-%23000000.svg?style=for-the-badge&logo=markdown&logoColor=white)
+> 一款本地优先、纯粹离线、所见即所得的 Android 富文本笔记应用。
+> An offline-first, WYSIWYG rich-text note-taking app for Android.
 
-# Kori - A Unified Note-Taking Experience for All Platforms with AI Capabilities
+## ✨ 核心特性
 
-Kori is an evolution of [Open Note](https://github.com/YangDai2003/OpenNote-Compose), aiming to
-provide a consistent note-taking experience across all platforms.
+- **真正所见即所得的离线富文本编辑器**：基于 TipTap / ProseMirror 深度定制，完全离线运行，零 Markdown 语法干扰，所见即所得。
+  - 完整排版能力：撤销/重做、多级标题（H1–H3）、加粗/斜体/下划线/删除线、文字颜色与高亮底色、对齐方式、引用块、分割线、无序/有序/待办清单、代码块、表格、超链接。
+  - 本地图片支持：支持一次插入多张本地图片、4 档等比缩放（50% / 75% / 原图 / 125%）以及原生全屏缩放查看。
+  - **可自定义工具栏**：支持自由选择常驻主工具栏的常用按钮、调整排序，其余功能收纳入二级菜单。
+- **清爽卡片流与横向文件夹胶囊栏**：
+  - 顶部横向文件夹胶囊筛选栏（文件夹管理按钮 + 高亮「全部」+ 自定义文件夹彩色圆点）。
+  - 单列圆角笔记卡片：加粗标题、1–2 行纯文本摘要、置顶与中文相对时间、有图笔记自动在右侧展示本地缩略图。
+- **隐私与数据安全**：
+  - 所有笔记、文件夹与图片均保存在手机本地，支持本地 JSON 备份与恢复、密码/生物识别应用锁、防截屏保护。
+  - 支持多格式兼容（富文本默认，同时保留纯文本、Markdown、Todo.txt 与手绘笔记）及 HTML/PDF 导出打印。
 
-[<img alt="Get it on Google Play" src="screenshots/google_play.png" width="200px">](https://play.google.com/store/apps/details?id=org.yangdai.kori&pcampaignid=web_share)
-[<img alt="Get it on GitHub" src="screenshots/github.png" width="200px">](https://github.com/YangDai2003/Kori/releases)
-[<img alt="Get it from Microsoft" src="screenshots/ms_store.png" width="200px"/>](https://apps.microsoft.com/detail/9PBLLN7S6L1H?referrer=appbadge&mode=full)
+## 🛠️ 技术架构
 
-To help cover developer account fees, this app is available for a small price on Google Play and Apple App Store(planned).
-You can download it for free from GitHub and the Microsoft Store.
-All versions are identical. Thank you for your support!
+- **Android / UI**：Kotlin + Jetpack Compose（Material 3）+ Room + DataStore + Glance 小部件 + Coil
+- **离线富文本内核**：TipTap + ProseMirror，通过 `rich-editor/` 使用 `pnpm` + `esbuild` 打包为单个离线 HTML 资源嵌入 Android `assets/`，经由 `WebViewAssetLoader` 在离线环境下安全加载。
 
-## ✨ Key Features
+## 📦 云端构建与下载 APK（GitHub Actions）
 
-Kori is packed with features designed to enhance your productivity and creativity:
+项目已配置自动化云端打包工作流（[.github/workflows/android-build.yml](.github/workflows/android-build.yml)），无需在本地配置 Android SDK 或 Gradle：
 
-* **✍️ Multi-Format Support**: Unleash your ideas with comprehensive support for various formats,
-  including _Drawing_, _Markdown_, _TXT_, _LaTeX_, _Mermaid_ diagrams, and organized _Todo.txt_
-  lists.
+1. **自动打包**：每次推送代码到 `master` / `main` 分支，或在 GitHub 仓库的 **Actions → Build Android APK → Run workflow** 中点击运行，云端会自动先编译离线富文本编辑器，再构建 Android APK。
+2. **下载安装包**：构建完成后，在运行记录底部 **Artifacts** 中下载 `KoriNote-arm64-v8a-*`（绝大多数现代 Android 手机推荐）或 `KoriNote-all-apks-*` 解压即可安装；若推送了版本标签（如 `v1.0.0`）或在手动触发时勾选「同时发布到 GitHub Releases」，会在 **Releases** 页面直接提供免解压的 `.apk` 下载链接。
+3. **可选：配置固定签名正式版（Release）**：
+   - 未配置签名密钥时，默认自动构建可直接安装的测试版（Debug）APK。
+   - 若希望每次更新都能**直接覆盖安装且不丢失本地笔记**，可在仓库 **Settings → Secrets and variables → Actions** 中添加以下 4 个 Secrets，添加后云端会自动切换为 R8 压缩优化的固定签名正式版（Release）：
+     - `KORINOTE_KEYSTORE_BASE64`：`.jks` 签名证书的 Base64 编码内容
+     - `KORINOTE_KEYSTORE_PASSWORD`：证书库密码
+     - `KORINOTE_KEY_ALIAS`：密钥别名
+     - `KORINOTE_KEY_PASSWORD`：密钥密码
 
-* **💻 Truly Cross-Platform**: Enjoy a unified experience whether you're on _Android_, _iOS_,
-  _Windows_, _macOS_, or _Linux_. A _Web_ version is also planned for the future.
+## 📜 开源协议与致谢（AGPL-3.0）
 
-* **🤖 Intelligent & Optional AI Co-writer**:
-    * Boost your writing with deeply integrated AI capabilities for content generation,
-      summarization, rewriting, and more.
-    * Connect to a wide range of large language models (LLMs) from providers like _Google_,
-      _OpenAI_, _Anthropic_, and _DeepSeek_ using your own API keys.
-    * Flexibly use self-hosted models (e.g., _Ollama_, _LMStudio_) by configuring the base URL.
-    * All AI features are entirely optional. **You can completely disable all AI functionalities**.
+本项目遵循 **GNU Affero General Public License v3.0 (AGPL-3.0)** 开源发布，完整协议见 [LICENSE.txt](LICENSE.txt)。
 
-### Advanced Capabilities:
+### 上游派生声明
 
-- **Note SideSheet**: Automatically generates a **note outline** based on heading levels, allowing
-  you to click and scroll to the corresponding section. Displays **word count, line count, and more
-  ** at a glance.
-- **Find and replace**: The note is too long and you can't find the location of a certain text? Want
-  to modify it in batches but it's too annoying to edit one by one? Try this feature.
-- **Note Templates:** Insert notes from the "Templates" folder as templates, with automatic date and
-  time formatting.
-- **Local Image, Video and Audio Support:** Directly import local images, videos and audio from the
-  device into notes, with in-app preview.
+KoriNote 是基于 [YangDai2003/Kori](https://github.com/YangDai2003/Kori)（原作者 Yang Dai，AGPL-3.0）开发的衍生开源项目。
 
-### Additional Features:
+**主要修改记录（2026）**：
+1. 新增离线所见即所得富文本编辑器模块（`rich-editor/`），基于 TipTap & ProseMirror 构建，支持自定义主工具栏顺序与常驻按钮、本地多图插入与 4 档缩放等。
+2. 扩展 `NoteType.RICH_TEXT` 并设为默认新建笔记类型，集成 Android `WebViewAssetLoader`、原生相册/全屏看图/打印及 DataStore 持久化。
+3. 重构首页笔记列表为清爽单列圆角卡片与顶部横向文件夹胶囊栏，新增本地缩略图解析与中文相对时间展示。
+4. 独立应用品牌标识（`KoriNote`）、独立 Android 包名（`io.korinote.app`）及全新自适应矢量图标。
 
-- **Accept Shared Text:** The app can directly receive text shared from other applications and
-  create a new note with it.
-- **Directly Open Documents:** The app can be selected as handler for various text document types (
-  such as .txt, .md, and .html), allowing them to be opened directly and converted into notes.
-- **Export Options:** Notes can be exported in various formats, including TXT, Markdown, PDF, and
-  HTML, for versatile sharing and usage.
-- **Material 3 Expressive Design:** Adheres to Material Design 3 Expressive guidelines for a modern
-  and cohesive user interface.
-- **Comprehensive Mouse and Keyboard Support:** The app has been thoroughly adapted for seamless
-  interaction with mice and external physical keyboards.
-- **Responsive Design:** Optimized for various screen sizes and device orientations.
+更多第三方开源组件与版权声明请参阅 [NOTICE.md](NOTICE.md)。
 
-## 🖼️ Screenshots
+## 🔐 隐私政策
 
-### Phone
-
-<!--suppress ALL -->
-<p>
-  <img src="screenshots/phone_1.png" width="15%" alt=""/>
-  <img src="screenshots/phone_2.png" width="15%" alt=""/>
-  <img src="screenshots/phone_3.png" width="15%" alt=""/>
-  <img src="screenshots/widget_1.png" width="15%" alt=""/>
-  <img src="screenshots/widget_2.png" width="15%" alt=""/>
-  <img src="screenshots/widget_3.png" width="15%" alt=""/>
-</p>
-
-### Tablet
-
-<p>
-  <img src="screenshots/tablet_1.png" width="32%" alt=""/>
-  <img src="screenshots/tablet_2.png" width="32%" alt=""/>
-  <img src="screenshots/tablet_3.png" width="32%" alt=""/>
-</p>
-
-### Desktop
-
-<p>
-  <img src="screenshots/desktop_1.png" width="32%" alt=""/>
-  <img src="screenshots/desktop_2.png" width="32%" alt=""/>
-  <img src="screenshots/desktop_3.png" width="32%" alt=""/>
-</p>
-
-## 🌎 Translations
-
-Currently supports (Simplified and Traditional) Chinese, English, German, Spanish, French, Japanese, Korean, Portuguese, Turkish, Russian, Hindi, Indonesian, Vietnamese, Bengali, Arabic, Urdu, Persian, Italian, Polish.
-
-## 💡 How to Use Kori with Markdown, LaTeX Math, and Mermaid Diagrams?
-
-You can know more about how to use Kori with Markdown, LaTeX Math, and Mermaid Diagrams in
-the [Guide](Guide.md).
-
-## 🔐 Privacy Policy and Required Permissions
-
-You can find the Privacy Policy and Required Permissions in the [Privacy Policy](PRIVACY_POLICY.md).
-
-## 🎈 Contribution
-
-* **Report an Issue**: Encounter a problem? Report it
-  on [creating an issue](https://github.com/YangDai2003/Kori/issues).
-* **Contribute Code**: Have a fix or a new feature? Contribute it
-  on [submit a pull request](https://github.com/YangDai2003/Kori/pulls).
+详情请参阅 [PRIVACY_POLICY.md](PRIVACY_POLICY.md)。

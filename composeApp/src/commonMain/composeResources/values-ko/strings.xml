@@ -46,11 +46,6 @@
     <string name="guide">사용자 가이드</string>
     <string name="privacy_policy">개인정보 처리방침</string>
     <string name="share_this_app">이 앱 공유하기</string>
-    <string name="shareContent">Kori는 Compose Multiplatform으로 완전히 구축된 현대적인 Markdown 메모 앱입니다.
-이 앱은 반응형 디자인을 자랑하여 모든 크기의 장치에 적합합니다.
-지금 다운로드하여 사용해보세요:
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
     <string name="destination_folder">대상 폴더</string>
     <string name="find">찾기</string>
     <string name="replace">바꾸기</string>

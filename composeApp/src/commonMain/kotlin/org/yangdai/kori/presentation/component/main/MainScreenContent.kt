@@ -13,12 +13,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -115,6 +117,7 @@ import kori.composeapp.generated.resources.pinboard
 import kori.composeapp.generated.resources.plain_text
 import kori.composeapp.generated.resources.restore
 import kori.composeapp.generated.resources.restore_all
+import kori.composeapp.generated.resources.rich_text
 import kori.composeapp.generated.resources.search
 import kori.composeapp.generated.resources.search_history
 import kori.composeapp.generated.resources.snackbar_deleted_all
@@ -133,6 +136,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.domain.sort.NoteSortType
 import org.yangdai.kori.presentation.component.LocalTopAppBarPadding
 import org.yangdai.kori.presentation.component.PlatformStyleTopAppBarTitle
@@ -143,6 +147,7 @@ import org.yangdai.kori.presentation.component.dialog.NoteSortOptionBottomSheet
 import org.yangdai.kori.presentation.component.main.card.NoteItemProperties
 import org.yangdai.kori.presentation.navigation.Screen
 import org.yangdai.kori.presentation.screen.main.MainViewModel
+import org.yangdai.kori.presentation.theme.LocalAppConfig
 import org.yangdai.kori.presentation.util.rememberIsScreenWidthExpanded
 
 data class Digit(val digitChar: Char, val fullNumber: Int, val place: Int) {
@@ -173,6 +178,7 @@ operator fun Digit.compareTo(other: Digit): Int {
 fun MainScreenContent(
     viewModel: MainViewModel,
     currentDrawerItem: DrawerItem,
+    onSelectDrawerItem: (DrawerItem) -> Unit,
     navigateToScreen: (Screen) -> Unit,
     navigationIcon: @Composable () -> Unit
 ) {
@@ -382,7 +388,7 @@ fun MainScreenContent(
                     )
                 } else {
                     // 常规模式的顶部应用栏
-                    if (currentDrawerItem is DrawerItem.AllNotes) {
+                    if (currentDrawerItem is DrawerItem.AllNotes || currentDrawerItem is DrawerItem.Folder) {
                         val searchHistorySet by viewModel.searchHistorySet.collectAsStateWithLifecycle()
                         TopSearchBar(searchBarState = searchBarState, inputField = inputField) {
                             if (searchHistorySet.isEmpty()) return@TopSearchBar
@@ -575,16 +581,19 @@ fun MainScreenContent(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top)
     ) { innerPadding ->
-        val pagerState = rememberPagerState { 5 }
+        val pagerState = rememberPagerState { 4 }
         LaunchedEffect(currentDrawerItem) {
             selectedNotes.clear()
             fabMenuExpanded = false
+            if (textFieldState.text.isNotEmpty()) {
+                textFieldState.clearText()
+                viewModel.searchNotes("")
+            }
             val page = when (currentDrawerItem) {
-                DrawerItem.AllNotes -> 0
+                DrawerItem.AllNotes, is DrawerItem.Folder -> 0
                 DrawerItem.Templates -> 1
                 DrawerItem.Trash -> 2
-                is DrawerItem.Folder -> 3
-                DrawerItem.Toolbox -> 4
+                DrawerItem.Toolbox -> 3
             }
             pagerState.scrollToPage(page)
         }
@@ -598,11 +607,17 @@ fun MainScreenContent(
                 clipOverflow = cardPaneState.clipOverflow
             )
         }
+        val isDark = LocalAppConfig.current.darkMode
+        val canvasColor = if (isDark) {
+            MaterialTheme.colorScheme.surface
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        }
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
             VerticalPager(
                 modifier = Modifier.fillMaxSize()
                     .background(
-                        color = MaterialTheme.colorScheme.surface,
+                        color = canvasColor,
                         shape = if (isWideScreen) RoundedCornerShape(topStart = 12.dp)
                         else RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
                     ),
@@ -613,27 +628,66 @@ fun MainScreenContent(
             ) { pager ->
                 when (pager) {
                     0 -> {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
-                            val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
-                            AnimatedContent(textFieldState.text.isNotBlank() && searchBarState.currentValue == SearchBarValue.Collapsed) { showSearchRes ->
-                                if (showSearchRes)
-                                    Page(
-                                        keyword = textFieldState.text.toString(),
-                                        notes = searchResults,
-                                        navigateToNote = { navigateToScreen(Screen.Note(it)) },
-                                        selectedNotes = selectedNotes,
-                                        noteItemProperties = noteItemProperties,
-                                        isSelectionMode = isSelectionMode
-                                    )
-                                else
-                                    Page(
-                                        notes = allNotes,
-                                        navigateToNote = { navigateToScreen(Screen.Note(it)) },
-                                        selectedNotes = selectedNotes,
-                                        noteItemProperties = noteItemProperties,
-                                        isSelectionMode = isSelectionMode
-                                    )
+                        val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
+                        val folderNotes by viewModel.currentFolderNotes.collectAsStateWithLifecycle()
+                        val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+                        val foldersWithNoteCounts by viewModel.foldersWithNoteCounts.collectAsStateWithLifecycle()
+                        val selectedFolderId = (currentDrawerItem as? DrawerItem.Folder)?.folder?.id
+                        val showSearchRes = textFieldState.text.isNotBlank() &&
+                            searchBarState.currentValue == SearchBarValue.Collapsed
+
+                        LaunchedEffect(selectedFolderId) {
+                            if (selectedFolderId != null) {
+                                viewModel.loadNotesByFolder(selectedFolderId)
+                            }
+                        }
+
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            if (!showSearchRes) {
+                                FolderFilterBar(
+                                    foldersWithNoteCounts = foldersWithNoteCounts,
+                                    selectedFolderId = selectedFolderId,
+                                    onSelectAll = {
+                                        if (textFieldState.text.isNotEmpty()) {
+                                            textFieldState.clearText()
+                                            viewModel.searchNotes("")
+                                        }
+                                        onSelectDrawerItem(DrawerItem.AllNotes)
+                                    },
+                                    onSelectFolder = { folder ->
+                                        if (textFieldState.text.isNotEmpty()) {
+                                            textFieldState.clearText()
+                                            viewModel.searchNotes("")
+                                        }
+                                        onSelectDrawerItem(DrawerItem.Folder(folder))
+                                    },
+                                    onManageFoldersClick = { navigateToScreen(Screen.Folders) }
+                                )
+                            }
+
+                            Crossfade(
+                                targetState = when {
+                                    showSearchRes -> "__search__"
+                                    selectedFolderId != null -> selectedFolderId
+                                    else -> "__all__"
+                                },
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                label = "HomeNotesList"
+                            ) { tabKey ->
+                                val tabNotes = when (tabKey) {
+                                    "__search__" -> searchResults
+                                    "__all__" -> allNotes
+                                    else -> folderNotes
+                                }
+                                Page(
+                                    topPadding = if (tabKey == "__search__") 12.dp else 6.dp,
+                                    keyword = if (tabKey == "__search__") textFieldState.text.toString() else "",
+                                    notes = tabNotes,
+                                    navigateToNote = { navigateToScreen(Screen.Note(it)) },
+                                    selectedNotes = selectedNotes,
+                                    noteItemProperties = noteItemProperties,
+                                    isSelectionMode = isSelectionMode
+                                )
                             }
                         }
                     }
@@ -660,23 +714,6 @@ fun MainScreenContent(
                     }
 
                     3 -> {
-                        val folderNotes by viewModel.currentFolderNotes.collectAsStateWithLifecycle()
-                        if (currentDrawerItem is DrawerItem.Folder) {
-                            val folderId = currentDrawerItem.folder.id
-                            LaunchedEffect(folderId) {
-                                viewModel.loadNotesByFolder(folderId)
-                            }
-                            Page(
-                                notes = folderNotes,
-                                navigateToNote = { navigateToScreen(Screen.Note(it)) },
-                                selectedNotes = selectedNotes,
-                                noteItemProperties = noteItemProperties,
-                                isSelectionMode = isSelectionMode
-                            )
-                        }
-                    }
-
-                    4 -> {
                         val scope = rememberCoroutineScope()
                         val recentFiles by viewModel.recentFiles.collectAsStateWithLifecycle()
                         ToolboxPage(
@@ -694,15 +731,16 @@ fun MainScreenContent(
             }
 
             val commonItems = listOf(
-                stringResource(Res.string.plain_text),
-                stringResource(Res.string.markdown),
-                stringResource(Res.string.todo_text)
+                stringResource(Res.string.rich_text) to NoteType.RICH_TEXT,
+                stringResource(Res.string.plain_text) to NoteType.PLAIN_TEXT,
+                stringResource(Res.string.markdown) to NoteType.MARKDOWN,
+                stringResource(Res.string.todo_text) to NoteType.TODO
             )
 
             val items = if (currentDrawerItem is DrawerItem.Templates) {
                 commonItems
             } else {
-                commonItems + stringResource(Res.string.drawing)
+                commonItems + (stringResource(Res.string.drawing) to NoteType.Drawing)
             }
 
             FloatingActionButtonMenu(
@@ -735,7 +773,7 @@ fun MainScreenContent(
                     }
                 }
             ) {
-                items.forEachIndexed { i, item ->
+                items.forEachIndexed { i, (label, noteType) ->
                     FloatingActionButtonMenuItem(
                         modifier = Modifier.semantics {
                             isTraversalGroup = true
@@ -758,16 +796,16 @@ fun MainScreenContent(
                         onClick = {
                             fabMenuExpanded = false
                             if (currentDrawerItem is DrawerItem.Templates)
-                                navigateToScreen(Screen.Template(noteType = i))
+                                navigateToScreen(Screen.Template(noteType = noteType.ordinal))
                             else {
                                 val folderId =
                                     if (currentDrawerItem is DrawerItem.Folder) currentDrawerItem.folder.id
                                     else null
-                                navigateToScreen(Screen.Note(folderId = folderId, noteType = i))
+                                navigateToScreen(Screen.Note(folderId = folderId, noteType = noteType.ordinal))
                             }
                         },
                         icon = { },
-                        text = { Text(item) }
+                        text = { Text(label) }
                     )
                 }
             }

@@ -46,11 +46,6 @@
     <string name="guide">उपयोगकर्ता मार्गदर्शिका</string>
     <string name="privacy_policy">गोपनीयता नीति</string>
     <string name="share_this_app">इस ऐप को साझा करें</string>
-    <string name="shareContent">Kori एक आधुनिक मार्कडाउन नोटपैड ऐप है जो पूरी तरह से Compose Multiplatform के साथ बनाया गया है।
-ऐप में प्रतिक्रियाशील डिज़ाइन की विशेषता है, जो इसे सभी आकार के उपकरणों के लिए उपयुक्त बनाता है।
-अभी डाउनलोड करें और आज़माएँ:
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
     <string name="destination_folder">गंतव्य फ़ोल्डर</string>
     <string name="find">खोजें</string>
     <string name="replace">बदलें</string>

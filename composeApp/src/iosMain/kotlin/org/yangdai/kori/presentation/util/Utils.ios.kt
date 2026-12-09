@@ -14,6 +14,7 @@ import kotlinx.cinterop.usePinned
 import kotlinx.datetime.toNSDate
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
+import org.yangdai.kori.presentation.component.note.richtext.wrapStandaloneHtmlDocument
 import platform.CoreGraphics.CGBitmapContextCreate
 import platform.CoreGraphics.CGBitmapContextCreateImage
 import platform.CoreGraphics.CGColorSpaceCreateDeviceRGB
@@ -77,11 +78,20 @@ actual fun clipEntryOf(string: String): ClipEntry {
 @Composable
 actual fun Modifier.clickToShareFile(noteEntity: NoteEntity): Modifier {
     val tempDir = NSTemporaryDirectory()
-    val isMarkdown = noteEntity.noteType == NoteType.MARKDOWN
-    val fileName = noteEntity.title.normalizeFileName() + if (isMarkdown) ".md" else ".txt"
+    val extension = when (noteEntity.noteType) {
+        NoteType.MARKDOWN -> ".md"
+        NoteType.RICH_TEXT -> ".html"
+        else -> ".txt"
+    }
+    val fileName = noteEntity.title.normalizeFileName() + extension
     val tempDirURL = NSURL.fileURLWithPath(tempDir, isDirectory = true)
     val fileURL = tempDirURL.URLByAppendingPathComponent(fileName) ?: return this
-    val nsString = noteEntity.content as NSString
+    val contentToWrite = if (noteEntity.noteType == NoteType.RICH_TEXT) {
+        wrapStandaloneHtmlDocument(noteEntity.title, noteEntity.content)
+    } else {
+        noteEntity.content
+    }
+    val nsString = contentToWrite as NSString
     val success = nsString.writeToURL(
         url = fileURL,
         atomically = true,

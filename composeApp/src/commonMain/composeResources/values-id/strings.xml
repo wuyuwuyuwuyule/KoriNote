@@ -46,11 +46,6 @@
     <string name="guide">Panduan pengguna</string>
     <string name="privacy_policy">Kebijakan privasi</string>
     <string name="share_this_app">Bagikan aplikasi ini</string>
-    <string name="shareContent">Kori adalah aplikasi notepad Markdown modern yang dibangun sepenuhnya dengan Compose Multiplatform.
-Aplikasi ini menawarkan desain responsif, membuatnya cocok untuk perangkat berbagai ukuran.
-Unduh dan coba sekarang:
-- [GitHub](https://github.com/YangDai2003/Kori/releases)
-    </string>
     <string name="destination_folder">Folder tujuan</string>
     <string name="find">Cari</string>
     <string name="replace">Ganti</string>
