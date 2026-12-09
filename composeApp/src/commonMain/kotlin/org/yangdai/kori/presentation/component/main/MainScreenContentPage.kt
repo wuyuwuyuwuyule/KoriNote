@@ -56,6 +56,7 @@ fun Page(
     modifier: Modifier = Modifier,
     topPadding: Dp = 12.dp,
     keyword: String = "",
+    isFiltered: Boolean = keyword.isNotBlank(),
     navigateToNote: (String) -> Unit = { _ -> }
 ) = Box(modifier = modifier.fillMaxSize()) {
 
@@ -77,14 +78,14 @@ fun Page(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
-                imageVector = if (keyword.isNotBlank()) Icons.Default.Search else Icons.Outlined.Description,
+                imageVector = if (isFiltered) Icons.Default.Search else Icons.Outlined.Description,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                 modifier = Modifier.size(44.dp)
             )
             Text(
                 text = stringResource(
-                    if (keyword.isNotBlank()) Res.string.no_search_results else Res.string.no_notes
+                    if (isFiltered) Res.string.no_search_results else Res.string.no_notes
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)

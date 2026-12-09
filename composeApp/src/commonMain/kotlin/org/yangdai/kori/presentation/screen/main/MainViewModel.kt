@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
 import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.entity.FolderEntity
@@ -96,9 +97,10 @@ class MainViewModel(
         }
     }
 
-    private val _searchResults = MutableStateFlow<List<NoteEntity>>(emptyList())
-    val searchResults = _searchResults.asStateFlow()
-    private var searchJob: Job? = null
+    private val _searchKeyword = MutableStateFlow("")
+    private val _dateFilter = MutableStateFlow<NoteDateFilter?>(null)
+    val dateFilter: StateFlow<NoteDateFilter?> = _dateFilter.asStateFlow()
+    private var searchHistoryJob: Job? = null
 
     val searchHistorySet: StateFlow<Set<String>> = dataStoreRepository
         .stringSetFlow(Constants.Preferences.SEARCH_HISTORY)
@@ -141,6 +143,34 @@ class MainViewModel(
             started = SharingStarted.Eagerly,
             initialValue = emptyList()
         )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val searchResults: StateFlow<List<NoteEntity>> = combine(
+        _searchKeyword,
+        _dateFilter,
+        _noteSortTypeFlow
+    ) { keyword, filter, sortType ->
+        Triple(keyword.trim(), filter, sortType)
+    }.flatMapLatest { (keyword, filter, sortType) ->
+        when {
+            keyword.isEmpty() && filter == null -> flowOf(emptyList())
+            keyword.isEmpty() && filter != null -> {
+                val tz = TimeZone.currentSystemDefault()
+                allNotes.map { notes -> notes.filter { filter.matches(it, tz) } }
+            }
+
+            filter == null -> noteRepository.searchNotesByKeyword(keyword, sortType)
+            else -> {
+                val tz = TimeZone.currentSystemDefault()
+                noteRepository.searchNotesByKeyword(keyword, sortType)
+                    .map { notes -> notes.filter { filter.matches(it, tz) } }
+            }
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val uncategorizedNotes: StateFlow<List<NoteEntity>> = _noteSortTypeFlow
@@ -298,24 +328,32 @@ class MainViewModel(
     }
 
     fun searchNotes(keyword: String) {
-        searchJob?.cancel()
-        if (keyword.isBlank()) {
-            _searchResults.value = emptyList()
-            return
-        }
-        searchJob = viewModelScope.launch {
+        _searchKeyword.value = keyword
+        searchHistoryJob?.cancel()
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) return
+        searchHistoryJob = viewModelScope.launch {
             val currentSet = searchHistorySet.value
             // 创建一个新集合，首先添加新关键词，然后添加旧的关键词，但总数不超过30
             val newSet = buildSet {
-                add(keyword)  // 确保新关键词在最前面
-                addAll(currentSet.filter { it != keyword }.take(29))  // 过滤掉相同的关键词，并限制只取29个
+                add(trimmed)  // 确保新关键词在最前面
+                addAll(currentSet.filter { it != trimmed }.take(29))  // 过滤掉相同的关键词，并限制只取29个
             }
             dataStoreRepository.putStringSet(Constants.Preferences.SEARCH_HISTORY, newSet)
-            noteRepository.searchNotesByKeyword(keyword, noteSortType)
-                .collect { notes ->
-                    _searchResults.value = notes
-                }
         }
+    }
+
+    fun setDateFilter(filter: NoteDateFilter?) {
+        _dateFilter.value = filter
+    }
+
+    fun clearDateFilter() {
+        _dateFilter.value = null
+    }
+
+    fun clearSearchAndDateFilter() {
+        _searchKeyword.value = ""
+        _dateFilter.value = null
     }
 
     fun clearSearchHistory() {

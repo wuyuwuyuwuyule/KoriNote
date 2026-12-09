@@ -39,7 +39,6 @@ import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.SwapHorizontalCircle
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -96,7 +95,6 @@ import kori.composeapp.generated.resources.print_pdf
 import kori.composeapp.generated.resources.read_mode
 import kori.composeapp.generated.resources.share
 import kori.composeapp.generated.resources.snapshots
-import kori.composeapp.generated.resources.switch_format
 import kori.composeapp.generated.resources.uncategorized
 import kori.composeapp.generated.resources.unpin
 import kori.composeapp.generated.resources.word_count_suffix
@@ -113,7 +111,6 @@ import org.yangdai.kori.presentation.component.SingleRowTopAppBar
 import org.yangdai.kori.presentation.component.TooltipIconButton
 import org.yangdai.kori.presentation.component.dialog.ExportDialog
 import org.yangdai.kori.presentation.component.dialog.FoldersDialog
-import org.yangdai.kori.presentation.component.dialog.NoteTypeDialog
 import org.yangdai.kori.presentation.component.dialog.ShareDialog
 import org.yangdai.kori.presentation.component.dialog.SnapshotsDialog
 import org.yangdai.kori.presentation.component.main.card.formatNoteMetadataDateTime
@@ -200,7 +197,6 @@ fun NoteScreen(
     var isTitleFocused by remember { mutableStateOf(false) }
     var isRichEditorEditing by remember { mutableStateOf(false) }
     val findAndReplaceState = rememberFindAndReplaceState()
-    var showNoteTypeDialog by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showSnapshots by remember { mutableStateOf(false) }
@@ -370,22 +366,6 @@ fun NoteScreen(
                                     showFolderDialog = true
                                 }
                             )
-
-                            if (editingState.noteType != NoteType.Drawing) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(Res.string.switch_format)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Outlined.SwapHorizontalCircle,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        showNoteTypeDialog = true
-                                    }
-                                )
-                            }
 
                             DropdownMenuItem(
                                 text = {
@@ -711,17 +691,6 @@ fun NoteScreen(
             onSelect = { folderId ->
                 showFolderDialog = false
                 viewModel.moveNoteToFolder(folderId)
-            }
-        )
-    }
-
-    if (showNoteTypeDialog) {
-        NoteTypeDialog(
-            oNoteType = editingState.noteType,
-            onDismissRequest = { showNoteTypeDialog = false },
-            onNoteTypeSelected = { noteType ->
-                showNoteTypeDialog = false
-                viewModel.updateNoteType(noteType)
             }
         )
     }

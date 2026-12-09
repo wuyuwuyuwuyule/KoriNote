@@ -1,14 +1,22 @@
 package org.yangdai.kori.presentation.component.main.card
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridItemScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,11 +28,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,16 +97,53 @@ fun NoteCard(
 ) {
     val isDark = LocalAppConfig.current.darkMode
     val cardShape = RoundedCornerShape(16.dp)
-    val containerColor = when {
+    val selectionAnimSpec = remember { tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing) }
+    val colorAnimSpec = remember { tween<Color>(durationMillis = 200, easing = FastOutSlowInEasing) }
+    val dpAnimSpec = remember { tween<androidx.compose.ui.unit.Dp>(durationMillis = 200, easing = FastOutSlowInEasing) }
+
+    val selectionProgress by animateFloatAsState(
+        targetValue = if (isSelectionMode) 1f else 0f,
+        animationSpec = selectionAnimSpec,
+        label = "noteSelectionProgress"
+    )
+    // Preserve last checked state during exit fade-out so the selected card doesn't flash-uncheck mid-animation
+    var displayChecked by remember { mutableStateOf(isSelected) }
+    if (isSelectionMode) {
+        displayChecked = isSelected
+    }
+
+    val targetContainerColor = when {
         isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
         isDark -> MaterialTheme.colorScheme.surfaceContainerLow
         else -> MaterialTheme.colorScheme.surfaceContainerLowest
     }
-    val border = when {
-        isSelected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-        isDark -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-        else -> null
+    val targetBorderColor = when {
+        isSelected -> MaterialTheme.colorScheme.primary
+        isDark -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+        else -> Color.Transparent
     }
+    val targetBorderWidth = when {
+        isSelected -> 1.5.dp
+        isDark -> 0.5.dp
+        else -> 0.dp
+    }
+
+    val containerColor by animateColorAsState(
+        targetValue = targetContainerColor,
+        animationSpec = colorAnimSpec,
+        label = "noteContainerColor"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = targetBorderColor,
+        animationSpec = colorAnimSpec,
+        label = "noteBorderColor"
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = targetBorderWidth,
+        animationSpec = dpAnimSpec,
+        label = "noteBorderWidth"
+    )
+    val border = if (borderWidth > 0.05.dp) BorderStroke(borderWidth, borderColor) else null
 
     val interactiveModifier = if (onClick != null || onLongClick != null) {
         Modifier
@@ -129,14 +178,29 @@ fun NoteCard(
             modifier = interactiveModifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            AnimatedVisibility(visible = isSelectionMode) {
-                Checkbox(
-                    checked = isSelected,
-                    onCheckedChange = null
-                )
+            if (selectionProgress > 0.001f) {
+                Box(
+                    modifier = Modifier
+                        .width(34.dp * selectionProgress)
+                        .height(22.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Checkbox(
+                        checked = displayChecked,
+                        onCheckedChange = null,
+                        modifier = Modifier
+                            .requiredSize(22.dp)
+                            .graphicsLayer {
+                                alpha = ((selectionProgress - 0.15f) / 0.85f).coerceIn(0f, 1f)
+                                val scale = 0.78f + 0.22f * selectionProgress
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = -(1f - selectionProgress) * 6.dp.toPx()
+                            }
+                    )
+                }
             }
 
             Column(
@@ -297,7 +361,8 @@ fun NoteCard(
             if (noteItemProperties.cardSize != CardSize.TITLE_ONLY) {
                 NoteCardThumbnail(
                     note = note,
-                    size = if (noteItemProperties.cardSize == CardSize.COMPACT) 60.dp else 72.dp
+                    size = if (noteItemProperties.cardSize == CardSize.COMPACT) 60.dp else 72.dp,
+                    modifier = Modifier.padding(start = 12.dp)
                 )
             }
         }

@@ -2,7 +2,9 @@ package org.yangdai.kori.presentation.component.main
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -41,7 +43,9 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SortByAlpha
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MoreVert
@@ -107,6 +111,7 @@ import kori.composeapp.generated.resources.delete
 import kori.composeapp.generated.resources.delete_all
 import kori.composeapp.generated.resources.duplicate
 import kori.composeapp.generated.resources.duplicate_24px
+import kori.composeapp.generated.resources.filter_by_date
 import kori.composeapp.generated.resources.move
 import kori.composeapp.generated.resources.pin
 import kori.composeapp.generated.resources.pinboard
@@ -134,6 +139,8 @@ import org.yangdai.kori.presentation.component.LocalTopAppBarPadding
 import org.yangdai.kori.presentation.component.PlatformStyleTopAppBarTitle
 import org.yangdai.kori.presentation.component.SingleRowTopAppBar
 import org.yangdai.kori.presentation.component.TooltipIconButton
+import org.yangdai.kori.presentation.component.dialog.ActiveDateFilterBar
+import org.yangdai.kori.presentation.component.dialog.DateFilterBottomSheet
 import org.yangdai.kori.presentation.component.dialog.FoldersDialog
 import org.yangdai.kori.presentation.component.dialog.NoteSortOptionBottomSheet
 import org.yangdai.kori.presentation.component.main.card.NoteItemProperties
@@ -274,9 +281,11 @@ fun MainScreenContent(
     navigationIcon: @Composable () -> Unit
 ) {
     var showSortSheet by remember { mutableStateOf(false) }
+    var showDateFilterSheet by remember { mutableStateOf(false) }
     var showFoldersDialog by remember { mutableStateOf(false) }
     val selectedNotes = remember { mutableStateSetOf<String>() }
     val isSelectionMode by remember { derivedStateOf { selectedNotes.isNotEmpty() } }
+    val dateFilter by viewModel.dateFilter.collectAsStateWithLifecycle()
     BackHandler(enabled = isSelectionMode) { selectedNotes.clear() }
 
     val isWideScreen = rememberIsScreenWidthExpanded()
@@ -284,6 +293,16 @@ fun MainScreenContent(
     val searchBarState = rememberSearchBarState()
     val scope = rememberCoroutineScope()
     val hostState = remember { SnackbarHostState() }
+
+    val isFilterActive = textFieldState.text.isNotBlank() || dateFilter != null
+    BackHandler(
+        enabled = !isSelectionMode && isFilterActive && searchBarState.currentValue == SearchBarValue.Collapsed
+    ) {
+        if (textFieldState.text.isNotEmpty()) {
+            textFieldState.clearText()
+        }
+        viewModel.clearSearchAndDateFilter()
+    }
 
     val cardPaneState by viewModel.cardPaneState.collectAsStateWithLifecycle()
     val editorPaneState by viewModel.editorPaneState.collectAsStateWithLifecycle()
@@ -323,9 +342,10 @@ fun MainScreenContent(
                     if (showClearIcon)
                         IconButton(
                             onClick = {
-                                if (textFieldState.text.isNotEmpty())
+                                if (textFieldState.text.isNotEmpty()) {
                                     textFieldState.clearText()
-                                else {
+                                    viewModel.searchNotes("")
+                                } else {
                                     scope.launch { searchBarState.animateToCollapsed() }
                                     viewModel.searchNotes("")
                                 }
@@ -334,11 +354,27 @@ fun MainScreenContent(
                             Icon(imageVector = Icons.Default.Close, contentDescription = "Close")
                         }
                     else
-                        TooltipIconButton(
-                            hint = stringResource(Res.string.sort_by),
-                            icon = Icons.Default.SortByAlpha,
-                            onClick = { showSortSheet = true }
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val hasDateFilter = dateFilter != null
+                            TooltipIconButton(
+                                hint = stringResource(Res.string.filter_by_date),
+                                icon = Icons.Outlined.DateRange,
+                                colors = if (hasDateFilter) {
+                                    IconButtonDefaults.iconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                } else {
+                                    IconButtonDefaults.iconButtonColors()
+                                },
+                                onClick = { showDateFilterSheet = true }
+                            )
+                            TooltipIconButton(
+                                hint = stringResource(Res.string.sort_by),
+                                icon = Icons.Default.SortByAlpha,
+                                onClick = { showSortSheet = true }
+                            )
+                        }
                 }
             }
         )
@@ -346,17 +382,26 @@ fun MainScreenContent(
 
     LaunchedEffect(currentDrawerItem) {
         selectedNotes.clear()
-        if (textFieldState.text.isNotEmpty()) {
+        if (textFieldState.text.isNotEmpty() || viewModel.dateFilter.value != null) {
             textFieldState.clearText()
-            viewModel.searchNotes("")
+            viewModel.clearSearchAndDateFilter()
         }
     }
 
     Scaffold(
         topBar = {
-            AnimatedContent(targetState = isSelectionMode) { isSelecting ->
+            AnimatedContent(
+                targetState = isSelectionMode,
+                transitionSpec = {
+                    (fadeIn(animationSpec = tween(durationMillis = 180)) togetherWith
+                        fadeOut(animationSpec = tween(durationMillis = 140)))
+                        .using(SizeTransform(clip = false))
+                },
+                label = "mainTopBarTransition"
+            ) { isSelecting ->
                 if (isSelecting) {
                     SingleRowTopAppBar(
+                        modifier = if (isNotesSection) Modifier.padding(vertical = 8.dp) else Modifier,
                         title = {
                             Row(
                                 modifier = Modifier.animateContentSize(),
@@ -741,7 +786,7 @@ fun MainScreenContent(
                     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
                     val foldersWithNoteCounts by viewModel.foldersWithNoteCounts.collectAsStateWithLifecycle()
 
-                    val showSearchRes = textFieldState.text.isNotBlank() &&
+                    val showSearchRes = (textFieldState.text.isNotBlank() || dateFilter != null) &&
                         searchBarState.currentValue == SearchBarValue.Collapsed
 
                     // Ordered folder tabs: 0 = 全部, 1..N = 自定义文件夹..., N+1 = 未分类
@@ -862,10 +907,19 @@ fun MainScreenContent(
                         }
 
                         if (showSearchRes) {
+                            dateFilter?.let { activeFilter ->
+                                ActiveDateFilterBar(
+                                    dateFilter = activeFilter,
+                                    resultCount = searchResults.size,
+                                    onEditClick = { showDateFilterSheet = true },
+                                    onClearClick = { viewModel.clearDateFilter() }
+                                )
+                            }
                             Page(
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                                topPadding = 12.dp,
+                                topPadding = if (dateFilter != null) 6.dp else 12.dp,
                                 keyword = textFieldState.text.toString(),
+                                isFiltered = true,
                                 notes = searchResults,
                                 navigateToNote = { navigateToScreen(Screen.Note(it)) },
                                 selectedNotes = selectedNotes,
@@ -926,6 +980,16 @@ fun MainScreenContent(
             oNoteSortType = viewModel.noteSortType,
             onDismissRequest = { showSortSheet = false },
             onSortTypeSelected = { viewModel.setNoteSorting(it) }
+        )
+    }
+
+    if (showDateFilterSheet) {
+        val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
+        DateFilterBottomSheet(
+            currentFilter = dateFilter,
+            allNotes = allNotes,
+            onDismissRequest = { showDateFilterSheet = false },
+            onApplyFilter = { filter -> viewModel.setDateFilter(filter) }
         )
     }
 
