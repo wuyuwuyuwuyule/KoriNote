@@ -1,7 +1,9 @@
 package org.yangdai.kori.presentation.component.main
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,27 +13,31 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.TextSnippet
-import androidx.compose.material.icons.outlined.Book
-import androidx.compose.material.icons.outlined.BusinessCenter
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material3.DividerDefaults
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,36 +51,36 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontSynthesis
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import kori.composeapp.generated.resources.Res
-import kori.composeapp.generated.resources.all_notes
-import kori.composeapp.generated.resources.app_name
-import kori.composeapp.generated.resources.folders
+import kori.composeapp.generated.resources.all_content
+import kori.composeapp.generated.resources.delete
 import kori.composeapp.generated.resources.lock
 import kori.composeapp.generated.resources.manage_folders
+import kori.composeapp.generated.resources.new_folder
+import kori.composeapp.generated.resources.pin_folder
+import kori.composeapp.generated.resources.recently_deleted
+import kori.composeapp.generated.resources.rename
 import kori.composeapp.generated.resources.settings
-import kori.composeapp.generated.resources.templates
-import kori.composeapp.generated.resources.toolbox
-import kori.composeapp.generated.resources.trash
+import kori.composeapp.generated.resources.uncategorized
+import kori.composeapp.generated.resources.unpin_folder
 import org.jetbrains.compose.resources.stringResource
-import org.yangdai.kori.OS
-import org.yangdai.kori.currentPlatformInfo
 import org.yangdai.kori.data.local.dao.FolderDao.FolderWithNoteCount
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.defaultFolderColor
-import org.yangdai.kori.isDesktop
 import org.yangdai.kori.presentation.component.TooltipIconButton
 import org.yangdai.kori.presentation.navigation.Screen
+
+private val PinYellowColor = Color(0xFFF5A623)
 
 /**
  * 抽屉状态数据类，用于统一管理抽屉中需要显示的所有数据
@@ -82,140 +88,54 @@ import org.yangdai.kori.presentation.navigation.Screen
 @Stable
 data class DrawerState(
     val allNotesCount: Int = 0,
-    val templatesCount: Int = 0,
+    val uncategorizedNotesCount: Int = 0,
     val trashNotesCount: Int = 0,
     val foldersWithNoteCounts: List<FolderWithNoteCount> = emptyList(),
     val selectedItem: DrawerItem = DrawerItem.AllNotes,
     val isAppProtected: Boolean = false
 )
 
-@Composable
-private fun DrawerItem(
-    icon: ImageVector,
-    label: String,
-    badge: String = "",
-    isSelected: Boolean,
-    onClick: () -> Unit
-) = NavigationDrawerItem(
-    modifier = Modifier
-        .padding(bottom = 4.dp)
-        .padding(NavigationDrawerItemDefaults.ItemPadding)
-        .height(52.dp),
-    icon = { Icon(imageVector = icon, contentDescription = null) },
-    label = {
-        Text(
-            text = label,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    },
-    badge = {
-        Text(
-            text = badge,
-            style = MaterialTheme.typography.labelMedium
-        )
-    },
-    shape = MaterialTheme.shapes.medium,
-    selected = isSelected,
-    onClick = onClick
-)
-
-@Composable
-private fun FolderDrawerItem(
-    iconTint: Color = MaterialTheme.colorScheme.onSurface,
-    label: String,
-    badge: String = "",
-    isStarred: Boolean,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) = NavigationDrawerItem(
-    modifier = Modifier
-        .padding(bottom = 4.dp)
-        .padding(NavigationDrawerItemDefaults.ItemPadding)
-        .height(52.dp),
-    icon = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = if (isSelected) Icons.Outlined.FolderOpen else Icons.Outlined.Folder,
-                tint = iconTint,
-                contentDescription = null
-            )
-            if (isStarred) {
-                Icon(
-                    modifier = Modifier
-                        .padding(start = 8.dp)
-                        .size(14.dp),
-                    imageVector = Icons.Outlined.Star,
-                    tint = MaterialTheme.colorScheme.tertiary,
-                    contentDescription = null
-                )
-            }
-        }
-    },
-    label = {
-        Text(
-            text = label,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    },
-    badge = {
-        Text(
-            text = badge,
-            style = MaterialTheme.typography.labelMedium
-        )
-    },
-    shape = MaterialTheme.shapes.medium,
-    selected = isSelected,
-    onClick = onClick
-)
-
-
 sealed class DrawerItem(val id: String) {
     data object AllNotes : DrawerItem("all_notes")
-    data object Templates : DrawerItem("templates")
+    data object Uncategorized : DrawerItem("uncategorized")
     data object Trash : DrawerItem("trash")
     data class Folder(val folder: FolderEntity) : DrawerItem(folder.id)
-    data object Toolbox : DrawerItem("toolbox")
 
-    // 将drawerItemSaver改为伴生对象
     companion object {
         val Saver: Saver<DrawerItem, Any> = listSaver(
             save = { drawerItem ->
                 when (drawerItem) {
                     is AllNotes -> listOf("AllNotes")
-                    is Templates -> listOf("Templates")
+                    is Uncategorized -> listOf("Uncategorized")
                     is Trash -> listOf("Trash")
                     is Folder -> listOf(
                         "Folder",
                         drawerItem.folder.id,
                         drawerItem.folder.name,
                         drawerItem.folder.colorValue,
-                        drawerItem.folder.createdAt
+                        drawerItem.folder.createdAt,
+                        drawerItem.folder.isStarred,
+                        drawerItem.folder.sortOrder
                     )
-
-                    is Toolbox -> listOf("Toolbox")
                 }
             },
             restore = { state ->
                 when (state[0]) {
                     "AllNotes" -> AllNotes
-                    "Templates" -> Templates
+                    "Uncategorized" -> Uncategorized
                     "Trash" -> Trash
                     "Folder" -> Folder(
                         FolderEntity(
                             id = state[1] as String,
                             name = state[2] as String,
                             colorValue = (state[3] as Number).toLong(),
-                            createdAt = state[4] as String
+                            createdAt = state[4] as String,
+                            isStarred = (state.getOrNull(5) as? Boolean) ?: false,
+                            sortOrder = (state.getOrNull(6) as? Number)?.toInt() ?: 0
                         )
                     )
 
-                    "Toolbox" -> Toolbox
-
-                    else -> AllNotes // 默认值
+                    else -> AllNotes
                 }
             }
         )
@@ -223,130 +143,296 @@ sealed class DrawerItem(val id: String) {
 }
 
 @Composable
+private fun DrawerRowItem(
+    icon: ImageVector,
+    iconTint: Color,
+    label: String,
+    count: Int?,
+    isSelected: Boolean,
+    isPinned: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
+    val selectedBg = MaterialTheme.colorScheme.surfaceContainerHigh
+    val shape = RoundedCornerShape(14.dp)
+    val contentColor = if (isSelected) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
+    }
+    val countColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .height(48.dp)
+            .clip(shape)
+            .background(if (isSelected) selectedBg else Color.Transparent)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(21.dp)
+        )
+        Spacer(Modifier.width(14.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (isPinned) {
+            Icon(
+                imageVector = Icons.Default.PushPin,
+                contentDescription = null,
+                tint = PinYellowColor,
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .size(14.dp)
+                    .rotate(42f)
+            )
+        }
+        if (count != null) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                color = countColor,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 fun NavigationDrawerContent(
     drawerState: DrawerState,
+    showCloseButton: Boolean = true,
+    onCloseClick: () -> Unit = {},
+    onCreateFolderClick: () -> Unit = {},
+    onTogglePinFolder: (FolderEntity) -> Unit = {},
+    onRenameFolder: (FolderEntity) -> Unit = {},
+    onDeleteFolder: (FolderEntity) -> Unit = {},
     onLockClick: () -> Unit,
     navigateToScreen: (Screen) -> Unit,
     onItemClick: (DrawerItem) -> Unit
-) = Column(Modifier.verticalScroll(rememberScrollState())) {
+) {
+    val haptic = LocalHapticFeedback.current
 
-    Row(
-        modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier = Modifier
+            .verticalScroll(rememberScrollState())
+            .padding(top = 6.dp)
     ) {
-        if (currentPlatformInfo.operatingSystem == OS.MACOS)
-            Spacer(Modifier.weight(1f))
-        else
-            Text(
-                text = stringResource(Res.string.app_name),
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSynthesis = FontSynthesis.Weight,
-                    fontFamily = FontFamily.Serif
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                modifier = Modifier.weight(1f).padding(start = 12.dp)
-            )
-        if (drawerState.isAppProtected)
-            TooltipIconButton(
-                hint = stringResource(Res.string.lock),
-                actionText = if (currentPlatformInfo.isDesktop()) "⇧ + L" else "",
-                icon = Icons.Outlined.Lock,
-                shape = IconButtonDefaults.smallSquareShape,
-                onClick = onLockClick
-            )
-        TooltipIconButton(
-            hint = stringResource(Res.string.settings),
-            icon = Icons.Outlined.Settings,
-            shape = IconButtonDefaults.smallSquareShape,
-            onClick = { navigateToScreen(Screen.Settings) }
-        )
-    }
-
-    DrawerItem(
-        icon = Icons.Outlined.Book,
-        label = stringResource(Res.string.all_notes),
-        badge = drawerState.allNotesCount.toString(),
-        isSelected = drawerState.selectedItem == DrawerItem.AllNotes,
-        onClick = { onItemClick(DrawerItem.AllNotes) }
-    )
-
-    DrawerItem(
-        icon = Icons.AutoMirrored.Outlined.TextSnippet,
-        label = stringResource(Res.string.templates),
-        badge = drawerState.templatesCount.toString(),
-        isSelected = drawerState.selectedItem == DrawerItem.Templates,
-        onClick = { onItemClick(DrawerItem.Templates) }
-    )
-
-    DrawerItem(
-        icon = Icons.Outlined.DeleteOutline,
-        label = stringResource(Res.string.trash),
-        badge = drawerState.trashNotesCount.toString(),
-        isSelected = drawerState.selectedItem == DrawerItem.Trash,
-        onClick = { onItemClick(DrawerItem.Trash) }
-    )
-
-    DrawerItem(
-        icon = Icons.Outlined.BusinessCenter,
-        label = stringResource(Res.string.toolbox),
-        isSelected = drawerState.selectedItem == DrawerItem.Toolbox,
-        onClick = { onItemClick(DrawerItem.Toolbox) }
-    )
-
-    val thickness = remember { DividerDefaults.Thickness }
-    val color = MaterialTheme.colorScheme.outlineVariant
-    Canvas(
-        Modifier.padding(bottom = 4.dp).padding(horizontal = 8.dp).fillMaxWidth().height(thickness)
-    ) {
-        drawLine(
-            color = color,
-            strokeWidth = thickness.toPx(),
-            start = Offset(0f, thickness.toPx() / 2),
-            end = Offset(size.width, thickness.toPx() / 2),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
-        )
-    }
-
-    var isFoldersExpended by remember(drawerState.foldersWithNoteCounts) {
-        mutableStateOf(drawerState.foldersWithNoteCounts.isNotEmpty())
-    }
-
-    DrawerItem(
-        icon = if (!isFoldersExpended) Icons.AutoMirrored.Outlined.KeyboardArrowRight else Icons.Outlined.KeyboardArrowDown,
-        label = stringResource(Res.string.folders),
-        badge = drawerState.foldersWithNoteCounts.size.toString(),
-        isSelected = false,
-        onClick = { isFoldersExpended = !isFoldersExpended }
-    )
-
-    AnimatedVisibility(isFoldersExpended) {
-        Column {
-            drawerState.foldersWithNoteCounts.fastForEach { folderWithNoteCount ->
-                key(folderWithNoteCount.folder.id) {
-                    FolderDrawerItem(
-                        iconTint = if (folderWithNoteCount.folder.colorValue == defaultFolderColor) MaterialTheme.colorScheme.primary
-                        else Color(folderWithNoteCount.folder.colorValue),
-                        label = folderWithNoteCount.folder.name,
-                        badge = folderWithNoteCount.noteCount.toString(),
-                        isStarred = folderWithNoteCount.folder.isStarred,
-                        isSelected = drawerState.selectedItem.id == folderWithNoteCount.folder.id,
-                        onClick = { onItemClick(DrawerItem.Folder(folderWithNoteCount.folder)) }
+        // Xiaomi-style minimalist header: top-left ×, top-right New Folder + Settings
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (showCloseButton) {
+                IconButton(onClick = onCloseClick) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
+            Spacer(Modifier.weight(1f))
+            if (drawerState.isAppProtected) {
+                TooltipIconButton(
+                    hint = stringResource(Res.string.lock),
+                    icon = Icons.Outlined.Lock,
+                    onClick = onLockClick
+                )
+            }
+            TooltipIconButton(
+                hint = stringResource(Res.string.new_folder),
+                icon = Icons.Outlined.CreateNewFolder,
+                onClick = onCreateFolderClick
+            )
+            TooltipIconButton(
+                hint = stringResource(Res.string.settings),
+                icon = Icons.Outlined.Settings,
+                onClick = { navigateToScreen(Screen.Settings) }
+            )
         }
-    }
 
-    TextButton(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(NavigationDrawerItemDefaults.ItemPadding),
-        onClick = { navigateToScreen(Screen.Folders) }
-    ) {
-        Text(text = stringResource(Res.string.manage_folders), textAlign = TextAlign.Center)
-    }
+        Spacer(Modifier.height(4.dp))
 
-    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+        // Top section: 全部内容, 未分类, 最近删除
+        DrawerRowItem(
+            icon = Icons.Outlined.Description,
+            iconTint = if (drawerState.selectedItem == DrawerItem.AllNotes) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            label = stringResource(Res.string.all_content),
+            count = drawerState.allNotesCount,
+            isSelected = drawerState.selectedItem == DrawerItem.AllNotes,
+            onClick = { onItemClick(DrawerItem.AllNotes) }
+        )
+
+        DrawerRowItem(
+            icon = Icons.Outlined.FolderOff,
+            iconTint = if (drawerState.selectedItem == DrawerItem.Uncategorized) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            label = stringResource(Res.string.uncategorized),
+            count = drawerState.uncategorizedNotesCount,
+            isSelected = drawerState.selectedItem == DrawerItem.Uncategorized,
+            onClick = { onItemClick(DrawerItem.Uncategorized) }
+        )
+
+        DrawerRowItem(
+            icon = Icons.Outlined.DeleteOutline,
+            iconTint = if (drawerState.selectedItem == DrawerItem.Trash) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            label = stringResource(Res.string.recently_deleted),
+            count = drawerState.trashNotesCount,
+            isSelected = drawerState.selectedItem == DrawerItem.Trash,
+            onClick = { onItemClick(DrawerItem.Trash) }
+        )
+
+        // Thin solid divider
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            thickness = 0.6.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+        )
+
+        // Flat list of custom folders (no collapsible header)
+        drawerState.foldersWithNoteCounts.fastForEach { folderWithNoteCount ->
+            val folder = folderWithNoteCount.folder
+            val isSelected = drawerState.selectedItem.id == folder.id
+            key(folder.id) {
+                var showFolderMenu by remember { mutableStateOf(false) }
+                val tint = when {
+                    folder.colorValue != defaultFolderColor -> Color(folder.colorValue)
+                    isSelected -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Box {
+                    DrawerRowItem(
+                        icon = if (isSelected) Icons.Outlined.FolderOpen else Icons.Outlined.Folder,
+                        iconTint = tint,
+                        label = folder.name,
+                        count = folderWithNoteCount.noteCount,
+                        isSelected = isSelected,
+                        isPinned = folder.isStarred,
+                        onClick = { onItemClick(DrawerItem.Folder(folder)) },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showFolderMenu = true
+                        }
+                    )
+
+                    DropdownMenu(
+                        expanded = showFolderMenu,
+                        onDismissRequest = { showFolderMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    stringResource(
+                                        if (folder.isStarred) Res.string.unpin_folder
+                                        else Res.string.pin_folder
+                                    )
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (folder.isStarred) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                    contentDescription = null,
+                                    tint = if (folder.isStarred) PinYellowColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            onClick = {
+                                showFolderMenu = false
+                                onTogglePinFolder(folder)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.rename)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.DriveFileRenameOutline,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                showFolderMenu = false
+                                onRenameFolder(folder)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = stringResource(Res.string.delete),
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            onClick = {
+                                showFolderMenu = false
+                                onDeleteFolder(folder)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Subtle manage & reorder folders entry at bottom
+        Spacer(Modifier.height(6.dp))
+        TextButton(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            onClick = { navigateToScreen(Screen.Folders) }
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Tune,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = stringResource(Res.string.manage_folders),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+    }
 }

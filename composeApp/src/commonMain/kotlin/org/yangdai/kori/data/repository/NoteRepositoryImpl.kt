@@ -30,6 +30,7 @@ class NoteRepositoryImpl(private val dao: NoteDao) : NoteRepository {
 
     override fun getTrashNotesCount(): Flow<Int> = dao.getTrashNotesCount()
     override fun getActiveNotesCount(): Flow<Int> = dao.getActiveNotesCount()
+    override fun getUncategorizedNotesCount(): Flow<Int> = dao.getUncategorizedNotesCount()
     override fun getTemplatesCount(): Flow<Int> = dao.getTemplatesCount()
 
 
@@ -53,6 +54,15 @@ class NoteRepositoryImpl(private val dao: NoteDao) : NoteRepository {
         NoteSortType.CREATE_TIME_DESC -> dao.getAllNotesOrderByCreatedDesc()
         NoteSortType.UPDATE_TIME_ASC -> dao.getAllNotesOrderByUpdatedAsc()
         NoteSortType.UPDATE_TIME_DESC -> dao.getAllNotesOrderByUpdatedDesc()
+    }
+
+    override fun getUncategorizedNotes(sortType: NoteSortType): Flow<List<NoteEntity>> = when (sortType) {
+        NoteSortType.NAME_ASC -> dao.getUncategorizedNotesOrderByNameAsc()
+        NoteSortType.NAME_DESC -> dao.getUncategorizedNotesOrderByNameDesc()
+        NoteSortType.CREATE_TIME_ASC -> dao.getUncategorizedNotesOrderByCreatedAsc()
+        NoteSortType.CREATE_TIME_DESC -> dao.getUncategorizedNotesOrderByCreatedDesc()
+        NoteSortType.UPDATE_TIME_ASC -> dao.getUncategorizedNotesOrderByUpdatedAsc()
+        NoteSortType.UPDATE_TIME_DESC -> dao.getUncategorizedNotesOrderByUpdatedDesc()
     }
 
     override fun getNotesByFolderId(

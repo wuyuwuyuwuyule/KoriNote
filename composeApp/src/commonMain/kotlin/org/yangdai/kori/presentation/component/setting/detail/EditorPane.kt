@@ -1,7 +1,9 @@
 package org.yangdai.kori.presentation.component.setting.detail
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,9 +14,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Rtt
+import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.Spellcheck
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -29,15 +33,23 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kori.composeapp.generated.resources.Res
+import kori.composeapp.generated.resources.default_note_format
+import kori.composeapp.generated.resources.default_note_format_desc
 import kori.composeapp.generated.resources.default_view
 import kori.composeapp.generated.resources.default_view_for_note
+import kori.composeapp.generated.resources.drawing
 import kori.composeapp.generated.resources.editing_view
 import kori.composeapp.generated.resources.line_numbers
 import kori.composeapp.generated.resources.lint
 import kori.composeapp.generated.resources.lint_description
+import kori.composeapp.generated.resources.markdown
+import kori.composeapp.generated.resources.plain_text
 import kori.composeapp.generated.resources.reading_view
+import kori.composeapp.generated.resources.rich_text
 import kori.composeapp.generated.resources.syntax_highlighting
+import kori.composeapp.generated.resources.todo_text
 import org.jetbrains.compose.resources.stringResource
+import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.presentation.component.SegmentText
 import org.yangdai.kori.presentation.component.SegmentedControl
 import org.yangdai.kori.presentation.component.setting.DetailPaneItem
@@ -56,6 +68,54 @@ fun EditorPane(mainViewModel: MainViewModel) {
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
     ) {
+
+        Column(
+            Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                .clip(MaterialTheme.shapes.large)
+                .background(MaterialTheme.colorScheme.surface)
+        ) {
+            ListItem(
+                leadingContent = {
+                    Icon(
+                        imageVector = Icons.Outlined.AddBox,
+                        contentDescription = null
+                    )
+                },
+                headlineContent = { Text(stringResource(Res.string.default_note_format)) },
+                supportingContent = { Text(stringResource(Res.string.default_note_format_desc)) }
+            )
+
+            val noteTypes = listOf(
+                NoteType.RICH_TEXT to stringResource(Res.string.rich_text),
+                NoteType.PLAIN_TEXT to stringResource(Res.string.plain_text),
+                NoteType.MARKDOWN to stringResource(Res.string.markdown),
+                NoteType.TODO to stringResource(Res.string.todo_text),
+                NoteType.Drawing to stringResource(Res.string.drawing)
+            )
+
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                noteTypes.forEach { (type, label) ->
+                    FilterChip(
+                        selected = editorPaneState.defaultNoteType == type,
+                        onClick = {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            mainViewModel.putPreferenceValue(
+                                Constants.Preferences.DEFAULT_NOTE_TYPE,
+                                type.ordinal
+                            )
+                        },
+                        label = { Text(label) }
+                    )
+                }
+            }
+        }
 
         Column(
             Modifier.fillMaxWidth().padding(bottom = 8.dp)

@@ -9,13 +9,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.yangdai.kori.presentation.component.setting.detail.AboutPane
-import org.yangdai.kori.presentation.component.setting.detail.AiPane
 import org.yangdai.kori.presentation.component.setting.detail.CardPane
 import org.yangdai.kori.presentation.component.setting.detail.DataPane
 import org.yangdai.kori.presentation.component.setting.detail.EditorPane
 import org.yangdai.kori.presentation.component.setting.detail.SecurityPane
 import org.yangdai.kori.presentation.component.setting.detail.StylePane
-import org.yangdai.kori.presentation.component.setting.detail.TemplatePane
 import org.yangdai.kori.presentation.screen.main.MainViewModel
 
 @Composable
@@ -33,10 +31,8 @@ fun SettingsDetailPane(
             0 -> StylePane(viewModel)
             1 -> EditorPane(viewModel)
             2 -> CardPane(viewModel)
-            3 -> TemplatePane(viewModel)
             4 -> DataPane(viewModel)
             5 -> SecurityPane(viewModel)
-            6 -> AiPane(viewModel)
             7 -> AboutPane()
             else -> {}
         }

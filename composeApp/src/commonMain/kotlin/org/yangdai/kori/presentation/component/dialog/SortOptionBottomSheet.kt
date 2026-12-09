@@ -32,10 +32,13 @@ import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.sort_by
 import kori.composeapp.generated.resources.sort_created_a
 import kori.composeapp.generated.resources.sort_created_d
+import kori.composeapp.generated.resources.sort_manual
 import kori.composeapp.generated.resources.sort_modified_a
 import kori.composeapp.generated.resources.sort_modified_d
 import kori.composeapp.generated.resources.sort_name_a
 import kori.composeapp.generated.resources.sort_name_d
+import kori.composeapp.generated.resources.sort_note_count_asc
+import kori.composeapp.generated.resources.sort_note_count_desc
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.domain.sort.FolderSortType
 import org.yangdai.kori.domain.sort.NoteSortType
@@ -146,10 +149,13 @@ fun FolderSortOptionBottomSheet(
                     ),
                 headlineContent = {
                     val text = when (sortType) {
+                        FolderSortType.MANUAL -> stringResource(Res.string.sort_manual)
                         FolderSortType.NAME_ASC -> stringResource(Res.string.sort_name_a)
                         FolderSortType.NAME_DESC -> stringResource(Res.string.sort_name_d)
                         FolderSortType.CREATE_TIME_ASC -> stringResource(Res.string.sort_created_a)
                         FolderSortType.CREATE_TIME_DESC -> stringResource(Res.string.sort_created_d)
+                        FolderSortType.NOTE_COUNT_DESC -> stringResource(Res.string.sort_note_count_desc)
+                        FolderSortType.NOTE_COUNT_ASC -> stringResource(Res.string.sort_note_count_asc)
                     }
                     Text(text)
                 },

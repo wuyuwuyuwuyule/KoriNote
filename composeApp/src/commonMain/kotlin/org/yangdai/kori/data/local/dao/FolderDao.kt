@@ -31,16 +31,38 @@ interface FolderDao {
     @Query("DELETE FROM folders")
     suspend fun deleteAllFolders()
 
+    @Query("UPDATE folders SET sort_order = :sortOrder WHERE id = :id")
+    suspend fun updateFolderSortOrder(id: String, sortOrder: Int)
+
+    @Transaction
+    suspend fun updateFoldersOrder(orderedIds: List<String>) {
+        orderedIds.forEachIndexed { index, id ->
+            updateFolderSortOrder(id, index)
+        }
+    }
+
     /**
-     * 获取所有文件夹及其包含的笔记数量（按名称升序，星标文件夹优先）
-     *
-     * @return 包含文件夹及其笔记数量的Flow
+     * 获取所有文件夹及其包含的笔记数量（按手动排序，置顶/星标文件夹优先）
      */
     @Transaction
     @Query(
         """
         SELECT f.*,
-               (SELECT COUNT(*) FROM notes WHERE folder_id = f.id AND is_deleted = 0) AS noteCount
+               (SELECT COUNT(*) FROM notes WHERE folder_id = f.id AND is_deleted = 0 AND is_template = 0) AS noteCount
+        FROM folders f
+        ORDER BY f.is_starred DESC, f.sort_order ASC, f.created_at DESC
+    """
+    )
+    fun getFoldersWithNoteCountsByManual(): Flow<List<FolderWithNoteCount>>
+
+    /**
+     * 获取所有文件夹及其包含的笔记数量（按名称升序，置顶/星标文件夹优先）
+     */
+    @Transaction
+    @Query(
+        """
+        SELECT f.*,
+               (SELECT COUNT(*) FROM notes WHERE folder_id = f.id AND is_deleted = 0 AND is_template = 0) AS noteCount
         FROM folders f
         ORDER BY f.is_starred DESC, f.name ASC
     """
@@ -48,15 +70,13 @@ interface FolderDao {
     fun getFoldersWithNoteCountsByNameAsc(): Flow<List<FolderWithNoteCount>>
 
     /**
-     * 获取所有文件夹及其包含的笔记数量（按名称降序，星标文件夹优先）
-     *
-     * @return 包含文件夹及其笔记数量的Flow
+     * 获取所有文件夹及其包含的笔记数量（按名称降序，置顶/星标文件夹优先）
      */
     @Transaction
     @Query(
         """
         SELECT f.*,
-               (SELECT COUNT(*) FROM notes WHERE folder_id = f.id AND is_deleted = 0) AS noteCount
+               (SELECT COUNT(*) FROM notes WHERE folder_id = f.id AND is_deleted = 0 AND is_template = 0) AS noteCount
         FROM folders f
         ORDER BY f.is_starred DESC, f.name DESC
     """
@@ -64,15 +84,13 @@ interface FolderDao {
     fun getFoldersWithNoteCountsByNameDesc(): Flow<List<FolderWithNoteCount>>
 
     /**
-     * 获取所有文件夹及其包含的笔记数量（按创建时间升序，星标文件夹优先）
-     *
-     * @return 包含文件夹及其笔记数量的Flow
+     * 获取所有文件夹及其包含的笔记数量（按创建时间升序，置顶/星标文件夹优先）
      */
     @Transaction
     @Query(
         """
         SELECT f.*,
-               (SELECT COUNT(*) FROM notes WHERE folder_id = f.id AND is_deleted = 0) AS noteCount
+               (SELECT COUNT(*) FROM notes WHERE folder_id = f.id AND is_deleted = 0 AND is_template = 0) AS noteCount
         FROM folders f
         ORDER BY f.is_starred DESC, f.created_at ASC
     """
@@ -80,20 +98,46 @@ interface FolderDao {
     fun getFoldersWithNoteCountsByCreatedAsc(): Flow<List<FolderWithNoteCount>>
 
     /**
-     * 获取所有文件夹及其包含的笔记数量（按创建时间降序，星标文件夹优先）
-     *
-     * @return 包含文件夹及其笔记数量的Flow
+     * 获取所有文件夹及其包含的笔记数量（按创建时间降序，置顶/星标文件夹优先）
      */
     @Transaction
     @Query(
         """
         SELECT f.*,
-               (SELECT COUNT(*) FROM notes WHERE folder_id = f.id AND is_deleted = 0) AS noteCount
+               (SELECT COUNT(*) FROM notes WHERE folder_id = f.id AND is_deleted = 0 AND is_template = 0) AS noteCount
         FROM folders f
         ORDER BY f.is_starred DESC, f.created_at DESC
     """
     )
     fun getFoldersWithNoteCountsByCreatedDesc(): Flow<List<FolderWithNoteCount>>
+
+    /**
+     * 获取所有文件夹及其包含的笔记数量（按笔记数量降序，置顶/星标文件夹优先）
+     */
+    @Transaction
+    @Query(
+        """
+        SELECT f.*,
+               (SELECT COUNT(*) FROM notes WHERE folder_id = f.id AND is_deleted = 0 AND is_template = 0) AS noteCount
+        FROM folders f
+        ORDER BY f.is_starred DESC, noteCount DESC, f.name ASC
+    """
+    )
+    fun getFoldersWithNoteCountsByNoteCountDesc(): Flow<List<FolderWithNoteCount>>
+
+    /**
+     * 获取所有文件夹及其包含的笔记数量（按笔记数量升序，置顶/星标文件夹优先）
+     */
+    @Transaction
+    @Query(
+        """
+        SELECT f.*,
+               (SELECT COUNT(*) FROM notes WHERE folder_id = f.id AND is_deleted = 0 AND is_template = 0) AS noteCount
+        FROM folders f
+        ORDER BY f.is_starred DESC, noteCount ASC, f.name ASC
+    """
+    )
+    fun getFoldersWithNoteCountsByNoteCountAsc(): Flow<List<FolderWithNoteCount>>
 
     /**
      * 表示文件夹及其包含的笔记数量的数据类

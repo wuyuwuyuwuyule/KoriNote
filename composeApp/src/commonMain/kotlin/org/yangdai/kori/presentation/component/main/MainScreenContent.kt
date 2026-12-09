@@ -16,18 +16,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.clearText
@@ -40,7 +37,6 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SortByAlpha
-import androidx.compose.material.icons.outlined.Create
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.History
@@ -49,8 +45,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FloatingActionButtonMenu
-import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -67,10 +61,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
-import androidx.compose.material3.ToggleFloatingActionButton
-import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
@@ -82,21 +73,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -104,20 +89,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kori.composeapp.generated.resources.Res
-import kori.composeapp.generated.resources.all_notes
 import kori.composeapp.generated.resources.delete
 import kori.composeapp.generated.resources.delete_all
-import kori.composeapp.generated.resources.drawing
 import kori.composeapp.generated.resources.duplicate
 import kori.composeapp.generated.resources.duplicate_24px
-import kori.composeapp.generated.resources.markdown
 import kori.composeapp.generated.resources.move
 import kori.composeapp.generated.resources.pin
 import kori.composeapp.generated.resources.pinboard
-import kori.composeapp.generated.resources.plain_text
+import kori.composeapp.generated.resources.recently_deleted
 import kori.composeapp.generated.resources.restore
 import kori.composeapp.generated.resources.restore_all
-import kori.composeapp.generated.resources.rich_text
 import kori.composeapp.generated.resources.search
 import kori.composeapp.generated.resources.search_history
 import kori.composeapp.generated.resources.snackbar_deleted_all
@@ -127,16 +108,13 @@ import kori.composeapp.generated.resources.snackbar_pinned
 import kori.composeapp.generated.resources.snackbar_restored
 import kori.composeapp.generated.resources.snackbar_restored_all
 import kori.composeapp.generated.resources.sort_by
-import kori.composeapp.generated.resources.templates
-import kori.composeapp.generated.resources.todo_text
-import kori.composeapp.generated.resources.toolbox
 import kori.composeapp.generated.resources.total
-import kori.composeapp.generated.resources.trash
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
-import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.domain.sort.NoteSortType
 import org.yangdai.kori.presentation.component.LocalTopAppBarPadding
 import org.yangdai.kori.presentation.component.PlatformStyleTopAppBarTitle
@@ -193,6 +171,13 @@ fun MainScreenContent(
     val searchBarState = rememberSearchBarState()
     val scope = rememberCoroutineScope()
     val hostState = remember { SnackbarHostState() }
+
+    val cardPaneState by viewModel.cardPaneState.collectAsStateWithLifecycle()
+    val editorPaneState by viewModel.editorPaneState.collectAsStateWithLifecycle()
+    val topBarPadding = LocalTopAppBarPadding.current
+
+    val isNotesSection = currentDrawerItem !is DrawerItem.Trash
+
     val inputField = @Composable {
         SearchBarInputField(
             searchBarState = searchBarState,
@@ -245,18 +230,19 @@ fun MainScreenContent(
             }
         )
     }
-    val cardPaneState by viewModel.cardPaneState.collectAsStateWithLifecycle()
-    val topBarPadding = LocalTopAppBarPadding.current
 
-    var fabMenuExpanded by remember { mutableStateOf(false) }
-    LaunchedEffect(isSelectionMode, searchBarState.currentValue) { fabMenuExpanded = false }
-    BackHandler(enabled = fabMenuExpanded) { fabMenuExpanded = false }
+    LaunchedEffect(currentDrawerItem) {
+        selectedNotes.clear()
+        if (textFieldState.text.isNotEmpty()) {
+            textFieldState.clearText()
+            viewModel.searchNotes("")
+        }
+    }
 
     Scaffold(
         topBar = {
             AnimatedContent(targetState = isSelectionMode) { isSelecting ->
                 if (isSelecting) {
-                    // 多选模式的顶部操作栏
                     SingleRowTopAppBar(
                         title = {
                             Row(
@@ -276,9 +262,9 @@ fun MainScreenContent(
                                                     slideInVertically { it } + fadeIn() togetherWith slideOutVertically { -it } + fadeOut()
                                                 }
                                             }
-                                        ) { digit ->
+                                        ) { d ->
                                             Text(
-                                                "${digit.digitChar}",
+                                                "${d.digitChar}",
                                                 textAlign = TextAlign.Center
                                             )
                                         }
@@ -296,7 +282,7 @@ fun MainScreenContent(
                             }
                         },
                         actions = {
-                            if (currentDrawerItem is DrawerItem.AllNotes || currentDrawerItem is DrawerItem.Folder) {
+                            if (isNotesSection) {
                                 val pinnedStr =
                                     pluralStringResource(
                                         Res.plurals.snackbar_pinned,
@@ -345,8 +331,7 @@ fun MainScreenContent(
                                 )
                             }
 
-                            val deleteForever =
-                                currentDrawerItem is DrawerItem.Trash || currentDrawerItem is DrawerItem.Templates
+                            val deleteForever = currentDrawerItem is DrawerItem.Trash
                             val deletedForeverStr = pluralStringResource(
                                 Res.plurals.snackbar_deleted_forever,
                                 selectedNotes.size,
@@ -387,8 +372,7 @@ fun MainScreenContent(
                             .copy(containerColor = Color.Transparent)
                     )
                 } else {
-                    // 常规模式的顶部应用栏
-                    if (currentDrawerItem is DrawerItem.AllNotes || currentDrawerItem is DrawerItem.Folder) {
+                    if (isNotesSection) {
                         val searchHistorySet by viewModel.searchHistorySet.collectAsStateWithLifecycle()
                         TopSearchBar(searchBarState = searchBarState, inputField = inputField) {
                             if (searchHistorySet.isEmpty()) return@TopSearchBar
@@ -437,110 +421,94 @@ fun MainScreenContent(
                                 }
                             }
                         }
-                    } else
+                    } else {
                         SingleRowTopAppBar(
                             title = {
-                                PlatformStyleTopAppBarTitle(
-                                    when (currentDrawerItem) {
-                                        DrawerItem.AllNotes -> stringResource(Res.string.all_notes)
-                                        DrawerItem.Templates -> stringResource(Res.string.templates)
-                                        DrawerItem.Trash -> stringResource(Res.string.trash)
-                                        is DrawerItem.Folder -> currentDrawerItem.folder.name
-                                        DrawerItem.Toolbox -> stringResource(Res.string.toolbox)
-                                    }
-                                )
+                                PlatformStyleTopAppBarTitle(stringResource(Res.string.recently_deleted))
                             },
                             subtitle = {
-                                when (currentDrawerItem) {
-                                    DrawerItem.Trash -> {
-                                        val trashNotes by viewModel.trashNotes.collectAsStateWithLifecycle()
-                                        if (trashNotes.second.isNotEmpty())
-                                            Text(text = "${stringResource(Res.string.total)}: ${trashNotes.second}")
-                                    }
-
-                                    else -> {}
+                                val trashNotes by viewModel.trashNotes.collectAsStateWithLifecycle()
+                                if (trashNotes.second.isNotEmpty()) {
+                                    Text(text = "${stringResource(Res.string.total)}: ${trashNotes.second}")
                                 }
                             },
                             actions = {
-                                if (currentDrawerItem !is DrawerItem.Toolbox)
-                                    TooltipIconButton(
-                                        hint = stringResource(Res.string.sort_by),
-                                        icon = Icons.Default.SortByAlpha,
-                                        onClick = { showSortSheet = true }
-                                    )
+                                TooltipIconButton(
+                                    hint = stringResource(Res.string.sort_by),
+                                    icon = Icons.Default.SortByAlpha,
+                                    onClick = { showSortSheet = true }
+                                )
 
-                                if (currentDrawerItem is DrawerItem.Trash) {
-                                    Box {
-                                        var showMenu by remember { mutableStateOf(false) }
-                                        IconButton(
-                                            modifier =
-                                                Modifier.minimumInteractiveComponentSize()
-                                                    .size(
-                                                        IconButtonDefaults.smallContainerSize(
-                                                            IconButtonDefaults.IconButtonWidthOption.Narrow
-                                                        )
-                                                    ),
-                                            shape = IconButtonDefaults.smallRoundShape,
-                                            onClick = { showMenu = !showMenu }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.MoreVert,
-                                                contentDescription = null
-                                            )
-                                        }
+                                Box {
+                                    var showMenu by remember { mutableStateOf(false) }
+                                    IconButton(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(
+                                                IconButtonDefaults.smallContainerSize(
+                                                    IconButtonDefaults.IconButtonWidthOption.Narrow
+                                                )
+                                            ),
+                                        shape = IconButtonDefaults.smallRoundShape,
+                                        onClick = { showMenu = !showMenu }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.MoreVert,
+                                            contentDescription = null
+                                        )
+                                    }
 
-                                        DropdownMenu(
-                                            expanded = showMenu,
-                                            onDismissRequest = { showMenu = false },
-                                            shape = MenuDefaults.standaloneGroupShape,
-                                            containerColor = MenuDefaults.groupStandardContainerColor
-                                        ) {
-                                            val deletedAllStr =
-                                                stringResource(Res.string.snackbar_deleted_all)
-                                            val restoredAllStr =
-                                                stringResource(Res.string.snackbar_restored_all)
-                                            DropdownMenuItem(
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = Icons.Default.RestoreFromTrash,
-                                                        contentDescription = null
-                                                    )
-                                                },
-                                                shape = MenuDefaults.leadingItemShape,
-                                                text = { Text(text = stringResource(Res.string.restore_all)) },
-                                                onClick = {
-                                                    showMenu = false
-                                                    viewModel.restoreAllNotesFromTrash()
-                                                    scope.launch {
-                                                        hostState.showSnackbar(
-                                                            restoredAllStr
-                                                        )
-                                                    }
-                                                })
+                                    DropdownMenu(
+                                        expanded = showMenu,
+                                        onDismissRequest = { showMenu = false },
+                                        shape = MenuDefaults.standaloneGroupShape,
+                                        containerColor = MenuDefaults.groupStandardContainerColor
+                                    ) {
+                                        val deletedAllStr =
+                                            stringResource(Res.string.snackbar_deleted_all)
+                                        val restoredAllStr =
+                                            stringResource(Res.string.snackbar_restored_all)
+                                        DropdownMenuItem(
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.RestoreFromTrash,
+                                                    contentDescription = null
+                                                )
+                                            },
+                                            shape = MenuDefaults.leadingItemShape,
+                                            text = { Text(text = stringResource(Res.string.restore_all)) },
+                                            onClick = {
+                                                showMenu = false
+                                                viewModel.restoreAllNotesFromTrash()
+                                                scope.launch {
+                                                    hostState.showSnackbar(restoredAllStr)
+                                                }
+                                            }
+                                        )
 
-                                            DropdownMenuItem(
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = Icons.Default.DeleteForever,
-                                                        tint = MaterialTheme.colorScheme.error,
-                                                        contentDescription = null
-                                                    )
-                                                },
-                                                shape = MenuDefaults.trailingItemShape,
-                                                text = {
-                                                    Text(
-                                                        text = stringResource(Res.string.delete_all),
-                                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                                    )
-                                                },
-                                                onClick = {
-                                                    showMenu = false
-                                                    viewModel.emptyTrash()
-                                                    scope.launch {
-                                                        hostState.showSnackbar(deletedAllStr)
-                                                    }
-                                                })
-                                        }
+                                        DropdownMenuItem(
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Default.DeleteForever,
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    contentDescription = null
+                                                )
+                                            },
+                                            shape = MenuDefaults.trailingItemShape,
+                                            text = {
+                                                Text(
+                                                    text = stringResource(Res.string.delete_all),
+                                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                                )
+                                            },
+                                            onClick = {
+                                                showMenu = false
+                                                viewModel.emptyTrash()
+                                                scope.launch {
+                                                    hostState.showSnackbar(deletedAllStr)
+                                                }
+                                            }
+                                        )
                                     }
                                 }
                             },
@@ -552,6 +520,7 @@ fun MainScreenContent(
                             colors = TopAppBarDefaults.topAppBarColors()
                                 .copy(containerColor = Color.Transparent)
                         )
+                    }
                 }
             }
         },
@@ -581,22 +550,6 @@ fun MainScreenContent(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top)
     ) { innerPadding ->
-        val pagerState = rememberPagerState { 4 }
-        LaunchedEffect(currentDrawerItem) {
-            selectedNotes.clear()
-            fabMenuExpanded = false
-            if (textFieldState.text.isNotEmpty()) {
-                textFieldState.clearText()
-                viewModel.searchNotes("")
-            }
-            val page = when (currentDrawerItem) {
-                DrawerItem.AllNotes, is DrawerItem.Folder -> 0
-                DrawerItem.Templates -> 1
-                DrawerItem.Trash -> 2
-                DrawerItem.Toolbox -> 3
-            }
-            pagerState.scrollToPage(page)
-        }
         val noteItemProperties = remember(cardPaneState, viewModel.noteSortType) {
             NoteItemProperties(
                 showCreatedTime = when (viewModel.noteSortType) {
@@ -613,76 +566,138 @@ fun MainScreenContent(
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         }
+
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
-            VerticalPager(
-                modifier = Modifier.fillMaxSize()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
                     .background(
                         color = canvasColor,
                         shape = if (isWideScreen) RoundedCornerShape(topStart = 12.dp)
                         else RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
-                    ),
-                state = pagerState,
-                beyondViewportPageCount = 1,
-                key = { it },
-                userScrollEnabled = false
-            ) { pager ->
-                when (pager) {
-                    0 -> {
-                        val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
-                        val folderNotes by viewModel.currentFolderNotes.collectAsStateWithLifecycle()
-                        val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
-                        val foldersWithNoteCounts by viewModel.foldersWithNoteCounts.collectAsStateWithLifecycle()
-                        val selectedFolderId = (currentDrawerItem as? DrawerItem.Folder)?.folder?.id
-                        val showSearchRes = textFieldState.text.isNotBlank() &&
-                            searchBarState.currentValue == SearchBarValue.Collapsed
+                    )
+            ) {
+                if (currentDrawerItem is DrawerItem.Trash) {
+                    val trashNotes by viewModel.trashNotes.collectAsStateWithLifecycle()
+                    Page(
+                        notes = trashNotes.first,
+                        selectedNotes = selectedNotes,
+                        noteItemProperties = noteItemProperties,
+                        isSelectionMode = isSelectionMode
+                    )
+                } else {
+                    val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
+                    val uncategorizedNotes by viewModel.uncategorizedNotes.collectAsStateWithLifecycle()
+                    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+                    val foldersWithNoteCounts by viewModel.foldersWithNoteCounts.collectAsStateWithLifecycle()
 
-                        LaunchedEffect(selectedFolderId) {
-                            if (selectedFolderId != null) {
-                                viewModel.loadNotesByFolder(selectedFolderId)
+                    val showSearchRes = textFieldState.text.isNotBlank() &&
+                        searchBarState.currentValue == SearchBarValue.Collapsed
+
+                    // Ordered folder tabs: 0 = 全部, 1 = 未分类, 2+ = 自定义文件夹...
+                    val pagerTabs = remember(foldersWithNoteCounts) {
+                        buildList<DrawerItem> {
+                            add(DrawerItem.AllNotes)
+                            add(DrawerItem.Uncategorized)
+                            foldersWithNoteCounts.forEach { add(DrawerItem.Folder(it.folder)) }
+                        }
+                    }
+
+                    val targetPageIndex = remember(currentDrawerItem, pagerTabs) {
+                        val idx = pagerTabs.indexOfFirst { it.id == currentDrawerItem.id }
+                        if (idx >= 0) idx else 0
+                    }
+
+                    val folderPagerState = rememberPagerState(
+                        initialPage = targetPageIndex,
+                        pageCount = { pagerTabs.size }
+                    )
+
+                    val latestCurrentDrawerItem by rememberUpdatedState(currentDrawerItem)
+                    val latestPagerTabs by rememberUpdatedState(pagerTabs)
+
+                    // Sync external selection (FolderFilterBar pill tap or left drawer) -> HorizontalPager
+                    LaunchedEffect(targetPageIndex, pagerTabs.size) {
+                        if (targetPageIndex in 0 until pagerTabs.size && folderPagerState.currentPage != targetPageIndex) {
+                            folderPagerState.animateScrollToPage(targetPageIndex)
+                        }
+                    }
+
+                    // Sync user horizontal swipe -> persistent DrawerItem in MainViewModel
+                    LaunchedEffect(folderPagerState) {
+                        snapshotFlow { folderPagerState.settledPage }
+                            .distinctUntilChanged()
+                            .drop(1)
+                            .collect { settled ->
+                                val item = latestPagerTabs.getOrNull(settled) ?: return@collect
+                                if (item.id != latestCurrentDrawerItem.id) {
+                                    onSelectDrawerItem(item)
+                                }
                             }
+                    }
+
+                    val notesByFolderId = remember(allNotes) {
+                        allNotes.groupBy { it.folderId }
+                    }
+
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (!showSearchRes) {
+                            FolderFilterBar(
+                                foldersWithNoteCounts = foldersWithNoteCounts,
+                                selectedDrawerItem = currentDrawerItem,
+                                onSelectAll = {
+                                    if (textFieldState.text.isNotEmpty()) {
+                                        textFieldState.clearText()
+                                        viewModel.searchNotes("")
+                                    }
+                                    onSelectDrawerItem(DrawerItem.AllNotes)
+                                },
+                                onSelectUncategorized = {
+                                    if (textFieldState.text.isNotEmpty()) {
+                                        textFieldState.clearText()
+                                        viewModel.searchNotes("")
+                                    }
+                                    onSelectDrawerItem(DrawerItem.Uncategorized)
+                                },
+                                onSelectFolder = { folder ->
+                                    if (textFieldState.text.isNotEmpty()) {
+                                        textFieldState.clearText()
+                                        viewModel.searchNotes("")
+                                    }
+                                    onSelectDrawerItem(DrawerItem.Folder(folder))
+                                },
+                                onManageFoldersClick = { navigateToScreen(Screen.Folders) }
+                            )
                         }
 
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            if (!showSearchRes) {
-                                FolderFilterBar(
-                                    foldersWithNoteCounts = foldersWithNoteCounts,
-                                    selectedFolderId = selectedFolderId,
-                                    onSelectAll = {
-                                        if (textFieldState.text.isNotEmpty()) {
-                                            textFieldState.clearText()
-                                            viewModel.searchNotes("")
-                                        }
-                                        onSelectDrawerItem(DrawerItem.AllNotes)
-                                    },
-                                    onSelectFolder = { folder ->
-                                        if (textFieldState.text.isNotEmpty()) {
-                                            textFieldState.clearText()
-                                            viewModel.searchNotes("")
-                                        }
-                                        onSelectDrawerItem(DrawerItem.Folder(folder))
-                                    },
-                                    onManageFoldersClick = { navigateToScreen(Screen.Folders) }
-                                )
-                            }
-
-                            Crossfade(
-                                targetState = when {
-                                    showSearchRes -> "__search__"
-                                    selectedFolderId != null -> selectedFolderId
-                                    else -> "__all__"
-                                },
+                        if (showSearchRes) {
+                            Page(
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                                label = "HomeNotesList"
-                            ) { tabKey ->
-                                val tabNotes = when (tabKey) {
-                                    "__search__" -> searchResults
-                                    "__all__" -> allNotes
-                                    else -> folderNotes
+                                topPadding = 12.dp,
+                                keyword = textFieldState.text.toString(),
+                                notes = searchResults,
+                                navigateToNote = { navigateToScreen(Screen.Note(it)) },
+                                selectedNotes = selectedNotes,
+                                noteItemProperties = noteItemProperties,
+                                isSelectionMode = isSelectionMode
+                            )
+                        } else {
+                            HorizontalPager(
+                                state = folderPagerState,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                userScrollEnabled = !isSelectionMode,
+                                beyondViewportPageCount = 1,
+                                key = { index -> pagerTabs.getOrNull(index)?.id ?: index.toString() }
+                            ) { pageIndex ->
+                                val pageNotes = when (val tab = pagerTabs.getOrNull(pageIndex)) {
+                                    DrawerItem.AllNotes, null -> allNotes
+                                    DrawerItem.Uncategorized -> uncategorizedNotes
+                                    is DrawerItem.Folder -> notesByFolderId[tab.folder.id].orEmpty()
+                                    else -> emptyList()
                                 }
                                 Page(
-                                    topPadding = if (tabKey == "__search__") 12.dp else 6.dp,
-                                    keyword = if (tabKey == "__search__") textFieldState.text.toString() else "",
-                                    notes = tabNotes,
+                                    topPadding = 6.dp,
+                                    notes = pageNotes,
                                     navigateToNote = { navigateToScreen(Screen.Note(it)) },
                                     selectedNotes = selectedNotes,
                                     noteItemProperties = noteItemProperties,
@@ -691,133 +706,33 @@ fun MainScreenContent(
                             }
                         }
                     }
-
-                    1 -> {
-                        val templateNotes by viewModel.templateNotes.collectAsStateWithLifecycle()
-                        Page(
-                            notes = templateNotes,
-                            navigateToNote = { navigateToScreen(Screen.Template(it)) },
-                            selectedNotes = selectedNotes,
-                            noteItemProperties = noteItemProperties,
-                            isSelectionMode = isSelectionMode
-                        )
-                    }
-
-                    2 -> {
-                        val trashNotes by viewModel.trashNotes.collectAsStateWithLifecycle()
-                        Page(
-                            notes = trashNotes.first,
-                            selectedNotes = selectedNotes,
-                            noteItemProperties = noteItemProperties,
-                            isSelectionMode = isSelectionMode
-                        )
-                    }
-
-                    3 -> {
-                        val scope = rememberCoroutineScope()
-                        val recentFiles by viewModel.recentFiles.collectAsStateWithLifecycle()
-                        ToolboxPage(
-                            navigateToScreen = navigateToScreen,
-                            addSampleNote = { noteType ->
-                                scope.launch {
-                                    val id = viewModel.addSampleNote(noteType)
-                                    navigateToScreen(Screen.Note(id))
-                                }
-                            },
-                            recentFiles = recentFiles
-                        )
-                    }
                 }
             }
 
-            val commonItems = listOf(
-                stringResource(Res.string.rich_text) to NoteType.RICH_TEXT,
-                stringResource(Res.string.plain_text) to NoteType.PLAIN_TEXT,
-                stringResource(Res.string.markdown) to NoteType.MARKDOWN,
-                stringResource(Res.string.todo_text) to NoteType.TODO
-            )
-
-            val items = if (currentDrawerItem is DrawerItem.Templates) {
-                commonItems
-            } else {
-                commonItems + (stringResource(Res.string.drawing) to NoteType.Drawing)
-            }
-
-            FloatingActionButtonMenu(
-                modifier = Modifier.align(Alignment.BottomEnd)
-                    .windowInsetsPadding(WindowInsets.navigationBars),
-                expanded = fabMenuExpanded,
-                button = {
-                    ToggleFloatingActionButton(
-                        modifier = Modifier.semantics {
-                            traversalIndex = -1f
-                            stateDescription = if (fabMenuExpanded) "Expanded" else "Collapsed"
-                            contentDescription = "Toggle menu"
-                        }.animateFloatingActionButton(
-                            visible = !(currentDrawerItem is DrawerItem.Trash || currentDrawerItem is DrawerItem.Toolbox || isSelectionMode),
-                            alignment = Alignment.BottomEnd
-                        ),
-                        checked = fabMenuExpanded,
-                        onCheckedChange = { fabMenuExpanded = it }
-                    ) {
-                        val imageVector by remember {
-                            derivedStateOf {
-                                if (checkedProgress > 0.5f) Icons.Default.Close else Icons.Outlined.Create
-                            }
-                        }
-                        Icon(
-                            painter = rememberVectorPainter(imageVector),
-                            contentDescription = null,
-                            modifier = Modifier.animateIcon({ checkedProgress })
+            // Smart `+` FAB: tap = default format, long-press ~0.55s + slide = choose format
+            SmartCreateFab(
+                visible = isNotesSection && !isSelectionMode,
+                defaultNoteType = editorPaneState.defaultNoteType,
+                onCreateNote = { noteType ->
+                    val folderId = (currentDrawerItem as? DrawerItem.Folder)?.folder?.id
+                    navigateToScreen(
+                        Screen.Note(
+                            folderId = folderId,
+                            noteType = noteType.ordinal
                         )
-                    }
-                }
-            ) {
-                items.forEachIndexed { i, (label, noteType) ->
-                    FloatingActionButtonMenuItem(
-                        modifier = Modifier.semantics {
-                            isTraversalGroup = true
-                            // Add a custom a11y action to allow closing the menu when focusing
-                            // the last menu item, since the close button comes before the first
-                            // menu item in the traversal order.
-                            if (i == items.size - 1) {
-                                customActions =
-                                    listOf(
-                                        CustomAccessibilityAction(
-                                            label = "Close menu",
-                                            action = {
-                                                fabMenuExpanded = false
-                                                true
-                                            }
-                                        )
-                                    )
-                            }
-                        },
-                        onClick = {
-                            fabMenuExpanded = false
-                            if (currentDrawerItem is DrawerItem.Templates)
-                                navigateToScreen(Screen.Template(noteType = noteType.ordinal))
-                            else {
-                                val folderId =
-                                    if (currentDrawerItem is DrawerItem.Folder) currentDrawerItem.folder.id
-                                    else null
-                                navigateToScreen(Screen.Note(folderId = folderId, noteType = noteType.ordinal))
-                            }
-                        },
-                        icon = { },
-                        text = { Text(label) }
                     )
                 }
-            }
+            )
         }
     }
 
-    if (showSortSheet)
+    if (showSortSheet) {
         NoteSortOptionBottomSheet(
             oNoteSortType = viewModel.noteSortType,
             onDismissRequest = { showSortSheet = false },
             onSortTypeSelected = { viewModel.setNoteSorting(it) }
         )
+    }
 
     if (showFoldersDialog) {
         val foldersWithNoteCounts by viewModel.foldersWithNoteCounts.collectAsStateWithLifecycle()

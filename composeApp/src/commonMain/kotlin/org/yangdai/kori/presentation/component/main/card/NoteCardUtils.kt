@@ -6,23 +6,15 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
-import kori.composeapp.generated.resources.Res
-import kori.composeapp.generated.resources.time_hours_ago
-import kori.composeapp.generated.resources.time_just_now
-import kori.composeapp.generated.resources.time_minutes_ago
-import kori.composeapp.generated.resources.time_other_year
-import kori.composeapp.generated.resources.time_same_year
-import kori.composeapp.generated.resources.time_yesterday
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
-import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.presentation.component.note.richtext.extractFirstImageUrl
 import org.yangdai.kori.presentation.component.note.richtext.htmlToPlainText
-import org.yangdai.kori.presentation.util.formatInstant
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -108,42 +100,70 @@ fun buildHighlightedAnnotatedString(
     }
 }
 
+private fun formatChinesePeriodTime(hour: Int, minute: Int): String {
+    val mm = minute.toString().padStart(2, '0')
+    return when (hour) {
+        0 -> "半夜12:$mm"
+        in 1..5 -> "凌晨$hour:$mm"
+        in 6..11 -> "上午$hour:$mm"
+        12 -> "中午12:$mm"
+        in 13..16 -> "下午${hour - 12}:$mm"
+        in 17..18 -> "傍晚${hour - 12}:$mm"
+        else -> "晚上${hour - 12}:$mm"
+    }
+}
+
+private fun DayOfWeek.mondayZeroIndex(): Int = when (this) {
+    DayOfWeek.MONDAY -> 0
+    DayOfWeek.TUESDAY -> 1
+    DayOfWeek.WEDNESDAY -> 2
+    DayOfWeek.THURSDAY -> 3
+    DayOfWeek.FRIDAY -> 4
+    DayOfWeek.SATURDAY -> 5
+    DayOfWeek.SUNDAY -> 6
+}
+
+private fun DayOfWeek.chineseWeekday(): String = when (this) {
+    DayOfWeek.MONDAY -> "周一"
+    DayOfWeek.TUESDAY -> "周二"
+    DayOfWeek.WEDNESDAY -> "周三"
+    DayOfWeek.THURSDAY -> "周四"
+    DayOfWeek.FRIDAY -> "周五"
+    DayOfWeek.SATURDAY -> "周六"
+    DayOfWeek.SUNDAY -> "周日"
+}
+
 /**
- * Formats an [Instant] into concise localized relative time:
- * - < 1 min: 刚刚 / Just now
- * - < 1 hr: X分钟前 / X min ago
- * - Same day: X小时前 / X hr ago
- * - Yesterday: 昨天 HH:mm / Yesterday HH:mm
- * - Same year: M月d日 / M/d
- * - Other year: yyyy年M月d日 / yyyy/M/d
+ * Formats an [Instant] into Xiaomi Notes style Chinese timestamps:
+ * - Today: 时段h:mm (e.g. 下午3:25, 半夜12:08, 中午12:30)
+ * - Yesterday: 昨天 时段h:mm
+ * - Earlier this week (Mon..day before yesterday): 周X 时段h:mm
+ * - Earlier this year: M月d日 时段h:mm
+ * - Other year: yyyy年M月d日 时段h:mm
  */
 @Composable
 fun formatRelativeInstant(instant: Instant): String {
-    val now = Clock.System.now()
-    val diffSeconds = (now - instant).inWholeSeconds
-
-    if (diffSeconds in -60..59) {
-        return stringResource(Res.string.time_just_now)
-    }
-    if (diffSeconds in 60 until 3600) {
-        return stringResource(Res.string.time_minutes_ago, (diffSeconds / 60).toInt())
-    }
-
     val tz = TimeZone.currentSystemDefault()
+    val now = Clock.System.now()
     val targetDateTime = instant.toLocalDateTime(tz)
     val nowDateTime = now.toLocalDateTime(tz)
     val targetDate = targetDateTime.date
     val today = nowDateTime.date
 
-    if (diffSeconds >= 3600 && targetDate == today) {
-        val hours = (diffSeconds / 3600).toInt().coerceAtLeast(1)
-        return stringResource(Res.string.time_hours_ago, hours)
+    val periodTime = formatChinesePeriodTime(targetDateTime.time.hour, targetDateTime.time.minute)
+
+    if (targetDate == today) {
+        return periodTime
     }
 
     val yesterday = today.minus(1, DateTimeUnit.DAY)
     if (targetDate == yesterday) {
-        val hhmm = "${targetDateTime.time.hour.toString().padStart(2, '0')}:${targetDateTime.time.minute.toString().padStart(2, '0')}"
-        return stringResource(Res.string.time_yesterday, hhmm)
+        return "昨天 $periodTime"
+    }
+
+    val startOfWeek = today.minus(today.dayOfWeek.mondayZeroIndex(), DateTimeUnit.DAY)
+    if (targetDate >= startOfWeek && targetDate < yesterday) {
+        return "${targetDate.dayOfWeek.chineseWeekday()} $periodTime"
     }
 
     val isoParts = targetDate.toString().split("-")
@@ -153,14 +173,34 @@ fun formatRelativeInstant(instant: Instant): String {
         val day = isoParts[2].toIntOrNull()
         if (year != null && month != null && day != null) {
             return if (year == today.year) {
-                stringResource(Res.string.time_same_year, month, day)
+                "${month}月${day}日 $periodTime"
             } else {
-                stringResource(Res.string.time_other_year, year, month, day)
+                "${year}年${month}月${day}日 $periodTime"
             }
         }
     }
 
-    return formatInstant(instant)
+    return periodTime
+}
+
+/**
+ * Formats an [Instant] for NoteScreen metadata row: `2026年12月4日 13:53`
+ */
+fun formatNoteMetadataDateTime(instant: Instant): String {
+    val tz = TimeZone.currentSystemDefault()
+    val dt = instant.toLocalDateTime(tz)
+    val isoParts = dt.date.toString().split("-")
+    val hh = dt.time.hour.toString().padStart(2, '0')
+    val mm = dt.time.minute.toString().padStart(2, '0')
+    if (isoParts.size == 3) {
+        val year = isoParts[0].toIntOrNull()
+        val month = isoParts[1].toIntOrNull()
+        val day = isoParts[2].toIntOrNull()
+        if (year != null && month != null && day != null) {
+            return "${year}年${month}月${day}日 $hh:$mm"
+        }
+    }
+    return "${dt.date} $hh:$mm"
 }
 
 fun parseInstantOrNull(isoString: String): Instant? = runCatching { Instant.parse(isoString) }.getOrNull()

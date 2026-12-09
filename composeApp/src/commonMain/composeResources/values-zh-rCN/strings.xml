@@ -249,4 +249,38 @@
     <string name="eraser_size">橡皮擦大小</string>
     <string name="erase_all_strokes">清除所有笔迹</string>
     <string name="reset_canvas">重置画布</string>
+
+    <!-- v1.1 strings -->
+    <string name="all_content">全部内容</string>
+    <string name="uncategorized">未分类</string>
+    <string name="recently_deleted">最近删除</string>
+    <string name="new_folder">新建文件夹</string>
+    <string name="sort_manual">手动排序</string>
+    <string name="sort_note_count_desc">笔记数量 (多到少)</string>
+    <string name="sort_note_count_asc">笔记数量 (少到多)</string>
+    <string name="pin_folder">置顶文件夹</string>
+    <string name="unpin_folder">取消置顶</string>
+    <string name="unpin">取消置顶</string>
+    <string name="rename">重命名</string>
+    <string name="drag_to_reorder_hint">拖动右侧手柄或点击箭头调整顺序</string>
+    <string name="default_note_format">默认新建格式</string>
+    <string name="default_note_format_desc">单击 + 直接按此格式新建，长按 + 滑动切换其他格式</string>
+    <string name="fab_slide_hint">滑动选择格式，移至空白松手取消</string>
+    <string name="font_family">字体样式</string>
+    <string name="font_system">系统默认</string>
+    <string name="font_serif">衬线体</string>
+    <string name="font_monospace">等宽体</string>
+    <string name="font_custom">本地字体</string>
+    <string name="import_local_font">导入本地字体 (.ttf / .otf)</string>
+    <string name="clear_custom_font">移除本地字体</string>
+    <string name="font_preview_sample">澄明记事，落笔生花。\nKoriNote 伴你记录每一刻灵感 12345</string>
+    <string name="word_count_suffix">%1$d字</string>
+    <string name="more_options">更多</string>
+    <string name="move_to_folder">移动至文件夹</string>
+    <string name="switch_format">切换格式</string>
+    <string name="print_pdf">打印 / 导出 PDF</string>
+    <string name="export">导出</string>
+    <string name="read_mode">阅读模式</string>
+    <string name="edit_mode">编辑模式</string>
+    <string name="attachment_tag">[附件]</string>
 </resources>

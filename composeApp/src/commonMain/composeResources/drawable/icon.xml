@@ -13,56 +13,63 @@
         android:fillColor="#FFF1BD"
         android:pathData="M24,6 H84 A18,18 0 0,1 102,24 V44 Q54,60 6,38 V24 A18,18 0 0,1 24,6 Z" />
 
-    <!-- Soft warm shadow -->
-    <path
-        android:fillColor="#249B5F00"
-        android:pathData="M35,26.8 H61 L75,40.8 V76.8 A8,8 0 0,1 67,84.8 H35 A8,8 0 0,1 27,76.8 V34.8 A8,8 0 0,1 35,26.8 Z" />
-
-    <!-- Note paper body -->
-    <path
-        android:fillColor="#FFFDF7"
-        android:pathData="M35,24 H61 L75,38 V74 A8,8 0 0,1 67,82 H35 A8,8 0 0,1 27,74 V32 A8,8 0 0,1 35,24 Z" />
-
-    <!-- Folded corner -->
-    <path
-        android:fillColor="#F3DCA2"
-        android:pathData="M61,24 V34 A4,4 0 0,0 65,38 H75 Z" />
-
-    <!-- Title accent bar -->
-    <path
-        android:fillColor="#E89B1E"
-        android:pathData="M37.25,36 H51.75 A2.25,2.25 0 0,1 54,38.25 A2.25,2.25 0 0,1 51.75,40.5 H37.25 A2.25,2.25 0 0,1 35,38.25 A2.25,2.25 0 0,1 37.25,36 Z" />
-
-    <!-- Clean body text lines -->
-    <path
-        android:fillColor="#DECAA4"
-        android:pathData="M36.7,48 H64.3 A1.7,1.7 0 0,1 66,49.7 A1.7,1.7 0 0,1 64.3,51.4 H36.7 A1.7,1.7 0 0,1 35,49.7 A1.7,1.7 0 0,1 36.7,48 Z" />
-    <path
-        android:fillColor="#DECAA4"
-        android:pathData="M36.7,57 H58.3 A1.7,1.7 0 0,1 60,58.7 A1.7,1.7 0 0,1 58.3,60.4 H36.7 A1.7,1.7 0 0,1 35,58.7 A1.7,1.7 0 0,1 36.7,57 Z" />
-    <path
-        android:fillColor="#DECAA4"
-        android:pathData="M36.7,66 H49.3 A1.7,1.7 0 0,1 51,67.7 A1.7,1.7 0 0,1 49.3,69.4 H36.7 A1.7,1.7 0 0,1 35,67.7 A1.7,1.7 0 0,1 36.7,66 Z" />
-
-    <!-- Angled minimalist stylus / pen -->
     <group
-        android:rotation="42"
-        android:translateX="68"
-        android:translateY="64">
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.78"
+        android:scaleY="0.78">
+
+        <!-- Soft warm shadow -->
         <path
-            android:fillColor="#A85D10"
-            android:pathData="M-4.2,-11 A4.2,4.2 0 0,1 4.2,-11 V7.5 H-4.2 Z" />
+            android:fillColor="#249B5F00"
+            android:pathData="M35,26.8 H61 L75,40.8 V76.8 A8,8 0 0,1 67,84.8 H35 A8,8 0 0,1 27,76.8 V34.8 A8,8 0 0,1 35,26.8 Z" />
+
+        <!-- Note paper body -->
         <path
-            android:fillColor="#C9791D"
-            android:pathData="M-2.2,-10.5 A1.2,1.2 0 0,1 0.2,-10.5 V7.5 H-2.2 Z" />
+            android:fillColor="#FFFDF7"
+            android:pathData="M35,24 H61 L75,38 V74 A8,8 0 0,1 67,82 H35 A8,8 0 0,1 27,74 V32 A8,8 0 0,1 35,24 Z" />
+
+        <!-- Folded corner -->
         <path
-            android:fillColor="#F6C85F"
-            android:pathData="M-4.2,-8 H4.2 V-5.8 H-4.2 Z" />
+            android:fillColor="#F3DCA2"
+            android:pathData="M61,24 V34 A4,4 0 0,0 65,38 H75 Z" />
+
+        <!-- Title accent bar -->
         <path
-            android:fillColor="#F5DFB0"
-            android:pathData="M-4.2,7.5 H4.2 L0.8,15.2 A0.85,0.85 0 0,1 -0.8,15.2 Z" />
+            android:fillColor="#E89B1E"
+            android:pathData="M37.25,36 H51.75 A2.25,2.25 0 0,1 54,38.25 A2.25,2.25 0 0,1 51.75,40.5 H37.25 A2.25,2.25 0 0,1 35,38.25 A2.25,2.25 0 0,1 37.25,36 Z" />
+
+        <!-- Clean body text lines -->
         <path
-            android:fillColor="#7A4109"
-            android:pathData="M-1.5,12.2 H1.5 L0.6,15.2 A0.65,0.65 0 0,1 -0.6,15.2 Z" />
+            android:fillColor="#DECAA4"
+            android:pathData="M36.7,48 H64.3 A1.7,1.7 0 0,1 66,49.7 A1.7,1.7 0 0,1 64.3,51.4 H36.7 A1.7,1.7 0 0,1 35,49.7 A1.7,1.7 0 0,1 36.7,48 Z" />
+        <path
+            android:fillColor="#DECAA4"
+            android:pathData="M36.7,57 H58.3 A1.7,1.7 0 0,1 60,58.7 A1.7,1.7 0 0,1 58.3,60.4 H36.7 A1.7,1.7 0 0,1 35,58.7 A1.7,1.7 0 0,1 36.7,57 Z" />
+        <path
+            android:fillColor="#DECAA4"
+            android:pathData="M36.7,66 H49.3 A1.7,1.7 0 0,1 51,67.7 A1.7,1.7 0 0,1 49.3,69.4 H36.7 A1.7,1.7 0 0,1 35,67.7 A1.7,1.7 0 0,1 36.7,66 Z" />
+
+        <!-- Angled minimalist stylus / pen -->
+        <group
+            android:rotation="42"
+            android:translateX="68"
+            android:translateY="64">
+            <path
+                android:fillColor="#A85D10"
+                android:pathData="M-4.2,-11 A4.2,4.2 0 0,1 4.2,-11 V7.5 H-4.2 Z" />
+            <path
+                android:fillColor="#C9791D"
+                android:pathData="M-2.2,-10.5 A1.2,1.2 0 0,1 0.2,-10.5 V7.5 H-2.2 Z" />
+            <path
+                android:fillColor="#F6C85F"
+                android:pathData="M-4.2,-8 H4.2 V-5.8 H-4.2 Z" />
+            <path
+                android:fillColor="#F5DFB0"
+                android:pathData="M-4.2,7.5 H4.2 L0.8,15.2 A0.85,0.85 0 0,1 -0.8,15.2 Z" />
+            <path
+                android:fillColor="#7A4109"
+                android:pathData="M-1.5,12.2 H1.5 L0.6,15.2 A0.65,0.65 0 0,1 -0.6,15.2 Z" />
+        </group>
     </group>
 </vector>

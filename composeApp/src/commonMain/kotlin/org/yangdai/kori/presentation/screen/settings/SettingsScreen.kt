@@ -50,13 +50,11 @@ import androidx.window.core.layout.WindowSizeClass
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.app_info
 import kori.composeapp.generated.resources.card
-import kori.composeapp.generated.resources.cowriter
 import kori.composeapp.generated.resources.data
 import kori.composeapp.generated.resources.editor
 import kori.composeapp.generated.resources.security
 import kori.composeapp.generated.resources.settings
 import kori.composeapp.generated.resources.style
-import kori.composeapp.generated.resources.templates
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.OS
@@ -234,10 +232,8 @@ fun SettingsScreen(mainViewModel: MainViewModel, navigateUp: () -> Unit) {
                             0 -> stringResource(Res.string.style)
                             1 -> stringResource(Res.string.editor)
                             2 -> stringResource(Res.string.card)
-                            3 -> stringResource(Res.string.templates)
                             4 -> stringResource(Res.string.data)
                             5 -> stringResource(Res.string.security)
-                            6 -> stringResource(Res.string.cowriter)
                             7 -> stringResource(Res.string.app_info)
                             else -> stringResource(Res.string.settings)
                         }

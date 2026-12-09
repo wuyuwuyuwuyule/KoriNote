@@ -1,26 +1,37 @@
 package org.yangdai.kori.presentation.screen.main
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kori.composeapp.generated.resources.Res
+import kori.composeapp.generated.resources.cancel
+import kori.composeapp.generated.resources.confirm
+import kori.composeapp.generated.resources.deleting_a_folder_will_also_delete_all_the_notes_it_contains_and_they_cannot_be_restored_do_you_want_to_continue
+import kori.composeapp.generated.resources.name
+import kori.composeapp.generated.resources.new_folder
 import kori.composeapp.generated.resources.open_navigation_drawer
+import kori.composeapp.generated.resources.rename
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.presentation.component.TooltipIconButton
+import org.yangdai.kori.presentation.component.dialog.WarningDialog
 import org.yangdai.kori.presentation.component.main.AdaptiveNavigationDrawerLayout
-import org.yangdai.kori.presentation.component.main.DrawerItem
 import org.yangdai.kori.presentation.component.main.DrawerState
 import org.yangdai.kori.presentation.component.main.MainScreenContent
 import org.yangdai.kori.presentation.component.main.NavigationDrawerContent
@@ -36,46 +47,50 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
     val isWideScreen = rememberIsScreenWidthExpanded()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    var currentDrawerItem by rememberSaveable(stateSaver = DrawerItem.Saver) {
-        mutableStateOf(DrawerItem.AllNotes)
-    }
 
-    // 获取文件夹列表及其包含的笔记数量
+    // Persistent drawer/folder state stored in MainViewModel (prevents reset on back navigation)
+    val currentDrawerItem by viewModel.currentDrawerItem.collectAsStateWithLifecycle()
+
     val foldersWithNoteCounts by viewModel.foldersWithNoteCounts.collectAsStateWithLifecycle()
     val allNotesCount by viewModel.activeNotesCount.collectAsStateWithLifecycle()
-    val templatesCount by viewModel.templateNotesCount.collectAsStateWithLifecycle()
+    val uncategorizedNotesCount by viewModel.uncategorizedNotesCount.collectAsStateWithLifecycle()
     val trashNotesCount by viewModel.trashNotesCount.collectAsStateWithLifecycle()
     val isAppProtected by viewModel.isAppProtected.collectAsStateWithLifecycle()
 
-    val selectedFolderId = (currentDrawerItem as? DrawerItem.Folder)?.folder?.id
-    var seenSelectedFolder by remember(selectedFolderId) { mutableStateOf(false) }
-    LaunchedEffect(selectedFolderId, foldersWithNoteCounts) {
-        if (selectedFolderId == null) return@LaunchedEffect
-        val matched = foldersWithNoteCounts.firstOrNull { it.folder.id == selectedFolderId }?.folder
-        if (matched != null) {
-            seenSelectedFolder = true
-            val currentFolder = (currentDrawerItem as? DrawerItem.Folder)?.folder
-            if (currentFolder != matched) {
-                currentDrawerItem = DrawerItem.Folder(matched)
-            }
-        } else if (seenSelectedFolder) {
-            currentDrawerItem = DrawerItem.AllNotes
-        }
-    }
+    var showNewFolderDialog by remember { mutableStateOf(false) }
+    var renamingFolder by remember { mutableStateOf<FolderEntity?>(null) }
+    var deletingFolder by remember { mutableStateOf<FolderEntity?>(null) }
 
     AdaptiveNavigationDrawerLayout(
         showPermanentDrawer = isWideScreen,
         drawerState = drawerState,
+        // Disable edge-swipe drawer when closed so HorizontalPager can swipe folders smoothly,
+        // while still allowing swipe-to-close once the drawer is open.
+        gesturesEnabled = drawerState.isOpen,
         drawerContent = {
             NavigationDrawerContent(
                 drawerState = DrawerState(
                     allNotesCount = allNotesCount,
-                    templatesCount = templatesCount,
+                    uncategorizedNotesCount = uncategorizedNotesCount,
                     trashNotesCount = trashNotesCount,
                     foldersWithNoteCounts = foldersWithNoteCounts,
                     selectedItem = currentDrawerItem,
                     isAppProtected = isAppProtected
                 ),
+                showCloseButton = !isWideScreen,
+                onCloseClick = { scope.launch { drawerState.close() } },
+                onCreateFolderClick = {
+                    showNewFolderDialog = true
+                },
+                onTogglePinFolder = { folder ->
+                    viewModel.toggleFolderPin(folder)
+                },
+                onRenameFolder = { folder ->
+                    renamingFolder = folder
+                },
+                onDeleteFolder = { folder ->
+                    deletingFolder = folder
+                },
                 navigateToScreen = {
                     scope.launch { drawerState.close() }
                     navigateToScreen(it)
@@ -86,7 +101,7 @@ fun MainScreen(
                 },
                 onItemClick = { item ->
                     scope.launch { drawerState.close() }
-                    currentDrawerItem = item
+                    viewModel.selectDrawerItem(item)
                 }
             )
         }
@@ -94,7 +109,7 @@ fun MainScreen(
         MainScreenContent(
             viewModel = viewModel,
             currentDrawerItem = currentDrawerItem,
-            onSelectDrawerItem = { currentDrawerItem = it },
+            onSelectDrawerItem = { viewModel.selectDrawerItem(it) },
             navigateToScreen = navigateToScreen,
             navigationIcon = {
                 if (!isWideScreen) {
@@ -109,6 +124,83 @@ fun MainScreen(
                         }
                     )
                 }
+            }
+        )
+    }
+
+    if (showNewFolderDialog) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showNewFolderDialog = false },
+            title = { Text(stringResource(Res.string.new_folder)) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    placeholder = { Text(stringResource(Res.string.name)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewFolderDialog = false }) {
+                    Text(stringResource(Res.string.cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        viewModel.createFolder(name)
+                        showNewFolderDialog = false
+                    }
+                ) {
+                    Text(stringResource(Res.string.confirm))
+                }
+            }
+        )
+    }
+
+    renamingFolder?.let { folder ->
+        var name by remember(folder.id) { mutableStateOf(folder.name) }
+        AlertDialog(
+            onDismissRequest = { renamingFolder = null },
+            title = { Text(stringResource(Res.string.rename)) },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    placeholder = { Text(stringResource(Res.string.name)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingFolder = null }) {
+                    Text(stringResource(Res.string.cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        viewModel.updateFolder(folder.copy(name = name.trim()))
+                        renamingFolder = null
+                    }
+                ) {
+                    Text(stringResource(Res.string.confirm))
+                }
+            }
+        )
+    }
+
+    deletingFolder?.let { folder ->
+        WarningDialog(
+            message = stringResource(Res.string.deleting_a_folder_will_also_delete_all_the_notes_it_contains_and_they_cannot_be_restored_do_you_want_to_continue),
+            onDismissRequest = { deletingFolder = null },
+            onConfirm = {
+                viewModel.deleteFolder(folder)
+                deletingFolder = null
             }
         )
     }

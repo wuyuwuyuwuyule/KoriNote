@@ -50,8 +50,10 @@ expect fun RichTextEditor(
     onToolbarConfigChanged: (String) -> Unit,
     printTrigger: MutableState<Boolean>,
     focusTrigger: MutableState<Boolean> = remember { mutableStateOf(false) },
+    blurTrigger: MutableState<Boolean> = remember { mutableStateOf(false) },
     scrollToTopTrigger: MutableState<Boolean> = remember { mutableStateOf(false) },
     openCustomizerTrigger: MutableState<Boolean> = remember { mutableStateOf(false) },
+    onEditingStateChanged: (Boolean) -> Unit = {},
     styles: RichTextEditorStyles = MaterialTheme.colorScheme.toRichTextEditorStyles(),
     appConfig: AppConfig = LocalAppConfig.current
 )

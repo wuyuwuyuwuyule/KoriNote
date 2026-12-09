@@ -9,14 +9,17 @@ import android.os.Handler
 import android.os.Looper
 import android.print.PrintAttributes
 import android.print.PrintManager
+import android.provider.OpenableColumns
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -38,6 +41,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -71,7 +75,17 @@ private data class RichEditorThemePayload(
     val secondaryTextColor: String,
     val primaryColor: String,
     val primaryForegroundColor: String,
-    val fontScale: Float
+    val fontScale: Float,
+    val fontFamily: String,
+    val customFontUrl: String
+)
+
+@Serializable
+private data class RichEditorAttachmentPayload(
+    val src: String,
+    val name: String,
+    val size: Long,
+    val mime: String
 )
 
 private val bridgeJson = Json { encodeDefaults = true }
@@ -92,8 +106,10 @@ actual fun RichTextEditor(
     onToolbarConfigChanged: (String) -> Unit,
     printTrigger: MutableState<Boolean>,
     focusTrigger: MutableState<Boolean>,
+    blurTrigger: MutableState<Boolean>,
     scrollToTopTrigger: MutableState<Boolean>,
     openCustomizerTrigger: MutableState<Boolean>,
+    onEditingStateChanged: (Boolean) -> Unit,
     styles: RichTextEditorStyles,
     appConfig: AppConfig
 ) {
@@ -107,12 +123,14 @@ actual fun RichTextEditor(
     val latestNoteId by rememberUpdatedState(noteId)
     val latestTextFieldState by rememberUpdatedState(textFieldState)
     val latestOnToolbarConfigChanged by rememberUpdatedState(onToolbarConfigChanged)
+    val latestOnEditingStateChanged by rememberUpdatedState(onEditingStateChanged)
 
     var webView by remember { mutableStateOf<WebView?>(null) }
     var isEditorReady by remember { mutableStateOf(false) }
     var clickedImageUrl by remember { mutableStateOf<String?>(null) }
     var lastSyncedHtml by remember { mutableStateOf<String?>(null) }
     var lastAppliedToolbarJson by remember { mutableStateOf("") }
+    var pendingSaveAsFile by remember { mutableStateOf<File?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 9)
@@ -130,6 +148,49 @@ actual fun RichTextEditor(
                     null
                 )
             }
+        }
+    }
+
+    val attachmentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val dirName = latestNoteId.ifBlank { "rich_attachments" }
+            val attachments = uris.mapNotNull { uri ->
+                copyPickedAttachmentToInternalStorage(appContext, uri, dirName)
+            }
+            if (attachments.isNotEmpty()) {
+                val json = bridgeJson.encodeToString(attachments)
+                webView?.evaluateJavascript(
+                    "window.KoriEditor && window.KoriEditor.insertAttachments($json);",
+                    null
+                )
+            }
+        }
+    }
+
+    val saveAttachmentAsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { destUri ->
+        val sourceFile = pendingSaveAsFile
+        pendingSaveAsFile = null
+        if (destUri == null || sourceFile == null || !sourceFile.exists()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    appContext.contentResolver.openOutputStream(destUri)?.use { out ->
+                        sourceFile.inputStream().use { input ->
+                            input.copyTo(out)
+                        }
+                    } != null
+                }.getOrDefault(false)
+            }
+            Toast.makeText(
+                appContext,
+                if (ok) "已保存附件" else "保存附件失败",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -154,11 +215,29 @@ actual fun RichTextEditor(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
             },
+            onPickAttachmentCallback = {
+                attachmentPickerLauncher.launch(arrayOf("*/*"))
+            },
             onImageClickCallback = { url ->
                 clickedImageUrl = url
             },
             onLinkClickCallback = { url ->
                 openExternalLink(latestContext, url)
+            },
+            onAttachmentOpenCallback = { src, name, mime ->
+                openInternalAttachment(latestContext, appContext, src, name, mime)
+            },
+            onAttachmentSaveAsCallback = { src, name, _ ->
+                val resolved = resolveInternalFileFromUrl(appContext, src)
+                if (resolved != null && resolved.exists()) {
+                    pendingSaveAsFile = resolved
+                    saveAttachmentAsLauncher.launch(name.ifBlank { resolved.name })
+                } else {
+                    Toast.makeText(appContext, "找不到附件文件", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onEditingStateChangedCallback = { editing ->
+                latestOnEditingStateChanged(editing)
             }
         )
     }
@@ -238,10 +317,15 @@ actual fun RichTextEditor(
         }
     }
 
-    // Sync theme & fontScale whenever styles/appConfig change or editor becomes ready
+    // Sync theme, fontScale, fontFamily, and custom local font URL
     LaunchedEffect(isEditorReady, styles, appConfig, webView) {
         val wv = webView ?: return@LaunchedEffect
         if (!isEditorReady) return@LaunchedEffect
+        val customFontUrl = if (appConfig.customFontPath.isNotBlank()) {
+            "$FILES_BASE_URL${appConfig.customFontPath.trimStart('/')}"
+        } else {
+            ""
+        }
         val payload = RichEditorThemePayload(
             darkMode = appConfig.darkMode,
             backgroundColor = styles.backgroundColor,
@@ -252,7 +336,9 @@ actual fun RichTextEditor(
             secondaryTextColor = styles.secondaryTextColor,
             primaryColor = styles.primaryColor,
             primaryForegroundColor = styles.primaryForegroundColor,
-            fontScale = appConfig.fontScale
+            fontScale = appConfig.fontScale,
+            fontFamily = appConfig.fontFamily.cssKey,
+            customFontUrl = customFontUrl
         )
         val themeJson = bridgeJson.encodeToString(payload)
         wv.evaluateJavascript("window.KoriEditor && window.KoriEditor.setTheme($themeJson);", null)
@@ -278,7 +364,7 @@ actual fun RichTextEditor(
         )
     }
 
-    // Sync external content updates (initial DB load, snapshot restore, template insert) into WebView
+    // Sync external content updates (initial DB load, snapshot restore) into WebView
     LaunchedEffect(isEditorReady, webView) {
         val wv = webView ?: return@LaunchedEffect
         if (!isEditorReady) return@LaunchedEffect
@@ -299,7 +385,7 @@ actual fun RichTextEditor(
             }
     }
 
-    // Focus trigger (e.g. pressing Done in TitleTextField moves cursor into body)
+    // Focus trigger (e.g. pressing Next/Done in TitleTextField or creating a new note)
     LaunchedEffect(focusTrigger.value, isEditorReady, webView) {
         if (!focusTrigger.value || !isEditorReady) return@LaunchedEffect
         webView?.let { wv ->
@@ -307,6 +393,18 @@ actual fun RichTextEditor(
             wv.evaluateJavascript("window.KoriEditor && window.KoriEditor.focusEditor();", null)
         }
         focusTrigger.value = false
+    }
+
+    // Blur trigger (e.g. tapping ✓ Done button in top bar)
+    LaunchedEffect(blurTrigger.value, isEditorReady, webView) {
+        if (!blurTrigger.value || !isEditorReady) return@LaunchedEffect
+        webView?.let { wv ->
+            wv.evaluateJavascript("window.KoriEditor && window.KoriEditor.blurEditor();", null)
+            wv.clearFocus()
+            val imm = wv.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(wv.windowToken, 0)
+        }
+        blurTrigger.value = false
     }
 
     // Scroll-to-top trigger (e.g. double-tapping TopAppBar)
@@ -333,7 +431,7 @@ actual fun RichTextEditor(
         printTrigger.value = false
     }
 
-    // Native fullscreen image viewer dialog when user taps "查看大图" or taps image in read-only mode
+    // Native fullscreen image viewer dialog
     clickedImageUrl?.let { url ->
         ImageViewerDialog(
             imageUrl = url,
@@ -348,8 +446,12 @@ private class RichEditorJsBridge(
     private val onContentChangedCallback: (String) -> Unit,
     private val onToolbarConfigChangedCallback: (String) -> Unit,
     private val onPickImageCallback: () -> Unit,
+    private val onPickAttachmentCallback: () -> Unit,
     private val onImageClickCallback: (String) -> Unit,
-    private val onLinkClickCallback: (String) -> Unit
+    private val onLinkClickCallback: (String) -> Unit,
+    private val onAttachmentOpenCallback: (String, String, String) -> Unit,
+    private val onAttachmentSaveAsCallback: (String, String, String) -> Unit,
+    private val onEditingStateChangedCallback: (Boolean) -> Unit
 ) {
     @Suppress("unused")
     @JavascriptInterface
@@ -377,6 +479,12 @@ private class RichEditorJsBridge(
 
     @Suppress("unused")
     @JavascriptInterface
+    fun onPickAttachment() {
+        mainHandler.post { onPickAttachmentCallback() }
+    }
+
+    @Suppress("unused")
+    @JavascriptInterface
     fun onImageClick(url: String) {
         mainHandler.post { onImageClickCallback(url) }
     }
@@ -385,6 +493,24 @@ private class RichEditorJsBridge(
     @JavascriptInterface
     fun onLinkClick(url: String) {
         mainHandler.post { onLinkClickCallback(url) }
+    }
+
+    @Suppress("unused")
+    @JavascriptInterface
+    fun onAttachmentOpen(src: String, name: String, mime: String) {
+        mainHandler.post { onAttachmentOpenCallback(src, name, mime) }
+    }
+
+    @Suppress("unused")
+    @JavascriptInterface
+    fun onAttachmentSaveAs(src: String, name: String, mime: String) {
+        mainHandler.post { onAttachmentSaveAsCallback(src, name, mime) }
+    }
+
+    @Suppress("unused")
+    @JavascriptInterface
+    fun onEditingStateChanged(editing: Boolean) {
+        mainHandler.post { onEditingStateChangedCallback(editing) }
     }
 }
 
@@ -456,6 +582,126 @@ private suspend fun copyPickedImageToInternalStorage(
     } catch (e: Exception) {
         e.printStackTrace()
         null
+    }
+}
+
+private suspend fun copyPickedAttachmentToInternalStorage(
+    context: Context,
+    uri: Uri,
+    parentDirName: String
+): RichEditorAttachmentPayload? = withContext(Dispatchers.IO) {
+    try {
+        val safeDirName = parentDirName.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "rich_attachments" }
+        val filesSubDir = File(File(context.filesDir, safeDirName), "files")
+        if (!filesSubDir.exists()) {
+            filesSubDir.mkdirs()
+        }
+
+        var originalName = ""
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameIdx >= 0) {
+                    originalName = cursor.getString(nameIdx).orEmpty()
+                }
+            }
+        }
+
+        val rawMime = context.contentResolver.getType(uri).orEmpty()
+        val extFromName = originalName.substringAfterLast('.', "").lowercase()
+            .takeIf { originalName.contains('.') && it.matches(Regex("[a-z0-9]{1,8}")) }
+        val extFromMime = MimeTypeMap.getSingleton()
+            .getExtensionFromMimeType(rawMime)
+            ?.lowercase()
+            ?.takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }
+        val ext = extFromName ?: extFromMime ?: "bin"
+
+        val displayName = originalName.ifBlank { "attachment_${System.currentTimeMillis()}.$ext" }
+        val storedFileName = "ATT_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.$ext"
+        val destFile = File(filesSubDir, storedFileName)
+
+        val copied = context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(destFile).use { output ->
+                input.copyTo(output)
+            }
+            true
+        } ?: false
+
+        if (!copied || !destFile.exists()) {
+            destFile.delete()
+            return@withContext null
+        }
+
+        val resolvedMime = rawMime.ifBlank {
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        }
+
+        RichEditorAttachmentPayload(
+            src = "$FILES_BASE_URL$safeDirName/files/$storedFileName",
+            name = displayName,
+            size = destFile.length(),
+            mime = resolvedMime
+        )
+    } catch (e: Exception) {
+        e.printStackTrace()
+        null
+    }
+}
+
+private fun resolveInternalFileFromUrl(appContext: Context, url: String): File? {
+    val trimmed = url.trim()
+    val relative = when {
+        trimmed.startsWith(FILES_BASE_URL) -> trimmed.removePrefix(FILES_BASE_URL)
+        trimmed.startsWith("/files/") -> trimmed.removePrefix("/files/")
+        trimmed.startsWith("file://") -> {
+            val f = File(trimmed.toUri().path ?: return null)
+            return if (f.exists()) f else null
+        }
+        else -> return null
+    }
+    val decodedRel = Uri.decode(relative).trimStart('/')
+    val candidate = File(appContext.filesDir, decodedRel)
+    val baseCanonical = appContext.filesDir.canonicalPath
+    val candidateCanonical = runCatching { candidate.canonicalPath }.getOrNull() ?: return null
+    if (!candidateCanonical.startsWith(baseCanonical)) return null
+    return candidate
+}
+
+private fun openInternalAttachment(
+    uiContext: Context,
+    appContext: Context,
+    src: String,
+    name: String,
+    mime: String
+) {
+    val file = resolveInternalFileFromUrl(appContext, src)
+    if (file == null || !file.exists()) {
+        Toast.makeText(appContext, "找不到附件文件", Toast.LENGTH_SHORT).show()
+        return
+    }
+    try {
+        val contentUri = FileProvider.getUriForFile(
+            appContext,
+            "${appContext.packageName}.fileprovider",
+            file
+        )
+        val ext = name.substringAfterLast('.', file.extension).lowercase()
+        val resolvedMime = mime.takeIf { it.isNotBlank() && it != "*/*" }
+            ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            ?: "*/*"
+
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(contentUri, resolvedMime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(intent, name.ifBlank { file.name }).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        uiContext.startActivity(chooser)
+    } catch (e: Exception) {
+        e.printStackTrace()
+        Toast.makeText(appContext, "没有可打开此文件的应用", Toast.LENGTH_SHORT).show()
     }
 }
 

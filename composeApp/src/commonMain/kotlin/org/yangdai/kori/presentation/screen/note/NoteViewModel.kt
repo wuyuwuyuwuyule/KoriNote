@@ -100,7 +100,8 @@ class NoteViewModel(
                         folderId = route.folderId,
                         createdAt = currentTime,
                         updatedAt = currentTime,
-                        noteType = resolvedNoteType
+                        noteType = resolvedNoteType,
+                        isNewNote = true
                     )
                 }
                 oNote = NoteEntity()

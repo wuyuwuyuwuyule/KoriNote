@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,20 +28,27 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.FormatSize
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -51,6 +59,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,13 +72,23 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kori.composeapp.generated.resources.Res
+import kori.composeapp.generated.resources.clear_custom_font
 import kori.composeapp.generated.resources.dark
 import kori.composeapp.generated.resources.dark_mode
 import kori.composeapp.generated.resources.font
+import kori.composeapp.generated.resources.font_custom
+import kori.composeapp.generated.resources.font_family
+import kori.composeapp.generated.resources.font_monospace
+import kori.composeapp.generated.resources.font_preview_sample
+import kori.composeapp.generated.resources.font_serif
 import kori.composeapp.generated.resources.font_size
 import kori.composeapp.generated.resources.font_size_description
+import kori.composeapp.generated.resources.font_system
+import kori.composeapp.generated.resources.import_local_font
 import kori.composeapp.generated.resources.light
 import kori.composeapp.generated.resources.system_default
 import org.jetbrains.compose.resources.stringResource
@@ -77,6 +96,8 @@ import org.yangdai.kori.presentation.component.setting.SettingsHeader
 import org.yangdai.kori.presentation.screen.main.MainViewModel
 import org.yangdai.kori.presentation.screen.settings.AppColor
 import org.yangdai.kori.presentation.screen.settings.AppColor.Companion.toInt
+import org.yangdai.kori.presentation.screen.settings.AppFontFamily
+import org.yangdai.kori.presentation.screen.settings.AppFontFamily.Companion.toInt
 import org.yangdai.kori.presentation.screen.settings.AppTheme
 import org.yangdai.kori.presentation.screen.settings.AppTheme.Companion.toInt
 import org.yangdai.kori.presentation.screen.settings.StylePaneState
@@ -93,7 +114,9 @@ import org.yangdai.kori.presentation.theme.LightGreenColors
 import org.yangdai.kori.presentation.theme.LightOrangeColors
 import org.yangdai.kori.presentation.theme.LightRedColors
 import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.rememberLocalFontActions
 import org.yangdai.kori.presentation.util.Constants
+import kotlin.math.roundToInt
 
 @Composable
 expect fun StylePane(mainViewModel: MainViewModel)
@@ -105,6 +128,27 @@ fun ColumnScope.CommonStylePane(
     mainViewModel: MainViewModel
 ) {
     val hapticFeedback = LocalHapticFeedback.current
+    val localFontActions = rememberLocalFontActions(
+        onFontImported = { relativePath, displayName ->
+            mainViewModel.putPreferenceValue(Constants.Preferences.CUSTOM_FONT_PATH, relativePath)
+            mainViewModel.putPreferenceValue(Constants.Preferences.CUSTOM_FONT_NAME, displayName)
+            mainViewModel.putPreferenceValue(
+                Constants.Preferences.FONT_FAMILY,
+                AppFontFamily.CUSTOM.toInt()
+            )
+        },
+        onFontCleared = {
+            mainViewModel.putPreferenceValue(Constants.Preferences.CUSTOM_FONT_PATH, "")
+            mainViewModel.putPreferenceValue(Constants.Preferences.CUSTOM_FONT_NAME, "")
+            if (stylePaneState.fontFamily == AppFontFamily.CUSTOM) {
+                mainViewModel.putPreferenceValue(
+                    Constants.Preferences.FONT_FAMILY,
+                    AppFontFamily.SYSTEM.toInt()
+                )
+            }
+        }
+    )
+
     SettingsHeader(stringResource(Res.string.font))
     Column(
         modifier = Modifier
@@ -112,6 +156,7 @@ fun ColumnScope.CommonStylePane(
             .clip(MaterialTheme.shapes.large)
             .background(MaterialTheme.colorScheme.surface)
     ) {
+        val currentPercent = (stylePaneState.fontSize * 100f).roundToInt()
         ListItem(
             headlineContent = { Text(stringResource(Res.string.font_size)) },
             leadingContent = {
@@ -120,20 +165,41 @@ fun ColumnScope.CommonStylePane(
                     contentDescription = null
                 )
             },
-            supportingContent = { Text(stringResource(Res.string.font_size_description)) }
+            supportingContent = { Text(stringResource(Res.string.font_size_description)) },
+            trailingContent = {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = "$currentPercent%",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
         )
 
         val sliderState =
             rememberSliderState(
-                value = mainViewModel.getFloatValue(Constants.Preferences.FONT_SIZE),
-                valueRange = 0.75f..1.25f,
-                steps = 9
+                value = stylePaneState.fontSize.coerceIn(0.85f, 1.50f),
+                valueRange = 0.85f..1.50f,
+                steps = 12
             )
-        sliderState.onValueChange = {
-            if (sliderState.isDragging) {
+        LaunchedEffect(stylePaneState.fontSize) {
+            val target = stylePaneState.fontSize.coerceIn(0.85f, 1.50f)
+            if (!sliderState.isDragging && sliderState.value != target) {
+                sliderState.value = target
+            }
+        }
+        sliderState.onValueChange = { rawValue ->
+            val snapped = ((rawValue * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.50f)
+            if (snapped != sliderState.value) {
                 hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
-                mainViewModel.putPreferenceValue(Constants.Preferences.FONT_SIZE, it)
-                sliderState.value = it
+                sliderState.value = snapped
+                mainViewModel.putPreferenceValue(Constants.Preferences.FONT_SIZE, snapped)
             }
         }
         val interactionSource = remember { MutableInteractionSource() }
@@ -152,6 +218,118 @@ fun ColumnScope.CommonStylePane(
             },
             track = { SliderDefaults.CenteredTrack(sliderState = sliderState) }
         )
+
+        // Live preview card
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 14.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Text(
+                text = stringResource(Res.string.font_preview_sample),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+            )
+        }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        )
+
+        ListItem(
+            headlineContent = { Text(stringResource(Res.string.font_family)) },
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Outlined.FontDownload,
+                    contentDescription = null
+                )
+            }
+        )
+
+        val builtInFonts = listOf(
+            AppFontFamily.SYSTEM to stringResource(Res.string.font_system),
+            AppFontFamily.SERIF to stringResource(Res.string.font_serif),
+            AppFontFamily.MONOSPACE to stringResource(Res.string.font_monospace)
+        )
+
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            builtInFonts.forEach { (family, label) ->
+                FilterChip(
+                    selected = stylePaneState.fontFamily == family,
+                    onClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        mainViewModel.putPreferenceValue(
+                            Constants.Preferences.FONT_FAMILY,
+                            family.toInt()
+                        )
+                    },
+                    label = { Text(label) }
+                )
+            }
+            if (stylePaneState.customFontPath.isNotBlank()) {
+                val customLabel = stylePaneState.customFontName
+                    .substringBeforeLast('.')
+                    .ifBlank { stringResource(Res.string.font_custom) }
+                FilterChip(
+                    selected = stylePaneState.fontFamily == AppFontFamily.CUSTOM,
+                    onClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        mainViewModel.putPreferenceValue(
+                            Constants.Preferences.FONT_FAMILY,
+                            AppFontFamily.CUSTOM.toInt()
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = customLabel,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(Res.string.clear_custom_font),
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clickable {
+                                    localFontActions.clearFont(stylePaneState.customFontPath)
+                                }
+                        )
+                    }
+                )
+            }
+        }
+
+        if (localFontActions.supported) {
+            OutlinedButton(
+                onClick = { localFontActions.pickFont() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.UploadFile,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(Res.string.import_local_font))
+            }
+        } else {
+            Spacer(Modifier.height(12.dp))
+        }
     }
 
     val modeOptions = listOf(

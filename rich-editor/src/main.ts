@@ -18,8 +18,10 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import {
   CustomHorizontalRule,
   CustomImage,
+  FileAttachment,
   IMAGE_SCALES,
   TrailingNode,
+  type AttachmentItem,
   type ImageScale,
 } from './extensions'
 import { ICONS } from './icons'
@@ -42,8 +44,12 @@ interface AndroidBridge {
   onContentChanged?: (html: string) => void
   onToolbarConfigChanged?: (configJson: string) => void
   onPickImage?: () => void
+  onPickAttachment?: () => void
   onImageClick?: (url: string) => void
   onLinkClick?: (url: string) => void
+  onAttachmentOpen?: (src: string, name: string, mime: string) => void
+  onAttachmentSaveAs?: (src: string, name: string, mime: string) => void
+  onEditingStateChanged?: (editing: boolean) => void
 }
 
 interface EditorTheme {
@@ -57,6 +63,8 @@ interface EditorTheme {
   primaryColor?: string
   primaryForegroundColor?: string
   fontScale?: number
+  fontFamily?: string
+  customFontUrl?: string
 }
 
 declare global {
@@ -71,7 +79,9 @@ declare global {
       setToolbarConfig: (configJson: string) => void
       insertImage: (url: string, alt?: string) => void
       insertImages: (urls: string[]) => void
+      insertAttachments: (files: AttachmentItem[]) => void
       focusEditor: () => void
+      blurEditor: () => void
       scrollToTop: () => void
       flush: () => void
       openToolbarCustomizer: () => void
@@ -123,13 +133,17 @@ let editor: Editor
 let toolbarConfig: ToolbarConfig = loadLocalToolbarConfig()
 let activePanel: ActivePanel = null
 let isReadOnly = false
+let isEditingActive = __PREVIEW_MODE__ ? true : false
 let isCustomizerOpen = false
 let isDarkMode = __PREVIEW_MODE__ ? true : false
 let isApplyingExternalContent = false
 let selectedImageInfo: { url: string; scale: ImageScale } | null = null
+let selectedAttachmentInfo: AttachmentItem | null = null
 let isHrSelected = false
 let toastTimer: number | null = null
 let contentChangeTimer: number | null = null
+let blurHideTimer: number | null = null
+let appliedCustomFontUrl = ''
 
 // DOM refs
 const appEl = document.getElementById('app')!
@@ -143,6 +157,7 @@ let toolbarScrollEl!: HTMLDivElement
 let moreBtnEl!: HTMLButtonElement
 let modalSlotEl!: HTMLDivElement
 let fileInputEl!: HTMLInputElement
+let attachmentInputEl!: HTMLInputElement
 let toastEl: HTMLDivElement | null = null
 
 function showToast(msg: string) {
@@ -215,6 +230,62 @@ function applyTheme(theme: EditorTheme) {
   if (typeof theme.fontScale === 'number' && theme.fontScale > 0.5 && theme.fontScale < 2.5) {
     rootStyle.setProperty('--font-scale', String(theme.fontScale))
   }
+  applyFontPreference(theme.fontFamily, theme.customFontUrl)
+}
+
+function applyFontPreference(fontFamily?: string, customFontUrl?: string) {
+  const rootStyle = document.documentElement.style
+  const fallbackSans =
+    '-apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif'
+
+  const nextCustomUrl = (customFontUrl || '').trim()
+  if (nextCustomUrl !== appliedCustomFontUrl) {
+    appliedCustomFontUrl = nextCustomUrl
+    let styleEl = document.getElementById('kori-custom-font-style') as HTMLStyleElement | null
+    if (nextCustomUrl) {
+      if (!styleEl) {
+        styleEl = document.createElement('style')
+        styleEl.id = 'kori-custom-font-style'
+        document.head.appendChild(styleEl)
+      }
+      const safeUrl = nextCustomUrl.replace(/"/g, '\\"')
+      styleEl.textContent = `@font-face { font-family: "KoriCustomFont"; src: url("${safeUrl}"); font-display: swap; }`
+    } else if (styleEl) {
+      styleEl.remove()
+    }
+  }
+
+  switch (fontFamily) {
+    case 'custom':
+      rootStyle.setProperty(
+        '--editor-font-family',
+        nextCustomUrl ? `"KoriCustomFont", ${fallbackSans}` : fallbackSans
+      )
+      break
+    case 'serif':
+      rootStyle.setProperty(
+        '--editor-font-family',
+        '"Noto Serif SC", "Songti SC", "STSong", Georgia, "Times New Roman", serif'
+      )
+      break
+    case 'monospace':
+      rootStyle.setProperty(
+        '--editor-font-family',
+        'ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans Mono CJK SC", monospace'
+      )
+      break
+    default:
+      rootStyle.setProperty('--editor-font-family', fallbackSans)
+      break
+  }
+}
+
+function setEditingActive(next: boolean) {
+  const resolved = __PREVIEW_MODE__ ? !isReadOnly : !isReadOnly && next
+  if (isEditingActive === resolved) return
+  isEditingActive = resolved
+  window.AndroidBridge?.onEditingStateChanged?.(resolved)
+  renderAllToolbarUI()
 }
 
 function persistToolbarConfig(next: ToolbarConfig) {
@@ -308,6 +379,26 @@ function buildLayout() {
     fileInputEl.value = ''
   })
   appEl.appendChild(fileInputEl)
+
+  attachmentInputEl = document.createElement('input')
+  attachmentInputEl.type = 'file'
+  attachmentInputEl.multiple = true
+  attachmentInputEl.className = 'hidden-file-input'
+  attachmentInputEl.addEventListener('change', () => {
+    const files = Array.from(attachmentInputEl.files || [])
+    if (files.length > 0) {
+      insertAttachments(
+        files.map((f) => ({
+          src: URL.createObjectURL(f),
+          name: f.name,
+          size: f.size,
+          mime: f.type || '',
+        }))
+      )
+    }
+    attachmentInputEl.value = ''
+  })
+  appEl.appendChild(attachmentInputEl)
 }
 
 function renderPreviewBar() {
@@ -465,6 +556,15 @@ function executeTool(id: ToolId, fromSecondary = false) {
       }
       renderAllToolbarUI()
       return
+    case 'attachment':
+      activePanel = null
+      if (window.AndroidBridge?.onPickAttachment) {
+        window.AndroidBridge.onPickAttachment()
+      } else {
+        attachmentInputEl.click()
+      }
+      renderAllToolbarUI()
+      return
     case 'table':
       if (editor.isActive('table')) {
         showToast('已在表格内，可使用上方快捷条增删行列')
@@ -582,6 +682,7 @@ function focusEndWithoutFlicker() {
 function syncNodeSelectionState() {
   if (!editor) {
     selectedImageInfo = null
+    selectedAttachmentInfo = null
     isHrSelected = false
     return
   }
@@ -597,16 +698,30 @@ function syncNodeSelectionState() {
         url: sel.node.attrs?.src || '',
         scale,
       }
+      selectedAttachmentInfo = null
+      isHrSelected = false
+      return
+    }
+    if (sel.node.type.name === 'fileAttachment') {
+      selectedImageInfo = null
+      selectedAttachmentInfo = {
+        src: String(sel.node.attrs?.src || ''),
+        name: String(sel.node.attrs?.name || '未命名文件'),
+        size: Number(sel.node.attrs?.size) || 0,
+        mime: String(sel.node.attrs?.mime || ''),
+      }
       isHrSelected = false
       return
     }
     if (sel.node.type.name === 'horizontalRule') {
       selectedImageInfo = null
+      selectedAttachmentInfo = null
       isHrSelected = true
       return
     }
   }
   selectedImageInfo = null
+  selectedAttachmentInfo = null
   isHrSelected = false
 }
 
@@ -668,6 +783,60 @@ function renderContextBar() {
       }
     })
     bar.appendChild(viewBtn)
+
+    const delBtn = document.createElement('button')
+    delBtn.type = 'button'
+    delBtn.className = 'context-chip danger'
+    delBtn.textContent = '删除'
+    bindToolbarTap(delBtn, () => {
+      editor.chain().focus().deleteSelection().run()
+      syncNodeSelectionState()
+      renderAllToolbarUI()
+    })
+    bar.appendChild(delBtn)
+
+    contextBarSlotEl.appendChild(bar)
+    return
+  }
+
+  // 1.25. Selected file attachment actions (open / save as / delete)
+  if (selectedAttachmentInfo) {
+    const { src, name, mime = '' } = selectedAttachmentInfo
+    const bar = document.createElement('div')
+    bar.className = 'context-bar'
+
+    const label = document.createElement('span')
+    label.className = 'context-label'
+    label.textContent = name.length > 18 ? name.slice(0, 18) + '…' : name
+    bar.appendChild(label)
+
+    const openBtn = document.createElement('button')
+    openBtn.type = 'button'
+    openBtn.className = 'context-chip active'
+    openBtn.textContent = '打开'
+    bindToolbarTap(openBtn, () => {
+      if (!src) return
+      if (window.AndroidBridge?.onAttachmentOpen) {
+        window.AndroidBridge.onAttachmentOpen(src, name, mime)
+      } else {
+        window.open(src, '_blank')
+      }
+    })
+    bar.appendChild(openBtn)
+
+    const saveBtn = document.createElement('button')
+    saveBtn.type = 'button'
+    saveBtn.className = 'context-chip'
+    saveBtn.textContent = '另存为'
+    bindToolbarTap(saveBtn, () => {
+      if (!src) return
+      if (window.AndroidBridge?.onAttachmentSaveAs) {
+        window.AndroidBridge.onAttachmentSaveAs(src, name, mime)
+      } else {
+        showToast(`预览模式：${name}`)
+      }
+    })
+    bar.appendChild(saveBtn)
 
     const delBtn = document.createElement('button')
     delBtn.type = 'button'
@@ -1290,8 +1459,20 @@ function openImageLightbox(url: string) {
   document.body.appendChild(backdrop)
 }
 
+function shouldShowToolbar(): boolean {
+  if (isReadOnly) return false
+  if (__PREVIEW_MODE__) return true
+  return (
+    isEditingActive ||
+    activePanel !== null ||
+    selectedImageInfo !== null ||
+    selectedAttachmentInfo !== null ||
+    isHrSelected
+  )
+}
+
 function renderAllToolbarUI() {
-  toolbarDockEl.classList.toggle('hidden', isReadOnly)
+  toolbarDockEl.classList.toggle('hidden', !shouldShowToolbar())
   renderContextBar()
   renderSubPanel()
   renderMainToolbar()
@@ -1301,9 +1482,30 @@ function setReadOnlyMode(readOnly: boolean) {
   isReadOnly = readOnly
   activePanel = null
   selectedImageInfo = null
+  selectedAttachmentInfo = null
   isHrSelected = false
+  if (readOnly) {
+    setEditingActive(false)
+  }
   editor?.setEditable(!readOnly)
   renderAllToolbarUI()
+}
+
+function insertAttachments(files: AttachmentItem[]) {
+  if (!editor || !Array.isArray(files) || files.length === 0) return
+  const valid = files.filter((f) => f && typeof f.src === 'string' && f.src.length > 0)
+  if (valid.length === 0) return
+  const nodes = valid.map((f) => ({
+    type: 'fileAttachment',
+    attrs: {
+      src: f.src,
+      name: f.name || '未命名文件',
+      size: Number(f.size) || 0,
+      mime: f.mime || '',
+    },
+  }))
+  editor.chain().focus().insertContent(nodes).run()
+  showToast(valid.length === 1 ? '已插入附件' : `已插入 ${valid.length} 个附件`)
 }
 
 function insertImageUrl(url: string, alt = '') {
@@ -1394,6 +1596,22 @@ function initEditor() {
     }
   })
 
+  window.addEventListener('kori:attachment-open', (ev) => {
+    const detail = (ev as CustomEvent<AttachmentItem>).detail
+    if (!detail?.src) return
+    if (window.AndroidBridge?.onAttachmentOpen) {
+      window.AndroidBridge.onAttachmentOpen(detail.src, detail.name || '未命名文件', detail.mime || '')
+    } else {
+      window.open(detail.src, '_blank')
+    }
+  })
+
+  window.addEventListener('kori:attachment-selected', () => {
+    setEditingActive(true)
+    syncNodeSelectionState()
+    renderAllToolbarUI()
+  })
+
   editor = new Editor({
     element: editorMountEl,
     enableInputRules: false,
@@ -1422,6 +1640,7 @@ function initEditor() {
         inline: false,
         allowBase64: true,
       }),
+      FileAttachment,
       Table.configure({
         resizable: false,
       }),
@@ -1438,7 +1657,7 @@ function initEditor() {
       handleDOMEvents: {
         dragstart(_view, event) {
           const target = event.target as HTMLElement | null
-          if (target?.closest('img, .img-node, .hr-node')) {
+          if (target?.closest('img, .img-node, .hr-node, .file-attachment-card')) {
             event.preventDefault()
             return true
           }
@@ -1486,6 +1705,9 @@ function initEditor() {
     },
     onSelectionUpdate() {
       syncNodeSelectionState()
+      if (selectedImageInfo || selectedAttachmentInfo || isHrSelected) {
+        setEditingActive(true)
+      }
       renderAllToolbarUI()
     },
     onTransaction() {
@@ -1494,9 +1716,35 @@ function initEditor() {
     onUpdate() {
       scheduleNotifyContentChanged()
     },
+    onFocus() {
+      if (blurHideTimer !== null) {
+        window.clearTimeout(blurHideTimer)
+        blurHideTimer = null
+      }
+      setEditingActive(true)
+    },
     onBlur() {
       if (contentChangeTimer !== null) {
         flushContentChanged()
+      }
+      if (!__PREVIEW_MODE__) {
+        if (blurHideTimer !== null) window.clearTimeout(blurHideTimer)
+        blurHideTimer = window.setTimeout(() => {
+          blurHideTimer = null
+          const activeEl = document.activeElement
+          const insideToolbar = Boolean(activeEl && toolbarDockEl.contains(activeEl))
+          if (
+            !editor.isFocused &&
+            !insideToolbar &&
+            !activePanel &&
+            !isCustomizerOpen &&
+            !selectedImageInfo &&
+            !selectedAttachmentInfo &&
+            !isHrSelected
+          ) {
+            setEditingActive(false)
+          }
+        }, 160)
       }
     },
   })
@@ -1574,10 +1822,29 @@ function initEditor() {
     insertImages(urls: string[]) {
       insertImageUrls(urls)
     },
+    insertAttachments(files: AttachmentItem[]) {
+      insertAttachments(files)
+    },
     focusEditor() {
       if (!isReadOnly) {
+        setEditingActive(true)
         editor.chain().focus('end').run()
       }
+    },
+    blurEditor() {
+      activePanel = null
+      selectedImageInfo = null
+      selectedAttachmentInfo = null
+      isHrSelected = false
+      if (contentChangeTimer !== null) {
+        flushContentChanged()
+      }
+      ;(editor.view.dom as HTMLElement).blur()
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur()
+      }
+      setEditingActive(false)
+      renderAllToolbarUI()
     },
     scrollToTop() {
       editorScrollEl?.scrollTo({ top: 0, behavior: 'smooth' })

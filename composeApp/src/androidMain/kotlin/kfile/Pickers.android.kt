@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.presentation.component.dialog.ExportType
+import org.yangdai.kori.presentation.util.inlineLocalImagesInHtml
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.time.Clock
@@ -47,6 +48,7 @@ actual fun NoteExporter(
     onFileSaved: (Boolean) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
     val mimeType = when (exportType) {
         ExportType.TXT -> "text/plain"
         ExportType.MARKDOWN -> "text/*"
@@ -58,18 +60,31 @@ actual fun NoteExporter(
         ExportType.HTML -> ".html"
     }
     val fileName = noteEntity.title.normalizeFileName() + extension
-    val fileContent = if (exportType == ExportType.HTML) html else noteEntity.content
+    val rawContent = if (exportType == ExportType.HTML) html else noteEntity.content
     val saveDocumentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(mimeType)
     ) { uri ->
-        uri?.let { documentUri ->
-            context.contentResolver.openOutputStream(documentUri)?.use { outputStream ->
-                outputStream.bufferedWriter().use { writer ->
-                    writer.write(fileContent)
-                }
+        if (uri == null) {
+            onFileSaved(false)
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    val finalContent = if (exportType == ExportType.HTML) {
+                        inlineLocalImagesInHtml(context, rawContent)
+                    } else {
+                        rawContent
+                    }
+                    context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+                        outputStream.bufferedWriter().use { writer ->
+                            writer.write(finalContent)
+                        }
+                    } != null
+                }.getOrDefault(false)
             }
-            onFileSaved(true)
-        } ?: onFileSaved(false)
+            onFileSaved(saved)
+        }
     }
 
     LaunchedEffect(Unit) {

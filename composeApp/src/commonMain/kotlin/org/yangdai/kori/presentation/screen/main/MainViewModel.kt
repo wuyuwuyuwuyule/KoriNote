@@ -45,8 +45,10 @@ import org.yangdai.kori.domain.repository.NoteRepository
 import org.yangdai.kori.domain.repository.SnapshotRepository
 import org.yangdai.kori.domain.sort.FolderSortType
 import org.yangdai.kori.domain.sort.NoteSortType
+import org.yangdai.kori.presentation.component.main.DrawerItem
 import org.yangdai.kori.presentation.screen.settings.AiPaneState
 import org.yangdai.kori.presentation.screen.settings.AppColor
+import org.yangdai.kori.presentation.screen.settings.AppFontFamily
 import org.yangdai.kori.presentation.screen.settings.AppTheme
 import org.yangdai.kori.presentation.screen.settings.BackupData
 import org.yangdai.kori.presentation.screen.settings.CardPaneState
@@ -82,6 +84,18 @@ class MainViewModel(
 
     private val _currentFolderId = MutableStateFlow<String?>(null)
 
+    private val _currentDrawerItem = MutableStateFlow<DrawerItem>(DrawerItem.AllNotes)
+    val currentDrawerItem: StateFlow<DrawerItem> = _currentDrawerItem.asStateFlow()
+
+    fun selectDrawerItem(item: DrawerItem) {
+        _currentDrawerItem.value = item
+        if (item is DrawerItem.Folder) {
+            _currentFolderId.value = item.folder.id
+        } else {
+            _currentFolderId.value = null
+        }
+    }
+
     private val _searchResults = MutableStateFlow<List<NoteEntity>>(emptyList())
     val searchResults = _searchResults.asStateFlow()
     private var searchJob: Job? = null
@@ -92,10 +106,13 @@ class MainViewModel(
 
     // 计数
     val activeNotesCount = noteRepository.getActiveNotesCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 0)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    val uncategorizedNotesCount = noteRepository.getUncategorizedNotesCount()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     val trashNotesCount = noteRepository.getTrashNotesCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 0)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     val templateNotesCount = noteRepository.getTemplatesCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 0)
@@ -121,7 +138,18 @@ class MainViewModel(
         }
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val uncategorizedNotes: StateFlow<List<NoteEntity>> = _noteSortTypeFlow
+        .flatMapLatest { sortType ->
+            noteRepository.getUncategorizedNotes(sortType)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
             initialValue = emptyList()
         )
 
@@ -167,21 +195,88 @@ class MainViewModel(
     var folderSortType by mutableStateOf(FolderSortType.CREATE_TIME_DESC)
         private set
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val foldersWithNoteCounts: StateFlow<List<FolderDao.FolderWithNoteCount>> = dataStoreRepository
+    private val _folderSortTypeFlow = dataStoreRepository
         .intFlow(Constants.Preferences.FOLDER_SORT_TYPE)
         .map {
             FolderSortType.fromValue(it).also { sortType -> folderSortType = sortType }
         }
         .distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val foldersWithNoteCounts: StateFlow<List<FolderDao.FolderWithNoteCount>> = _folderSortTypeFlow
         .flatMapLatest { sortType ->
             folderRepository.getFoldersWithNoteCounts(sortType)
         }
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
+            started = SharingStarted.Eagerly,
             initialValue = emptyList()
         )
+
+    init {
+        @OptIn(ExperimentalCoroutinesApi::class)
+        viewModelScope.launch {
+            _folderSortTypeFlow
+                .flatMapLatest { sortType ->
+                    folderRepository.getFoldersWithNoteCounts(sortType)
+                }
+                .collect { folders ->
+                    val current = _currentDrawerItem.value
+                    if (current is DrawerItem.Folder) {
+                        val matched = folders.firstOrNull { it.folder.id == current.folder.id }?.folder
+                        if (matched != null) {
+                            if (matched != current.folder) {
+                                _currentDrawerItem.value = DrawerItem.Folder(matched)
+                            }
+                        } else {
+                            _currentDrawerItem.value = DrawerItem.AllNotes
+                            _currentFolderId.value = null
+                        }
+                    }
+                }
+        }
+    }
+
+    fun createFolder(name: String, colorValue: Long = defaultFolderColor, isStarred: Boolean = false) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val nextOrder = (foldersWithNoteCounts.value.maxOfOrNull { it.folder.sortOrder } ?: -1) + 1
+            folderRepository.insertFolder(
+                FolderEntity(
+                    id = Uuid.random().toString(),
+                    name = trimmed,
+                    colorValue = colorValue,
+                    isStarred = isStarred,
+                    sortOrder = nextOrder
+                )
+            )
+        }
+    }
+
+    fun updateFolder(folder: FolderEntity) {
+        viewModelScope.launch {
+            folderRepository.updateFolder(folder)
+        }
+    }
+
+    fun toggleFolderPin(folder: FolderEntity) {
+        viewModelScope.launch {
+            folderRepository.updateFolder(folder.copy(isStarred = !folder.isStarred))
+        }
+    }
+
+    fun deleteFolder(folder: FolderEntity) {
+        viewModelScope.launch {
+            folderRepository.deleteFolder(folder)
+        }
+    }
+
+    fun setFolderSorting(sortType: FolderSortType) {
+        viewModelScope.launch {
+            dataStoreRepository.putInt(Constants.Preferences.FOLDER_SORT_TYPE, sortType.value)
+        }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val currentFolderNotes: StateFlow<List<NoteEntity>> = combine(
@@ -347,18 +442,33 @@ class MainViewModel(
     /*----*/
 
     val stylePaneState = combine(
-        dataStoreRepository.intFlow(Constants.Preferences.APP_THEME),
-        dataStoreRepository.intFlow(Constants.Preferences.APP_COLOR),
-        dataStoreRepository.booleanFlow(Constants.Preferences.IS_APP_IN_AMOLED_MODE),
-        dataStoreRepository.floatFlow(Constants.Preferences.FONT_SIZE)
-    ) { theme, color, isAppInAmoledMode, fontSize ->
-        StylePaneState(
-            theme = AppTheme.fromInt(theme),
-            color = AppColor.fromInt(color),
-            isAppInAmoledMode = isAppInAmoledMode,
-            fontSize = fontSize
+        combine(
+            dataStoreRepository.intFlow(Constants.Preferences.APP_THEME),
+            dataStoreRepository.intFlow(Constants.Preferences.APP_COLOR),
+            dataStoreRepository.booleanFlow(Constants.Preferences.IS_APP_IN_AMOLED_MODE),
+            dataStoreRepository.floatFlow(Constants.Preferences.FONT_SIZE, 1f)
+        ) { theme, color, isAppInAmoledMode, fontSize ->
+            StylePaneState(
+                theme = AppTheme.fromInt(theme),
+                color = AppColor.fromInt(color),
+                isAppInAmoledMode = isAppInAmoledMode,
+                fontSize = fontSize.coerceIn(0.85f, 1.50f)
+            )
+        },
+        combine(
+            dataStoreRepository.intFlow(Constants.Preferences.FONT_FAMILY, 0),
+            dataStoreRepository.stringFlow(Constants.Preferences.CUSTOM_FONT_PATH),
+            dataStoreRepository.stringFlow(Constants.Preferences.CUSTOM_FONT_NAME)
+        ) { fontFamily, customFontPath, customFontName ->
+            Triple(AppFontFamily.fromInt(fontFamily), customFontPath, customFontName)
+        }
+    ) { base, (fontFamily, customFontPath, customFontName) ->
+        base.copy(
+            fontFamily = fontFamily,
+            customFontPath = customFontPath,
+            customFontName = customFontName
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), StylePaneState())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, StylePaneState())
 
     val securityPaneState = combine(
         dataStoreRepository.booleanFlow(Constants.Preferences.IS_SCREEN_PROTECTED),
@@ -380,15 +490,17 @@ class MainViewModel(
         dataStoreRepository.booleanFlow(Constants.Preferences.SHOW_LINE_NUMBER),
         dataStoreRepository.booleanFlow(Constants.Preferences.IS_LINTING_ENABLED),
         dataStoreRepository.booleanFlow(Constants.Preferences.IS_DEFAULT_READING_VIEW),
-        dataStoreRepository.booleanFlow(Constants.Preferences.SYNTAX_HIGHLIGHTING, true)
-    ) { showLineNumber, isLintingEnabled, isDefaultReadingView, syntaxHighlighting ->
+        dataStoreRepository.booleanFlow(Constants.Preferences.SYNTAX_HIGHLIGHTING, true),
+        dataStoreRepository.intFlow(Constants.Preferences.DEFAULT_NOTE_TYPE, NoteType.RICH_TEXT.ordinal)
+    ) { showLineNumber, isLintingEnabled, isDefaultReadingView, syntaxHighlighting, defaultNoteTypeOrdinal ->
         EditorPaneState(
             isLineNumberVisible = showLineNumber,
             isLintingEnabled = isLintingEnabled,
             isDefaultReadingView = isDefaultReadingView,
-            isSyntaxHighlightingEnabled = syntaxHighlighting
+            isSyntaxHighlightingEnabled = syntaxHighlighting,
+            defaultNoteType = NoteType.entries.getOrElse(defaultNoteTypeOrdinal) { NoteType.RICH_TEXT }
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), EditorPaneState())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, EditorPaneState())
 
     val templatePaneState = combine(
         dataStoreRepository.stringFlow(Constants.Preferences.DATE_FORMATTER),

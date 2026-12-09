@@ -5,6 +5,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.runtime.Composable
 import org.yangdai.kori.presentation.screen.settings.AppColor
+import org.yangdai.kori.presentation.screen.settings.AppFontFamily
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -13,6 +14,8 @@ actual fun KoriTheme(
     amoledMode: Boolean,
     color: AppColor,
     fontScale: Float,
+    fontFamily: AppFontFamily,
+    customFontPath: String,
     content: @Composable (() -> Unit)
 ) {
     val targetColorScheme = when (color) {
@@ -30,6 +33,8 @@ actual fun KoriTheme(
         amoledMode = amoledMode,
         targetColorScheme = targetColorScheme,
         fontScale = fontScale,
+        fontFamily = fontFamily,
+        customFontPath = customFontPath,
         content = content
     )
 }

@@ -17,7 +17,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import org.yangdai.kori.presentation.screen.settings.AppColor
+import org.yangdai.kori.presentation.screen.settings.AppFontFamily
 
 // 色彩过渡动画时长常量（毫秒）
 private const val COLOR_ANIMATION_DURATION = 700
@@ -28,7 +30,9 @@ private var isFirstLaunch = true
 data class AppConfig(
     val darkMode: Boolean = false,
     val amoledMode: Boolean = false,
-    val fontScale: Float = 1f
+    val fontScale: Float = 1f,
+    val fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
+    val customFontPath: String = ""
 )
 
 val LocalAppConfig = staticCompositionLocalOf { AppConfig() }
@@ -108,33 +112,36 @@ private fun animateColorSchemeAsState(targetColorScheme: ColorScheme): ColorSche
 }
 
 /**
- * 扩展函数：根据缩放因子调整排版中的所有字体大小。
+ * 扩展函数：根据缩放因子与字体族调整排版中的所有字体大小和字体。
  */
-private fun Typography.withScaledFontSizes(scale: Float): Typography {
-    if (scale == 1f) return this // 如果没有缩放，直接返回原对象，避免不必要的对象创建
+private fun Typography.withFontAndScale(scale: Float, fontFamily: FontFamily): Typography {
+    if (scale == 1f && fontFamily == FontFamily.Default) return this
     return this.copy(
-        displayLarge = displayLarge.scale(scale),
-        displayMedium = displayMedium.scale(scale),
-        displaySmall = displaySmall.scale(scale),
-        headlineLarge = headlineLarge.scale(scale),
-        headlineMedium = headlineMedium.scale(scale),
-        headlineSmall = headlineSmall.scale(scale),
-        titleLarge = titleLarge.scale(scale),
-        titleMedium = titleMedium.scale(scale),
-        titleSmall = titleSmall.scale(scale),
-        bodyLarge = bodyLarge.scale(scale),
-        bodyMedium = bodyMedium.scale(scale),
-        bodySmall = bodySmall.scale(scale),
-        labelLarge = labelLarge.scale(scale),
-        labelMedium = labelMedium.scale(scale),
-        labelSmall = labelSmall.scale(scale)
+        displayLarge = displayLarge.scaleAndFont(scale, fontFamily),
+        displayMedium = displayMedium.scaleAndFont(scale, fontFamily),
+        displaySmall = displaySmall.scaleAndFont(scale, fontFamily),
+        headlineLarge = headlineLarge.scaleAndFont(scale, fontFamily),
+        headlineMedium = headlineMedium.scaleAndFont(scale, fontFamily),
+        headlineSmall = headlineSmall.scaleAndFont(scale, fontFamily),
+        titleLarge = titleLarge.scaleAndFont(scale, fontFamily),
+        titleMedium = titleMedium.scaleAndFont(scale, fontFamily),
+        titleSmall = titleSmall.scaleAndFont(scale, fontFamily),
+        bodyLarge = bodyLarge.scaleAndFont(scale, fontFamily),
+        bodyMedium = bodyMedium.scaleAndFont(scale, fontFamily),
+        bodySmall = bodySmall.scaleAndFont(scale, fontFamily),
+        labelLarge = labelLarge.scaleAndFont(scale, fontFamily),
+        labelMedium = labelMedium.scaleAndFont(scale, fontFamily),
+        labelSmall = labelSmall.scaleAndFont(scale, fontFamily)
     )
 }
 
 /**
- * 辅助函数，用于缩放单个 TextStyle
+ * 辅助函数，用于缩放单个 TextStyle 并应用字体族
  */
-private fun TextStyle.scale(factor: Float): TextStyle = this.copy(fontSize = this.fontSize * factor)
+private fun TextStyle.scaleAndFont(factor: Float, fontFamily: FontFamily): TextStyle = this.copy(
+    fontSize = if (factor == 1f) this.fontSize else this.fontSize * factor,
+    fontFamily = if (fontFamily == FontFamily.Default) this.fontFamily else fontFamily
+)
 
 @Composable
 expect fun KoriTheme(
@@ -142,6 +149,8 @@ expect fun KoriTheme(
     amoledMode: Boolean = false,
     color: AppColor = AppColor.DYNAMIC,
     fontScale: Float = 1f,
+    fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
+    customFontPath: String = "",
     content: @Composable () -> Unit
 )
 
@@ -152,6 +161,8 @@ fun ExpressiveTheme(
     amoledMode: Boolean,
     targetColorScheme: ColorScheme,
     fontScale: Float,
+    fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
+    customFontPath: String = "",
     content: @Composable () -> Unit
 ) {
     // 首次启动，直接使用目标颜色方案，不使用动画
@@ -203,10 +214,21 @@ fun ExpressiveTheme(
         }
     } else colorScheme
 
-    // 获取缩放后的排版
-    val koriTypography = remember(fontScale) { Typography.withScaledFontSizes(fontScale) }
+    // 获取缩放与字体族后的排版
+    val resolvedFontFamily = rememberPlatformFontFamily(fontFamily, customFontPath)
+    val koriTypography = remember(fontScale, resolvedFontFamily) {
+        Typography.withFontAndScale(fontScale, resolvedFontFamily)
+    }
 
-    CompositionLocalProvider(LocalAppConfig provides AppConfig(darkMode, amoledMode, fontScale)) {
+    CompositionLocalProvider(
+        LocalAppConfig provides AppConfig(
+            darkMode = darkMode,
+            amoledMode = amoledMode,
+            fontScale = fontScale,
+            fontFamily = fontFamily,
+            customFontPath = customFontPath
+        )
+    ) {
         MaterialExpressiveTheme(
             colorScheme = finalColorScheme, typography = koriTypography, content = content
         )

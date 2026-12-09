@@ -10,7 +10,7 @@ import org.yangdai.kori.domain.repository.DataStoreRepository
 
 object Constants {
     const val DEEP_LINK = "korinote://screen"
-    const val APP_VERSION = "1.0.0"
+    const val APP_VERSION = "1.1.0"
 
     object Preferences {
         const val FOLDER_SORT_TYPE = "folder_sort_type"
@@ -22,6 +22,9 @@ object Constants {
         const val APP_COLOR = "app_color"
         const val IS_APP_IN_AMOLED_MODE = "is_app_in_amoled_mode"
         const val FONT_SIZE = "font_size"
+        const val FONT_FAMILY = "font_family"
+        const val CUSTOM_FONT_PATH = "custom_font_path"
+        const val CUSTOM_FONT_NAME = "custom_font_name"
 
         const val IS_SCREEN_PROTECTED = "is_screen_protected"
         const val PASSWORD = "password"
@@ -35,6 +38,7 @@ object Constants {
         const val EDITOR_WEIGHT = "default_editor_weight"
         const val SYNTAX_HIGHLIGHTING = "syntax_highlighting"
         const val RICH_EDITOR_TOOLBAR_CONFIG = "rich_editor_toolbar_config"
+        const val DEFAULT_NOTE_TYPE = "default_note_type"
 
         const val DATE_FORMATTER = "date_formatter"
         const val TIME_FORMATTER = "time_formatter"

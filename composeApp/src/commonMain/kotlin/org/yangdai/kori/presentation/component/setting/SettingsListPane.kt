@@ -6,9 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.TextSnippet
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.GeneratingTokens
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Palette
@@ -25,26 +23,21 @@ import kori.composeapp.generated.resources.backup
 import kori.composeapp.generated.resources.card
 import kori.composeapp.generated.resources.card_size
 import kori.composeapp.generated.resources.color_platte
-import kori.composeapp.generated.resources.cowriter
 import kori.composeapp.generated.resources.dark_mode
 import kori.composeapp.generated.resources.data
-import kori.composeapp.generated.resources.date_format
+import kori.composeapp.generated.resources.default_note_format
 import kori.composeapp.generated.resources.default_view
 import kori.composeapp.generated.resources.editor
-import kori.composeapp.generated.resources.open_source_licenses
-import kori.composeapp.generated.resources.key
+import kori.composeapp.generated.resources.font
 import kori.composeapp.generated.resources.language
 import kori.composeapp.generated.resources.language_description
-import kori.composeapp.generated.resources.line_numbers
-import kori.composeapp.generated.resources.model
+import kori.composeapp.generated.resources.open_source_licenses
 import kori.composeapp.generated.resources.password
 import kori.composeapp.generated.resources.privacy_policy
 import kori.composeapp.generated.resources.restore_from_backup
 import kori.composeapp.generated.resources.security
 import kori.composeapp.generated.resources.style
-import kori.composeapp.generated.resources.templates
 import kori.composeapp.generated.resources.text_overflow
-import kori.composeapp.generated.resources.time_format
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.presentation.util.clickToLanguageSetting
 import org.yangdai.kori.presentation.util.showLanguageSetting
@@ -64,7 +57,8 @@ fun SettingsListPane(
             {
                 ListPaneItem(
                     title = stringResource(Res.string.style),
-                    description = stringResource(Res.string.dark_mode)
+                    description = stringResource(Res.string.font)
+                            + "  •  " + stringResource(Res.string.dark_mode)
                             + "  •  " + stringResource(Res.string.color_platte),
                     icon = Icons.Outlined.Palette,
                     isSelected = selectedItem == 0,
@@ -74,8 +68,8 @@ fun SettingsListPane(
             {
                 ListPaneItem(
                     title = stringResource(Res.string.editor),
-                    description = stringResource(Res.string.default_view)
-                            + "  •  " + stringResource(Res.string.line_numbers),
+                    description = stringResource(Res.string.default_note_format)
+                            + "  •  " + stringResource(Res.string.default_view),
                     icon = Icons.Outlined.Edit,
                     isSelected = selectedItem == 1,
                     onClick = { navigateToDetail(1) }
@@ -109,16 +103,6 @@ fun SettingsListPane(
         items = listOf(
             {
                 ListPaneItem(
-                    title = stringResource(Res.string.templates),
-                    description = stringResource(Res.string.time_format)
-                            + "  •  " + stringResource(Res.string.date_format),
-                    icon = Icons.AutoMirrored.Outlined.TextSnippet,
-                    isSelected = selectedItem == 3,
-                    onClick = { navigateToDetail(3) }
-                )
-            },
-            {
-                ListPaneItem(
                     title = stringResource(Res.string.data),
                     description = stringResource(Res.string.backup)
                             + "  •  " + stringResource(Res.string.restore_from_backup),
@@ -134,16 +118,6 @@ fun SettingsListPane(
                     icon = Icons.Outlined.Security,
                     isSelected = selectedItem == 5,
                     onClick = { navigateToDetail(5) }
-                )
-            },
-            {
-                ListPaneItem(
-                    title = stringResource(Res.string.cowriter),
-                    description = stringResource(Res.string.model)
-                            + "  •  " + "API ${stringResource(Res.string.key)}",
-                    icon = Icons.Outlined.GeneratingTokens,
-                    isSelected = selectedItem == 6,
-                    onClick = { navigateToDetail(6) }
                 )
             }
         )

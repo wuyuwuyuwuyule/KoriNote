@@ -12,6 +12,7 @@ interface FolderRepository {
     suspend fun deleteFolder(folder: FolderEntity)
     suspend fun deleteFolderById(id: String)
     suspend fun deleteAllFolders()
+    suspend fun updateFoldersOrder(orderedIds: List<String>)
 
     /**
      * 获取所有文件夹及其笔记数量

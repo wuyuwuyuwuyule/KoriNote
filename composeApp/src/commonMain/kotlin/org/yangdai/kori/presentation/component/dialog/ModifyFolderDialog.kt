@@ -285,7 +285,8 @@ fun SharedTransitionScope.ModifyFolderDialog(
                                     name = textFieldState.text.toString(),
                                     colorValue = color,
                                     isStarred = isStarred,
-                                    createdAt = targetState.createdAt
+                                    createdAt = targetState.createdAt,
+                                    sortOrder = targetState.sortOrder
                                 )
                             )
                         }

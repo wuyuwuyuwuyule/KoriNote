@@ -44,6 +44,9 @@ interface NoteDao {
     @Query("SELECT COUNT(*) FROM notes WHERE is_deleted = 0 AND is_template = 0")
     fun getActiveNotesCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM notes WHERE folder_id IS NULL AND is_deleted = 0 AND is_template = 0")
+    fun getUncategorizedNotesCount(): Flow<Int>
+
     @Query("SELECT COUNT(*) FROM notes WHERE is_template = 1 AND is_deleted = 0")
     fun getTemplatesCount(): Flow<Int>
 
@@ -98,28 +101,47 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, updated_at DESC")
     fun getAllNotesOrderByUpdatedDesc(): Flow<List<NoteEntity>>
 
+    // 未分类笔记（folder_id IS NULL），置顶笔记优先
+    @Query("SELECT * FROM notes WHERE folder_id IS NULL AND is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, title ASC")
+    fun getUncategorizedNotesOrderByNameAsc(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE folder_id IS NULL AND is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, title DESC")
+    fun getUncategorizedNotesOrderByNameDesc(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE folder_id IS NULL AND is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, created_at ASC")
+    fun getUncategorizedNotesOrderByCreatedAsc(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE folder_id IS NULL AND is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, created_at DESC")
+    fun getUncategorizedNotesOrderByCreatedDesc(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE folder_id IS NULL AND is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, updated_at ASC")
+    fun getUncategorizedNotesOrderByUpdatedAsc(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE folder_id IS NULL AND is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, updated_at DESC")
+    fun getUncategorizedNotesOrderByUpdatedDesc(): Flow<List<NoteEntity>>
+
     // 根据文件夹 ID 获取笔记，按名称升序，置顶笔记优先
-    @Query("SELECT * FROM notes WHERE folder_id = :folderId AND is_deleted = 0 ORDER BY is_pinned DESC, title ASC")
+    @Query("SELECT * FROM notes WHERE folder_id = :folderId AND is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, title ASC")
     fun getNotesByFolderIdOrderByNameAsc(folderId: String): Flow<List<NoteEntity>>
 
     // 根据文件夹 ID 获取笔记，按名称降序，置顶笔记优先
-    @Query("SELECT * FROM notes WHERE folder_id = :folderId AND is_deleted = 0 ORDER BY is_pinned DESC, title DESC")
+    @Query("SELECT * FROM notes WHERE folder_id = :folderId AND is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, title DESC")
     fun getNotesByFolderIdOrderByNameDesc(folderId: String): Flow<List<NoteEntity>>
 
     // 根据文件夹 ID 获取笔记，按创建时间升序，置顶笔记优先
-    @Query("SELECT * FROM notes WHERE folder_id = :folderId AND is_deleted = 0 ORDER BY is_pinned DESC, created_at ASC")
+    @Query("SELECT * FROM notes WHERE folder_id = :folderId AND is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, created_at ASC")
     fun getNotesByFolderIdOrderByCreatedAsc(folderId: String): Flow<List<NoteEntity>>
 
     // 根据文件夹 ID 获取笔记，按创建时间降序，置顶笔记优先
-    @Query("SELECT * FROM notes WHERE folder_id = :folderId AND is_deleted = 0 ORDER BY is_pinned DESC, created_at DESC")
+    @Query("SELECT * FROM notes WHERE folder_id = :folderId AND is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, created_at DESC")
     fun getNotesByFolderIdOrderByCreatedDesc(folderId: String): Flow<List<NoteEntity>>
 
     // 根据文件夹 ID 获取笔记，按修改时间升序，置顶笔记优先
-    @Query("SELECT * FROM notes WHERE folder_id = :folderId AND is_deleted = 0 ORDER BY is_pinned DESC, updated_at ASC")
+    @Query("SELECT * FROM notes WHERE folder_id = :folderId AND is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, updated_at ASC")
     fun getNotesByFolderIdOrderByUpdatedAsc(folderId: String): Flow<List<NoteEntity>>
 
     // 根据文件夹 ID 获取笔记，按修改时间降序，置顶笔记优先
-    @Query("SELECT * FROM notes WHERE folder_id = :folderId AND is_deleted = 0 ORDER BY is_pinned DESC, updated_at DESC")
+    @Query("SELECT * FROM notes WHERE folder_id = :folderId AND is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, updated_at DESC")
     fun getNotesByFolderIdOrderByUpdatedDesc(folderId: String): Flow<List<NoteEntity>>
 
     // 根据关键词搜索笔记，按名称升序（排除模板笔记），置顶笔记优先

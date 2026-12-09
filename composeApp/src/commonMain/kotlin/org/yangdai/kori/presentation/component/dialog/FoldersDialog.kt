@@ -35,8 +35,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import kori.composeapp.generated.resources.Res
-import kori.composeapp.generated.resources.all_notes
 import kori.composeapp.generated.resources.destination_folder
+import kori.composeapp.generated.resources.uncategorized
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.entity.defaultFolderColor
@@ -88,7 +88,7 @@ fun FoldersDialog(
                                     contentDescription = null
                                 )
                             },
-                            headlineContent = { Text(stringResource(Res.string.all_notes)) },
+                            headlineContent = { Text(stringResource(Res.string.uncategorized)) },
                             trailingContent = {
                                 RadioButton(selected = isSelected, onClick = null)
                             },

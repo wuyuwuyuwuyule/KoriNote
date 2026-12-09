@@ -10,16 +10,24 @@ import android.net.Uri
 import android.os.Build
 import android.os.Parcelable
 import android.provider.Settings
+import android.util.Base64
+import android.webkit.MimeTypeMap
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
+import androidx.webkit.WebViewAssetLoader
 import kfile.normalizeFileName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.yangdai.kori.R
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
@@ -74,32 +82,122 @@ actual fun clipEntryOf(string: String): ClipEntry {
     return ClipEntry(clipData)
 }
 
+private val HTML_IMG_SRC_ATTR_REGEX = Regex(
+    pattern = """(<img\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)\2""",
+    option = RegexOption.IGNORE_CASE
+)
+
+private const val ASSET_FILES_HTTPS_PREFIX = "https://${WebViewAssetLoader.DEFAULT_DOMAIN}/files/"
+private const val ASSET_FILES_HTTP_PREFIX = "http://${WebViewAssetLoader.DEFAULT_DOMAIN}/files/"
+
+/**
+ * Scans local image URLs in exported HTML (`appassets.androidplatform.net/files/...`, `/files/...`, `file://...`)
+ * and inlines them as `data:image/...;base64,...` so exported/shared `.html` files are 100% self-contained.
+ */
+suspend fun inlineLocalImagesInHtml(context: Context, html: String): String = withContext(Dispatchers.IO) {
+    if (html.isBlank() || !html.contains("<img", ignoreCase = true)) return@withContext html
+    val appContext = context.applicationContext
+    val filesBaseCanonical = runCatching { appContext.filesDir.canonicalPath }.getOrNull().orEmpty()
+
+    HTML_IMG_SRC_ATTR_REGEX.replace(html) { match ->
+        val prefix = match.groupValues[1]
+        val quote = match.groupValues[2]
+        val rawSrc = match.groupValues[3]
+            .replace("&amp;", "&")
+            .trim()
+
+        if (rawSrc.startsWith("data:", ignoreCase = true)) {
+            return@replace match.value
+        }
+
+        val localFile: File? = when {
+            rawSrc.startsWith(ASSET_FILES_HTTPS_PREFIX, ignoreCase = true) -> {
+                val rel = Uri.decode(rawSrc.substring(ASSET_FILES_HTTPS_PREFIX.length)).trimStart('/')
+                File(appContext.filesDir, rel)
+            }
+            rawSrc.startsWith(ASSET_FILES_HTTP_PREFIX, ignoreCase = true) -> {
+                val rel = Uri.decode(rawSrc.substring(ASSET_FILES_HTTP_PREFIX.length)).trimStart('/')
+                File(appContext.filesDir, rel)
+            }
+            rawSrc.startsWith("/files/", ignoreCase = true) -> {
+                val rel = Uri.decode(rawSrc.removePrefix("/files/")).trimStart('/')
+                File(appContext.filesDir, rel)
+            }
+            rawSrc.startsWith("file://", ignoreCase = true) -> {
+                val path = runCatching { rawSrc.toUri().path }.getOrNull()
+                if (!path.isNullOrBlank()) File(path) else null
+            }
+            else -> null
+        }
+
+        if (localFile == null || !localFile.exists() || !localFile.isFile || localFile.length() <= 0L) {
+            return@replace match.value
+        }
+
+        // Guard internal storage paths against traversal
+        if (!rawSrc.startsWith("file://", ignoreCase = true) && filesBaseCanonical.isNotEmpty()) {
+            val canonical = runCatching { localFile.canonicalPath }.getOrNull().orEmpty()
+            if (!canonical.startsWith(filesBaseCanonical)) {
+                return@replace match.value
+            }
+        }
+
+        val dataUri = runCatching {
+            val bytes = localFile.readBytes()
+            val ext = localFile.extension.lowercase()
+            val mime = when (ext) {
+                "jpg", "jpeg" -> "image/jpeg"
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                "svg" -> "image/svg+xml"
+                "bmp" -> "image/bmp"
+                "avif" -> "image/avif"
+                else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+                    ?.takeIf { it.startsWith("image/") }
+                    ?: "image/jpeg"
+            }
+            val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            "data:$mime;base64,$encoded"
+        }.getOrNull()
+
+        if (dataUri != null) "$prefix$quote$dataUri$quote" else match.value
+    }
+}
+
 @Composable
 actual fun Modifier.clickToShareFile(noteEntity: NoteEntity): Modifier {
     val context = LocalContext.current.applicationContext
-    val extension = when (noteEntity.noteType) {
-        NoteType.MARKDOWN -> ".md"
-        NoteType.RICH_TEXT -> ".html"
-        else -> ".txt"
-    }
-    val fileName = noteEntity.title.normalizeFileName() + extension
-    val file = File(context.cacheDir, fileName)
-    val contentToWrite = if (noteEntity.noteType == NoteType.RICH_TEXT) {
-        wrapStandaloneHtmlDocument(noteEntity.title, noteEntity.content)
-    } else {
-        noteEntity.content
-    }
-    file.writeText(contentToWrite)
-    val fileUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/*"
-        putExtra(Intent.EXTRA_STREAM, fileUri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
+    val scope = rememberCoroutineScope()
     return clickable {
-        val chooserIntent = Intent.createChooser(sendIntent, null)
-        chooserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(chooserIntent)
+        scope.launch {
+            val fileUri = withContext(Dispatchers.IO) {
+                val extension = when (noteEntity.noteType) {
+                    NoteType.MARKDOWN -> ".md"
+                    NoteType.RICH_TEXT -> ".html"
+                    else -> ".txt"
+                }
+                val fileName = noteEntity.title.normalizeFileName() + extension
+                val file = File(context.cacheDir, fileName)
+                val contentToWrite = if (noteEntity.noteType == NoteType.RICH_TEXT) {
+                    val standalone = wrapStandaloneHtmlDocument(noteEntity.title, noteEntity.content)
+                    inlineLocalImagesInHtml(context, standalone)
+                } else {
+                    noteEntity.content
+                }
+                file.writeText(contentToWrite)
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            }
+            val mimeType = if (noteEntity.noteType == NoteType.RICH_TEXT) "text/html" else "text/*"
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, fileUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooserIntent = Intent.createChooser(sendIntent, null)
+            chooserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooserIntent)
+        }
     }
 }
 

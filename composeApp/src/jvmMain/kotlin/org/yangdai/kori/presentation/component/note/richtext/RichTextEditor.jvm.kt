@@ -22,8 +22,10 @@ actual fun RichTextEditor(
     onToolbarConfigChanged: (String) -> Unit,
     printTrigger: MutableState<Boolean>,
     focusTrigger: MutableState<Boolean>,
+    blurTrigger: MutableState<Boolean>,
     scrollToTopTrigger: MutableState<Boolean>,
     openCustomizerTrigger: MutableState<Boolean>,
+    onEditingStateChanged: (Boolean) -> Unit,
     styles: RichTextEditorStyles,
     appConfig: AppConfig
 ) {

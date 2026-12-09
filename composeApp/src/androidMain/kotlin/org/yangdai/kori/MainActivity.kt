@@ -70,7 +70,9 @@ class MainActivity : AppCompatActivity() {
                 darkMode = darkMode,
                 color = stylePaneState.color,
                 amoledMode = stylePaneState.isAppInAmoledMode,
-                fontScale = stylePaneState.fontSize
+                fontScale = stylePaneState.fontSize,
+                fontFamily = stylePaneState.fontFamily,
+                customFontPath = stylePaneState.customFontPath
             ) {
                 val showPassScreen by remember {
                     derivedStateOf {

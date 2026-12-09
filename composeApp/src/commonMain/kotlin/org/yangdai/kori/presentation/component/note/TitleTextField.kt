@@ -27,9 +27,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.title
 import org.jetbrains.compose.resources.stringResource
@@ -39,28 +41,36 @@ fun TitleTextField(
     state: TextFieldState,
     modifier: Modifier = Modifier,
     initFocus: Boolean = false,
+    readOnly: Boolean = false,
     focusManager: FocusManager = LocalFocusManager.current,
+    onFocusStateChanged: (Boolean) -> Unit = {},
     onDone: () -> Unit = { focusManager.clearFocus() }
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val focusRequester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
 
+    val titleStyle = MaterialTheme.typography.headlineMedium.copy(
+        fontWeight = FontWeight.Bold,
+        lineHeight = 32.sp,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+
     BasicTextField(
         modifier = modifier
             .focusRequester(focusRequester)
             .onFocusChanged {
+                onFocusStateChanged(it.isFocused)
                 if (focused && !it.isFocused) onDone()
                 focused = it.isFocused
             },
         state = state,
-        lineLimits = TextFieldLineLimits.SingleLine,
-        textStyle = MaterialTheme.typography.headlineSmallEmphasized.copy(
-            color = MaterialTheme.colorScheme.onSurface
-        ),
+        readOnly = readOnly,
+        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
+        textStyle = titleStyle,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         onKeyboardAction = { onDone() },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         interactionSource = interactionSource,
         decorator = object : TextFieldDecorator {
             @Composable
@@ -69,14 +79,14 @@ fun TitleTextField(
                     value = state.text.toString(),
                     innerTextField = innerTextField,
                     enabled = true,
-                    singleLine = true,
+                    singleLine = false,
                     visualTransformation = VisualTransformation.None,
                     interactionSource = interactionSource,
                     placeholder = {
                         Text(
                             text = stringResource(Res.string.title),
-                            style = MaterialTheme.typography.headlineSmallEmphasized.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            style = titleStyle.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                             )
                         )
                     },

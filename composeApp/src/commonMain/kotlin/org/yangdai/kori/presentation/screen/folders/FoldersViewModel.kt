@@ -31,7 +31,7 @@ class FoldersViewModel(
         private set
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val foldersMap: StateFlow<Map<Boolean, List<FolderDao.FolderWithNoteCount>>> =
+    val folders: StateFlow<List<FolderDao.FolderWithNoteCount>> =
         dataStoreRepository
             .intFlow(Constants.Preferences.FOLDER_SORT_TYPE)
             .map {
@@ -41,18 +41,18 @@ class FoldersViewModel(
             .distinctUntilChanged()
             .flatMapLatest { sortType ->
                 folderRepository.getFoldersWithNoteCounts(sortType)
-                    .map { folders -> folders.groupBy { it.folder.isStarred } }
                     .flowOn(Dispatchers.Default)
             }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = emptyMap()
+                initialValue = emptyList()
             )
 
     fun createFolder(folderEntity: FolderEntity) {
         viewModelScope.launch {
-            folderRepository.insertFolder(folderEntity)
+            val nextOrder = (folders.value.maxOfOrNull { it.folder.sortOrder } ?: -1) + 1
+            folderRepository.insertFolder(folderEntity.copy(sortOrder = nextOrder))
         }
     }
 
@@ -62,9 +62,22 @@ class FoldersViewModel(
         }
     }
 
+    fun toggleFolderPin(folderEntity: FolderEntity) {
+        viewModelScope.launch {
+            folderRepository.updateFolder(folderEntity.copy(isStarred = !folderEntity.isStarred))
+        }
+    }
+
     fun deleteFolder(folderEntity: FolderEntity) {
         viewModelScope.launch {
             folderRepository.deleteFolder(folderEntity)
+        }
+    }
+
+    fun reorderFolders(orderedIds: List<String>) {
+        viewModelScope.launch {
+            folderRepository.updateFoldersOrder(orderedIds)
+            dataStoreRepository.putInt(Constants.Preferences.FOLDER_SORT_TYPE, FolderSortType.MANUAL.value)
         }
     }
 

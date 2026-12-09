@@ -22,11 +22,17 @@ class FolderRepositoryImpl(private val dao: FolderDao) : FolderRepository {
 
     override suspend fun deleteAllFolders() = dao.deleteAllFolders()
 
+    override suspend fun updateFoldersOrder(orderedIds: List<String>) =
+        dao.updateFoldersOrder(orderedIds)
+
     override fun getFoldersWithNoteCounts(sortType: FolderSortType): Flow<List<FolderWithNoteCount>> =
         when (sortType) {
+            FolderSortType.MANUAL -> dao.getFoldersWithNoteCountsByManual()
             FolderSortType.NAME_ASC -> dao.getFoldersWithNoteCountsByNameAsc()
             FolderSortType.NAME_DESC -> dao.getFoldersWithNoteCountsByNameDesc()
             FolderSortType.CREATE_TIME_ASC -> dao.getFoldersWithNoteCountsByCreatedAsc()
             FolderSortType.CREATE_TIME_DESC -> dao.getFoldersWithNoteCountsByCreatedDesc()
+            FolderSortType.NOTE_COUNT_DESC -> dao.getFoldersWithNoteCountsByNoteCountDesc()
+            FolderSortType.NOTE_COUNT_ASC -> dao.getFoldersWithNoteCountsByNoteCountAsc()
         }
 }

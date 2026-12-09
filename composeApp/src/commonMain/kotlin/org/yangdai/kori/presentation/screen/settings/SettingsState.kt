@@ -2,12 +2,28 @@ package org.yangdai.kori.presentation.screen.settings
 
 import ai.koog.prompt.llm.LLMProvider
 import androidx.compose.runtime.Immutable
+import org.yangdai.kori.data.local.entity.NoteType
+
+enum class AppFontFamily(private val value: Int, val cssKey: String) {
+    SYSTEM(0, "system"),
+    SERIF(1, "serif"),
+    MONOSPACE(2, "monospace"),
+    CUSTOM(3, "custom");
+
+    companion object {
+        fun fromInt(value: Int) = entries.firstOrNull { it.value == value } ?: SYSTEM
+        fun AppFontFamily.toInt() = value
+    }
+}
 
 data class StylePaneState(
     val theme: AppTheme = AppTheme.SYSTEM,
     val color: AppColor = AppColor.DYNAMIC,
     val isAppInAmoledMode: Boolean = false,
-    val fontSize: Float = 1f
+    val fontSize: Float = 1f,
+    val fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
+    val customFontPath: String = "",
+    val customFontName: String = ""
 )
 
 data class SecurityPaneState(
@@ -23,7 +39,8 @@ data class EditorPaneState(
     val isLintingEnabled: Boolean = false,
     val isDefaultReadingView: Boolean = false,
     val editorWeight: Float = 0.5f,
-    val isSyntaxHighlightingEnabled: Boolean = false
+    val isSyntaxHighlightingEnabled: Boolean = false,
+    val defaultNoteType: NoteType = NoteType.RICH_TEXT
 )
 
 data class TemplatePaneState(

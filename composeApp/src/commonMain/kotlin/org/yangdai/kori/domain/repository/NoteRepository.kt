@@ -16,6 +16,7 @@ interface NoteRepository {
     suspend fun restoreAllFromTrash()
     fun getTrashNotesCount(): Flow<Int>
     fun getActiveNotesCount(): Flow<Int>
+    fun getUncategorizedNotesCount(): Flow<Int>
     fun getTemplatesCount(): Flow<Int>
     suspend fun getNoteById(id: String): NoteEntity?
 
@@ -32,6 +33,14 @@ interface NoteRepository {
      * @param sortType 排序字段
      */
     fun getAllNotes(
+        sortType: NoteSortType = NoteSortType.UPDATE_TIME_DESC
+    ): Flow<List<NoteEntity>>
+
+    /**
+     * 获取所有未分类笔记（folder_id IS NULL，排除模板笔记）
+     * @param sortType 排序字段
+     */
+    fun getUncategorizedNotes(
         sortType: NoteSortType = NoteSortType.UPDATE_TIME_DESC
     ): Flow<List<NoteEntity>>
 

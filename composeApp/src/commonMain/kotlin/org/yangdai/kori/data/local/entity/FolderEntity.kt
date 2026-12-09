@@ -32,7 +32,9 @@ data class FolderEntity(
     @ColumnInfo(name = "color_value")
     val colorValue: Long = defaultFolderColor, // 存储颜色的 Long 值, 默认为 Color.Unspecified.packedValue
     @ColumnInfo(name = "is_starred")
-    val isStarred: Boolean = false // 是否被星标，默认为 false
+    val isStarred: Boolean = false, // 是否被置顶/星标，默认为 false
+    @ColumnInfo(name = "sort_order", defaultValue = "0")
+    val sortOrder: Int = 0 // 自定义排序顺序
 )
 
 val defaultFolderColor = (0x10UL).toLong() // 默认颜色值

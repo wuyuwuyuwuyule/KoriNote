@@ -18,6 +18,7 @@ export type ToolId =
   | 'orderedList'
   | 'codeBlock'
   | 'image'
+  | 'attachment'
   | 'table'
   | 'link'
 
@@ -46,9 +47,10 @@ export const ALL_TOOLS: ToolMeta[] = [
   { id: 'bulletList', label: '无序列表', shortLabel: '无序', group: '列表与代码', icon: 'bulletList' },
   { id: 'orderedList', label: '有序列表', shortLabel: '有序', group: '列表与代码', icon: 'orderedList' },
   { id: 'codeBlock', label: '代码块', shortLabel: '代码', group: '列表与代码', icon: 'codeBlock' },
-  { id: 'image', label: '插入图片', shortLabel: '图片', group: '图片与表格', icon: 'image' },
-  { id: 'table', label: '插入表格', shortLabel: '表格', group: '图片与表格', icon: 'table' },
-  { id: 'link', label: '超链接', shortLabel: '链接', group: '图片与表格', icon: 'link' },
+  { id: 'image', label: '插入图片', shortLabel: '图片', group: '图片与附件', icon: 'image' },
+  { id: 'attachment', label: '导入附件', shortLabel: '附件', group: '图片与附件', icon: 'attachment' },
+  { id: 'table', label: '插入表格', shortLabel: '表格', group: '图片与附件', icon: 'table' },
+  { id: 'link', label: '超链接', shortLabel: '链接', group: '图片与附件', icon: 'link' },
 ]
 
 export const TOOL_MAP: Record<ToolId, ToolMeta> = Object.fromEntries(
@@ -81,6 +83,7 @@ export const DEFAULT_TOOLBAR_CONFIG: ToolbarConfig = {
     'blockquote',
     'horizontalRule',
     'codeBlock',
+    'attachment',
     'table',
     'link',
   ],
