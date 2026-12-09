@@ -92,12 +92,15 @@ const jsCode = jsResult.outputFiles[0].text
 const cssCode = cssResult.outputFiles[0].text
 const safeJs = jsCode.replace(/<\/script>/gi, '<\\/script>')
 
+const headBootstrapScript = `(function(){try{var b=window.AndroidBridge;if(!b)return;var r=document.documentElement;r.classList.add('android-host');if(typeof b.getInitialBootstrapJson==='function'){var raw=b.getInitialBootstrapJson();if(raw){var cfg=JSON.parse(raw);window.__KORI_BOOTSTRAP__=cfg;if(cfg.loading){r.setAttribute('data-loading','true');}else{r.removeAttribute('data-loading');}var t=cfg.theme;if(t){if(typeof t.darkMode==='boolean'){r.classList.toggle('dark',t.darkMode);}var s=r.style;if(t.backgroundColor)s.setProperty('--bg',t.backgroundColor);if(t.surfaceColor)s.setProperty('--surface',t.surfaceColor);if(t.surfaceElevatedColor)s.setProperty('--surface-elevated',t.surfaceElevatedColor);if(t.cardColor)s.setProperty('--surface-card',t.cardColor);if(t.textColor)s.setProperty('--text',t.textColor);if(t.secondaryTextColor)s.setProperty('--text-secondary',t.secondaryTextColor);if(t.primaryColor){s.setProperty('--primary',t.primaryColor);var c=t.primaryColor.replace('#','').trim();if(c.length===6){var R=parseInt(c.slice(0,2),16),G=parseInt(c.slice(2,4),16),B=parseInt(c.slice(4,6),16);if(!isNaN(R)&&!isNaN(G)&&!isNaN(B)){s.setProperty('--primary-soft','rgba('+R+','+G+','+B+',0.18)');s.setProperty('--quote-bg','rgba('+R+','+G+','+B+',0.09)');}}}if(t.primaryForegroundColor)s.setProperty('--primary-fg',t.primaryForegroundColor);if(typeof t.fontScale==='number'&&t.fontScale>0.5&&t.fontScale<2.5)s.setProperty('--font-scale',String(t.fontScale));r.setAttribute('data-theme-ready','true');}}}}catch(e){}})();`
+
 const html = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>澄记 · 富文本编辑器</title>
+  <script>${headBootstrapScript}</script>
   <style>${cssCode}</style>
 </head>
 <body>

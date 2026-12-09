@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -168,9 +169,11 @@ fun NoteScreen(
         }
     }
 
-    var isReadView by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(editorState.isDefaultReadingView, editingState.id, editingState.isNewNote) {
-        if (editorState.isDefaultReadingView && editingState.id.isNotEmpty() && !editingState.isNewNote) {
+    var isReadView by rememberSaveable {
+        mutableStateOf(editorState.isDefaultReadingView && !editingState.isNewNote)
+    }
+    LaunchedEffect(editorState.isDefaultReadingView, editingState.isLoaded, editingState.id, editingState.isNewNote) {
+        if (editingState.isLoaded && editorState.isDefaultReadingView && editingState.id.isNotEmpty() && !editingState.isNewNote) {
             isReadView = true
         }
     }
@@ -211,8 +214,8 @@ fun NoteScreen(
 
     // Auto-focus rich editor only when opening a brand-new empty note
     var hasAutoFocusedNewNote by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(editingState.isNewNote, editingState.noteType) {
-        if (editingState.isNewNote && !hasAutoFocusedNewNote && editingState.noteType == NoteType.RICH_TEXT) {
+    LaunchedEffect(editingState.isLoaded, editingState.isNewNote, editingState.noteType) {
+        if (editingState.isLoaded && editingState.isNewNote && !hasAutoFocusedNewNote && editingState.noteType == NoteType.RICH_TEXT) {
             hasAutoFocusedNewNote = true
             focusRichEditorTrigger.value = true
         }
@@ -509,7 +512,7 @@ fun NoteScreen(
             )
         },
         bottomBar = {
-            if (editingState.noteType != NoteType.RICH_TEXT) {
+            if (editingState.isLoaded && editingState.noteType != NoteType.RICH_TEXT) {
                 AdaptiveActionRow(
                     visible = !isReadView && !isSearching,
                     noteType = editingState.noteType,
@@ -523,168 +526,173 @@ fun NoteScreen(
             }
         }
     ) {
-        if (isSearching) {
-            FindAndReplaceField(findAndReplaceState)
+        if (!editingState.isLoaded) {
+            Box(Modifier.fillMaxSize())
         } else {
-            // Xiaomi-style minimalist header: Borderless bold large title + light-gray metadata row with folder tag
-            if (!isReadView || viewModel.titleState.text.isNotEmpty()) {
-                TitleTextField(
-                    state = viewModel.titleState,
-                    readOnly = isReadView,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .padding(top = 2.dp, bottom = 4.dp),
-                    onFocusStateChanged = { isTitleFocused = it },
-                    onDone = {
-                        focusManager.clearFocus()
-                        if (editingState.noteType == NoteType.RICH_TEXT && !isReadView) {
-                            focusRichEditorTrigger.value = true
-                        }
-                    }
-                )
-            }
-
-            // Metadata row: `2026年12月4日 13:53 | 604字` + compact clickable folder tag
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .padding(bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val metaColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
-                if (editingState.isPinned) {
-                    Icon(
-                        imageVector = Icons.Default.PushPin,
-                        contentDescription = null,
-                        tint = NotePinYellow,
+            if (isSearching) {
+                FindAndReplaceField(findAndReplaceState)
+            } else {
+                // Xiaomi-style minimalist header: Borderless bold large title + light-gray metadata row with folder tag
+                if (!isReadView || viewModel.titleState.text.isNotEmpty()) {
+                    TitleTextField(
+                        state = viewModel.titleState,
+                        readOnly = isReadView,
                         modifier = Modifier
-                            .padding(end = 5.dp)
-                            .size(12.dp)
-                            .rotate(42f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp)
+                            .padding(top = 2.dp, bottom = 4.dp),
+                        onFocusStateChanged = { isTitleFocused = it },
+                        onDone = {
+                            focusManager.clearFocus()
+                            if (editingState.noteType == NoteType.RICH_TEXT && !isReadView) {
+                                focusRichEditorTrigger.value = true
+                            }
+                        }
                     )
                 }
 
-                val wordCountText = stringResource(Res.string.word_count_suffix, charCount)
-                val metaText = if (formattedMetaDate.isNotEmpty()) {
-                    "$formattedMetaDate  |  $wordCountText"
-                } else {
-                    wordCountText
-                }
-                Text(
-                    text = metaText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = metaColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(Modifier.width(10.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                // Metadata row: `2026年12月4日 13:53 | 604字` + compact clickable folder tag
+                Row(
                     modifier = Modifier
-                        .widthIn(max = 140.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { showFolderDialog = true }
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
+                    val metaColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f)
+                    if (editingState.isPinned) {
                         Icon(
-                            imageVector = Icons.Outlined.Folder,
+                            imageVector = Icons.Default.PushPin,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                            modifier = Modifier.size(13.dp)
+                            tint = NotePinYellow,
+                            modifier = Modifier
+                                .padding(end = 5.dp)
+                                .size(12.dp)
+                                .rotate(42f)
                         )
-                        Text(
-                            text = folderName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    }
+
+                    val wordCountText = stringResource(Res.string.word_count_suffix, charCount)
+                    val metaText = if (formattedMetaDate.isNotEmpty()) {
+                        "$formattedMetaDate  |  $wordCountText"
+                    } else {
+                        wordCountText
+                    }
+                    Text(
+                        text = metaText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = metaColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(Modifier.width(10.dp))
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .widthIn(max = 140.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showFolderDialog = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Folder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = folderName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        when (editingState.noteType) {
-            NoteType.Drawing -> {
-                DrawingViewer(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .verticalScroll(scrollState)
-                        .clickable { isReadView = !isReadView },
-                    imageBitmap = cachedImageBitmap.value,
-                    uuid = editingState.id
-                )
-            }
+            when (editingState.noteType) {
+                NoteType.Drawing -> {
+                    DrawingViewer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .verticalScroll(scrollState)
+                            .clickable { isReadView = !isReadView },
+                        imageBitmap = cachedImageBitmap.value,
+                        uuid = editingState.id
+                    )
+                }
 
-            NoteType.RICH_TEXT -> {
-                RichTextEditor(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .then(if (isAndroidRichText) Modifier else Modifier.navigationBarsPadding()),
-                    noteId = editingState.id,
-                    textFieldState = viewModel.contentState,
-                    readOnly = isReadView,
-                    toolbarConfigJson = richEditorToolbarConfig,
-                    onToolbarConfigChanged = { viewModel.saveRichEditorToolbarConfig(it) },
-                    printTrigger = printTrigger,
-                    focusTrigger = focusRichEditorTrigger,
-                    blurTrigger = blurRichEditorTrigger,
-                    scrollToTopTrigger = scrollRichEditorToTopTrigger,
-                    openCustomizerTrigger = openRichToolbarCustomizerTrigger,
-                    onEditingStateChanged = { isRichEditorEditing = it }
-                )
-            }
+                NoteType.RICH_TEXT -> {
+                    RichTextEditor(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .then(if (isAndroidRichText) Modifier else Modifier.navigationBarsPadding()),
+                        noteId = editingState.id,
+                        textFieldState = viewModel.contentState,
+                        readOnly = isReadView,
+                        isLoaded = editingState.isLoaded,
+                        toolbarConfigJson = richEditorToolbarConfig,
+                        onToolbarConfigChanged = { viewModel.saveRichEditorToolbarConfig(it) },
+                        printTrigger = printTrigger,
+                        focusTrigger = focusRichEditorTrigger,
+                        blurTrigger = blurRichEditorTrigger,
+                        scrollToTopTrigger = scrollRichEditorToTopTrigger,
+                        openCustomizerTrigger = openRichToolbarCustomizerTrigger,
+                        onEditingStateChanged = { isRichEditorEditing = it }
+                    )
+                }
 
-            else -> {
-                var firstVisibleCharPosition by remember { mutableIntStateOf(0) }
-                AdaptiveEditorViewer(
-                    showDualPane = isWideScreen,
-                    isReadView = isReadView,
-                    defaultEditorWeight = editorState.editorWeight,
-                    onEditorWeightChanged = { viewModel.changeDefaultEditorWeight(it) },
-                    editor = { modifier ->
-                        AdaptiveEditor(
-                            modifier = modifier,
-                            noteType = editingState.noteType,
-                            textFieldState = viewModel.contentState,
-                            scrollState = scrollState,
-                            readOnly = isReadView,
-                            isLineNumberVisible = editorState.isLineNumberVisible,
-                            isLintingEnabled = editorState.isLintingEnabled,
-                            isSyntaxHighlightingEnabled = editorState.isSyntaxHighlightingEnabled,
-                            headerRange = null,
-                            findAndReplaceState = findAndReplaceState,
-                            onScroll = { firstVisibleCharPosition = it }
-                        )
-                    },
-                    viewer = if (editingState.noteType == NoteType.MARKDOWN || editingState.noteType == NoteType.TODO) { modifier ->
-                        AdaptiveViewer(
-                            modifier = modifier,
-                            noteType = editingState.noteType,
-                            textFieldState = viewModel.contentState,
-                            isSheetVisible = showFolderDialog || showMoreMenu,
-                            printTrigger = printTrigger,
-                            firstVisibleCharPosition = firstVisibleCharPosition
-                        )
-                    } else null
-                )
+                else -> {
+                    var firstVisibleCharPosition by remember { mutableIntStateOf(0) }
+                    AdaptiveEditorViewer(
+                        showDualPane = isWideScreen,
+                        isReadView = isReadView,
+                        defaultEditorWeight = editorState.editorWeight,
+                        onEditorWeightChanged = { viewModel.changeDefaultEditorWeight(it) },
+                        editor = { modifier ->
+                            AdaptiveEditor(
+                                modifier = modifier,
+                                noteType = editingState.noteType,
+                                textFieldState = viewModel.contentState,
+                                scrollState = scrollState,
+                                readOnly = isReadView,
+                                isLineNumberVisible = editorState.isLineNumberVisible,
+                                isLintingEnabled = editorState.isLintingEnabled,
+                                isSyntaxHighlightingEnabled = editorState.isSyntaxHighlightingEnabled,
+                                headerRange = null,
+                                findAndReplaceState = findAndReplaceState,
+                                onScroll = { firstVisibleCharPosition = it }
+                            )
+                        },
+                        viewer = if (editingState.noteType == NoteType.MARKDOWN || editingState.noteType == NoteType.TODO) { modifier ->
+                            AdaptiveViewer(
+                                modifier = modifier,
+                                noteType = editingState.noteType,
+                                textFieldState = viewModel.contentState,
+                                isSheetVisible = showFolderDialog || showMoreMenu,
+                                printTrigger = printTrigger,
+                                firstVisibleCharPosition = firstVisibleCharPosition
+                            )
+                        } else null
+                    )
+                }
             }
         }
     }
 
     AnimatedVisibility(
-        visible = editingState.noteType == NoteType.Drawing && !isReadView,
+        visible = editingState.isLoaded && editingState.noteType == NoteType.Drawing && !isReadView,
         enter = scaleIn(initialScale = 0.95f) + slideInVertically { it / 20 } + fadeIn(),
         exit = scaleOut(targetScale = 0.95f) + slideOutVertically { it / 20 } + fadeOut()
     ) {

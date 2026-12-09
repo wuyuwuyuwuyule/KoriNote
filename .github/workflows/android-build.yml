@@ -216,7 +216,7 @@ jobs:
             TAG="$INPUT_TAG"
           else
             SHORT_SHA="${GITHUB_SHA:0:7}"
-            TAG="v1.1.1-${VARIANT}-${SHORT_SHA}"
+            TAG="v1.1.2-${VARIANT}-${SHORT_SHA}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           if [ "$VARIANT" = "release" ]; then

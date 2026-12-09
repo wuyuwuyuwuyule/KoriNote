@@ -13,7 +13,7 @@ import TableRow from '@tiptap/extension-table-row'
 import TableHeader from '@tiptap/extension-table-header'
 import TableCell from '@tiptap/extension-table-cell'
 import Placeholder from '@tiptap/extension-placeholder'
-import { NodeSelection, TextSelection } from '@tiptap/pm/state'
+import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state'
 
 import {
   CustomHorizontalRule,
@@ -40,7 +40,9 @@ import {
 declare const __PREVIEW_MODE__: boolean
 
 interface AndroidBridge {
-  onReady?: () => void
+  getInitialBootstrapJson?: () => string
+  onReady?: (bootstrapId?: string) => void
+  onFirstPaintReady?: () => void
   onContentChanged?: (html: string) => void
   onToolbarConfigChanged?: (configJson: string) => void
   onPickImage?: () => void
@@ -67,10 +69,22 @@ interface EditorTheme {
   customFontUrl?: string
 }
 
+interface EditorBootstrapPayload {
+  bootstrapId?: string
+  theme?: EditorTheme
+  initialHtml?: string
+  readOnly?: boolean
+  toolbarConfigJson?: string
+  loading?: boolean
+}
+
 declare global {
   interface Window {
+    __KORI_BOOTSTRAP__?: EditorBootstrapPayload
     AndroidBridge?: AndroidBridge
     KoriEditor?: {
+      prepareForNote: (bootstrap: EditorBootstrapPayload | string) => void
+      resetForPool: () => void
       setContent: (html: string) => void
       getContent: () => string
       getPlainText: () => string
@@ -150,6 +164,7 @@ let currentBottomInset = 0
 let currentNavInset = 0
 let insetSettleTimer: number | null = null
 let needsCaretCheckOnSettle = false
+let paintSeq = 0
 
 // DOM refs
 const appEl = document.getElementById('app')!
@@ -237,6 +252,7 @@ function applyTheme(theme: EditorTheme) {
     rootStyle.setProperty('--font-scale', String(theme.fontScale))
   }
   applyFontPreference(theme.fontFamily, theme.customFontUrl)
+  document.documentElement.setAttribute('data-theme-ready', 'true')
 }
 
 function applyFontPreference(fontFamily?: string, customFontUrl?: string) {
@@ -1659,9 +1675,245 @@ function setupVisualViewportSync() {
   })
 }
 
+function parseBootstrapPayload(raw: EditorBootstrapPayload | string | undefined): EditorBootstrapPayload | null {
+  if (!raw) return null
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw)
+      return parsed && typeof parsed === 'object' ? (parsed as EditorBootstrapPayload) : null
+    } catch {
+      return null
+    }
+  }
+  return typeof raw === 'object' ? raw : null
+}
+
+function readInitialBootstrap(): EditorBootstrapPayload | null {
+  if (window.__KORI_BOOTSTRAP__) {
+    return window.__KORI_BOOTSTRAP__
+  }
+  try {
+    const raw = window.AndroidBridge?.getInitialBootstrapJson?.()
+    const parsed = parseBootstrapPayload(raw)
+    if (parsed) {
+      window.__KORI_BOOTSTRAP__ = parsed
+      return parsed
+    }
+  } catch {
+    // ignore bridge read errors
+  }
+  return null
+}
+
+function setLoadingAttr(loading: boolean) {
+  if (loading) {
+    document.documentElement.setAttribute('data-loading', 'true')
+  } else {
+    document.documentElement.removeAttribute('data-loading')
+  }
+}
+
+function notifyFirstPaintReady() {
+  const seq = ++paintSeq
+  requestAnimationFrame(() => {
+    if (seq !== paintSeq) return
+    requestAnimationFrame(() => {
+      if (seq !== paintSeq) return
+      window.AndroidBridge?.onFirstPaintReady?.()
+    })
+  })
+}
+
+function ensureTrailingParagraph() {
+  if (!editor) return
+  const lastNode = editor.state.doc.lastChild
+  if (lastNode && lastNode.type.name !== 'paragraph') {
+    const pType = editor.state.schema.nodes.paragraph
+    if (pType) {
+      isApplyingExternalContent = true
+      try {
+        const tr = editor.state.tr
+          .insert(editor.state.doc.content.size, pType.create())
+          .setMeta('addToHistory', false)
+        editor.view.dispatch(tr)
+      } finally {
+        isApplyingExternalContent = false
+      }
+    }
+  }
+}
+
+function replaceDocWithFreshHistory(html: string) {
+  if (!editor) return
+  isApplyingExternalContent = true
+  try {
+    const normalized = html || ''
+    editor.commands.setContent(normalized, false)
+  } finally {
+    isApplyingExternalContent = false
+  }
+  ensureTrailingParagraph()
+  isApplyingExternalContent = true
+  try {
+    const freshState = EditorState.create({
+      doc: editor.state.doc,
+      plugins: editor.state.plugins,
+    })
+    editor.view.updateState(freshState)
+  } finally {
+    isApplyingExternalContent = false
+  }
+}
+
+function prepareForNote(raw: EditorBootstrapPayload | string) {
+  const payload = parseBootstrapPayload(raw) || {}
+  paintSeq++
+
+  if (contentChangeTimer !== null) {
+    window.clearTimeout(contentChangeTimer)
+    contentChangeTimer = null
+  }
+  if (blurHideTimer !== null) {
+    window.clearTimeout(blurHideTimer)
+    blurHideTimer = null
+  }
+  if (toastTimer !== null) {
+    window.clearTimeout(toastTimer)
+    toastTimer = null
+  }
+  if (toastEl) {
+    toastEl.style.display = 'none'
+  }
+
+  activePanel = null
+  isCustomizerOpen = false
+  renderCustomizerModal()
+  selectedImageInfo = null
+  selectedAttachmentInfo = null
+  isHrSelected = false
+  isEditingActive = __PREVIEW_MODE__ ? true : false
+
+  if (editorScrollEl) {
+    editorScrollEl.scrollTop = 0
+  }
+
+  if (payload.theme) {
+    applyTheme(payload.theme)
+  }
+
+  if (payload.toolbarConfigJson) {
+    try {
+      toolbarConfig = normalizeToolbarConfig(JSON.parse(payload.toolbarConfigJson))
+      saveLocalToolbarConfig(toolbarConfig)
+    } catch {
+      // ignore invalid json
+    }
+  }
+
+  const loading = Boolean(payload.loading)
+  setLoadingAttr(loading)
+
+  isReadOnly = Boolean(payload.readOnly)
+  if (editor) {
+    replaceDocWithFreshHistory(loading ? '' : payload.initialHtml || '')
+    editor.setEditable(!isReadOnly)
+  }
+
+  renderAllToolbarUI()
+
+  if (!loading) {
+    notifyFirstPaintReady()
+  }
+}
+
+function resetForPool() {
+  paintSeq++
+
+  if (contentChangeTimer !== null) {
+    window.clearTimeout(contentChangeTimer)
+    contentChangeTimer = null
+  }
+  if (blurHideTimer !== null) {
+    window.clearTimeout(blurHideTimer)
+    blurHideTimer = null
+  }
+  if (insetSettleTimer !== null) {
+    window.clearTimeout(insetSettleTimer)
+    insetSettleTimer = null
+  }
+  if (toastTimer !== null) {
+    window.clearTimeout(toastTimer)
+    toastTimer = null
+  }
+  if (toastEl) {
+    toastEl.style.display = 'none'
+  }
+
+  if (editor) {
+    ;(editor.view.dom as HTMLElement).blur()
+  }
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur()
+  }
+
+  activePanel = null
+  isCustomizerOpen = false
+  renderCustomizerModal()
+  selectedImageInfo = null
+  selectedAttachmentInfo = null
+  isHrSelected = false
+  isEditingActive = false
+  isReadOnly = false
+
+  currentBottomInset = 0
+  currentNavInset = 0
+  needsCaretCheckOnSettle = false
+  document.documentElement.style.setProperty('--bottom-inset', '0px')
+  document.documentElement.style.setProperty('--nav-inset', '0px')
+  if (editorScrollEl) {
+    editorScrollEl.scrollTop = 0
+    editorScrollEl.style.paddingBottom = ''
+  }
+
+  setLoadingAttr(true)
+
+  if (editor) {
+    replaceDocWithFreshHistory('')
+    editor.setEditable(false)
+  }
+
+  renderAllToolbarUI()
+}
+
 function initEditor() {
   document.documentElement.classList.toggle('android-host', isAndroidHost)
-  applyDarkModeClass(isDarkMode)
+
+  const bootstrap = readInitialBootstrap()
+  const initialLoading = Boolean(bootstrap?.loading)
+
+  if (bootstrap) {
+    setLoadingAttr(initialLoading)
+    if (bootstrap.theme) {
+      applyTheme(bootstrap.theme)
+    } else if (!isAndroidHost) {
+      applyDarkModeClass(isDarkMode)
+      document.documentElement.setAttribute('data-theme-ready', 'true')
+    }
+    if (bootstrap.toolbarConfigJson) {
+      try {
+        toolbarConfig = normalizeToolbarConfig(JSON.parse(bootstrap.toolbarConfigJson))
+        saveLocalToolbarConfig(toolbarConfig)
+      } catch {
+        // ignore invalid json
+      }
+    }
+    isReadOnly = Boolean(bootstrap.readOnly)
+  } else {
+    setLoadingAttr(false)
+    applyDarkModeClass(isDarkMode)
+    document.documentElement.setAttribute('data-theme-ready', 'true')
+  }
+
   buildLayout()
   if (isAndroidHost) {
     window.addEventListener(
@@ -1703,8 +1955,15 @@ function initEditor() {
     renderAllToolbarUI()
   })
 
+  const initialContent = __PREVIEW_MODE__
+    ? PREVIEW_SAMPLE_HTML
+    : initialLoading
+      ? ''
+      : bootstrap?.initialHtml || ''
+
   editor = new Editor({
     element: editorMountEl,
+    editable: !isReadOnly && !initialLoading,
     enableInputRules: false,
     enablePasteRules: false,
     extensions: [
@@ -1743,7 +2002,7 @@ function initEditor() {
         placeholder: '开始记录你的想法…',
       }),
     ],
-    content: __PREVIEW_MODE__ ? PREVIEW_SAMPLE_HTML : '',
+    content: initialContent,
     editorProps: {
       handleDOMEvents: {
         dragstart(_view, event) {
@@ -1857,28 +2116,17 @@ function initEditor() {
     }
   })
 
-  const ensureTrailingParagraph = () => {
-    const lastNode = editor.state.doc.lastChild
-    if (lastNode && lastNode.type.name !== 'paragraph') {
-      const pType = editor.state.schema.nodes.paragraph
-      if (pType) {
-        isApplyingExternalContent = true
-        try {
-          const tr = editor.state.tr
-            .insert(editor.state.doc.content.size, pType.create())
-            .setMeta('addToHistory', false)
-          editor.view.dispatch(tr)
-        } finally {
-          isApplyingExternalContent = false
-        }
-      }
-    }
-  }
-
   ensureTrailingParagraph()
 
   window.KoriEditor = {
+    prepareForNote(bootstrapPayload: EditorBootstrapPayload | string) {
+      prepareForNote(bootstrapPayload)
+    },
+    resetForPool() {
+      resetForPool()
+    },
     setContent(html: string) {
+      setLoadingAttr(false)
       isApplyingExternalContent = true
       try {
         const normalized = html || ''
@@ -1961,7 +2209,10 @@ function initEditor() {
   }
 
   renderAllToolbarUI()
-  window.AndroidBridge?.onReady?.()
+  window.AndroidBridge?.onReady?.(bootstrap?.bootstrapId || '')
+  if (!initialLoading) {
+    notifyFirstPaintReady()
+  }
 }
 
 initEditor()

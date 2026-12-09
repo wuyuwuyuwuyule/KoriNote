@@ -76,38 +76,46 @@ class NoteViewModel(
     private var oNote = NoteEntity()
 
     init {
-        viewModelScope.launch {
-            val savedId = savedStateHandle.get<String>("newId") ?: ""
-            if (route.id.isEmpty() && savedId.isEmpty()) {
-                val resolvedNoteType = NoteType.entries.getOrElse(route.noteType) { NoteType.RICH_TEXT }
-                val initialContent = if (
-                    resolvedNoteType == NoteType.RICH_TEXT &&
-                    route.sharedContentText.isNotEmpty() &&
-                    !looksLikeHtml(route.sharedContentText)
-                ) {
-                    plainTextToHtml(route.sharedContentText)
-                } else {
-                    route.sharedContentText
-                }
-                titleState.setTextAndPlaceCursorAtEnd(route.sharedContentTitle)
-                contentState.setTextAndPlaceCursorAtEnd(initialContent)
-                val currentTime = Clock.System.now().toString()
-                val newId = Uuid.random().toString()
-                savedStateHandle["newId"] = newId
-                _noteEditingState.update {
-                    it.copy(
-                        id = newId,
-                        folderId = route.folderId,
-                        createdAt = currentTime,
-                        updatedAt = currentTime,
-                        noteType = resolvedNoteType,
-                        isNewNote = true
-                    )
-                }
-                oNote = NoteEntity()
+        val savedId = savedStateHandle.get<String>("newId") ?: ""
+        val resolvedRouteNoteType = NoteType.entries.getOrElse(route.noteType) { NoteType.RICH_TEXT }
+        if (route.id.isEmpty() && savedId.isEmpty()) {
+            val initialContent = if (
+                resolvedRouteNoteType == NoteType.RICH_TEXT &&
+                route.sharedContentText.isNotEmpty() &&
+                !looksLikeHtml(route.sharedContentText)
+            ) {
+                plainTextToHtml(route.sharedContentText)
             } else {
-                val id = route.id.ifEmpty { savedId }
-                noteRepository.getNoteById(id)?.let { note ->
+                route.sharedContentText
+            }
+            titleState.setTextAndPlaceCursorAtEnd(route.sharedContentTitle)
+            contentState.setTextAndPlaceCursorAtEnd(initialContent)
+            titleState.undoState.clearHistory()
+            contentState.undoState.clearHistory()
+            val currentTime = Clock.System.now().toString()
+            val newId = Uuid.random().toString()
+            savedStateHandle["newId"] = newId
+            _noteEditingState.value = NoteEditingState(
+                id = newId,
+                folderId = route.folderId,
+                createdAt = currentTime,
+                updatedAt = currentTime,
+                noteType = resolvedRouteNoteType,
+                isNewNote = true,
+                isLoaded = true
+            )
+            oNote = NoteEntity()
+        } else {
+            val id = route.id.ifEmpty { savedId }
+            _noteEditingState.value = NoteEditingState(
+                id = id,
+                noteType = resolvedRouteNoteType,
+                isNewNote = false,
+                isLoaded = false
+            )
+            viewModelScope.launch {
+                val note = noteRepository.getNoteById(id)
+                if (note != null) {
                     titleState.setTextAndPlaceCursorAtEnd(note.title)
                     contentState.setTextAndPlaceCursorAtEnd(note.content)
                     _noteEditingState.update {
@@ -119,14 +127,17 @@ class NoteViewModel(
                             isDeleted = note.isDeleted,
                             folderId = note.folderId,
                             noteType = note.noteType,
-                            isTemplate = note.isTemplate
+                            isTemplate = note.isTemplate,
+                            isLoaded = true
                         )
                     }
                     oNote = note
+                } else {
+                    _noteEditingState.update { it.copy(isLoaded = true) }
                 }
+                titleState.undoState.clearHistory()
+                contentState.undoState.clearHistory()
             }
-            titleState.undoState.clearHistory()
-            contentState.undoState.clearHistory()
         }
     }
 
@@ -147,13 +158,16 @@ class NoteViewModel(
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val snapshots = _noteEditingState.flatMapLatest { noteEditingState ->
-        snapshotRepository.getSnapshotsByNoteIdFlow(noteEditingState.id)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = emptyList()
-    )
+    val snapshots = _noteEditingState
+        .map { it.id }
+        .distinctUntilChanged()
+        .flatMapLatest { noteId ->
+            snapshotRepository.getSnapshotsByNoteIdFlow(noteId)
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
 
     val editorState = combine(
         dataStoreRepository.booleanFlow(Constants.Preferences.SHOW_LINE_NUMBER),
@@ -173,6 +187,10 @@ class NoteViewModel(
         viewModelScope,
         SharingStarted.Eagerly,
         EditorPaneState(
+            isDefaultReadingView = dataStoreRepository.getBoolean(
+                Constants.Preferences.IS_DEFAULT_READING_VIEW,
+                false
+            ),
             editorWeight = dataStoreRepository.getFloat(
                 Constants.Preferences.EDITOR_WEIGHT,
                 0.5f
@@ -303,7 +321,8 @@ class NoteViewModel(
     private val saveScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     fun saveOrUpdateNote() {
-        if (_noteEditingState.value.isDeleted) return
+        val currentState = _noteEditingState.value
+        if (!currentState.isLoaded || currentState.isDeleted) return
         val newNote = NoteEntity(
             id = _noteEditingState.value.id,
             title = titleState.text.toString(),

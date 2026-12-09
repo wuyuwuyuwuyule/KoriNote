@@ -5,27 +5,22 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.OpenableColumns
-import android.view.View
-import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
-import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.text.input.TextFieldState
@@ -42,18 +37,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.webkit.WebViewAssetLoader
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -64,12 +58,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 import kotlin.math.roundToInt
-
-private const val RICH_EDITOR_ENTRY_URL =
-    "https://${WebViewAssetLoader.DEFAULT_DOMAIN}/assets/rich-editor/index.html"
-
-private const val FILES_BASE_URL =
-    "https://${WebViewAssetLoader.DEFAULT_DOMAIN}/files/"
 
 @Serializable
 private data class RichEditorThemePayload(
@@ -88,6 +76,16 @@ private data class RichEditorThemePayload(
 )
 
 @Serializable
+private data class RichEditorBootstrapPayload(
+    val bootstrapId: String,
+    val theme: RichEditorThemePayload,
+    val initialHtml: String,
+    val readOnly: Boolean,
+    val toolbarConfigJson: String,
+    val loading: Boolean
+)
+
+@Serializable
 private data class RichEditorAttachmentPayload(
     val src: String,
     val name: String,
@@ -102,6 +100,31 @@ private fun encodeJsString(value: String): String =
         .replace("\u2028", "\\u2028")
         .replace("\u2029", "\\u2029")
 
+private fun buildThemePayload(
+    styles: RichTextEditorStyles,
+    appConfig: AppConfig
+): RichEditorThemePayload {
+    val customFontUrl = if (appConfig.customFontPath.isNotBlank()) {
+        "$FILES_BASE_URL${appConfig.customFontPath.trimStart('/')}"
+    } else {
+        ""
+    }
+    return RichEditorThemePayload(
+        darkMode = appConfig.darkMode,
+        backgroundColor = styles.backgroundColor,
+        surfaceColor = styles.surfaceColor,
+        surfaceElevatedColor = styles.surfaceElevatedColor,
+        cardColor = styles.cardColor,
+        textColor = styles.textColor,
+        secondaryTextColor = styles.secondaryTextColor,
+        primaryColor = styles.primaryColor,
+        primaryForegroundColor = styles.primaryForegroundColor,
+        fontScale = appConfig.fontScale,
+        fontFamily = appConfig.fontFamily.cssKey,
+        customFontUrl = customFontUrl
+    )
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 actual fun RichTextEditor(
@@ -109,6 +132,7 @@ actual fun RichTextEditor(
     noteId: String,
     textFieldState: TextFieldState,
     readOnly: Boolean,
+    isLoaded: Boolean,
     toolbarConfigJson: String,
     onToolbarConfigChanged: (String) -> Unit,
     printTrigger: MutableState<Boolean>,
@@ -124,19 +148,30 @@ actual fun RichTextEditor(
     val appContext = context.applicationContext
     val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     val latestContext by rememberUpdatedState(context)
     val latestNoteId by rememberUpdatedState(noteId)
     val latestTextFieldState by rememberUpdatedState(textFieldState)
+    val latestReadOnly by rememberUpdatedState(readOnly)
+    val latestIsLoaded by rememberUpdatedState(isLoaded)
+    val latestToolbarConfigJson by rememberUpdatedState(toolbarConfigJson)
+    val latestStyles by rememberUpdatedState(styles)
+    val latestAppConfig by rememberUpdatedState(appConfig)
     val latestOnToolbarConfigChanged by rememberUpdatedState(onToolbarConfigChanged)
     val latestOnEditingStateChanged by rememberUpdatedState(onEditingStateChanged)
 
-    var webView by remember { mutableStateOf<WebView?>(null) }
+    var pooledEntry by remember { mutableStateOf<PooledRichTextWebView?>(null) }
+    val webView = pooledEntry?.webView
     var isEditorReady by remember { mutableStateOf(false) }
+    var isFirstPaintReady by remember { mutableStateOf(false) }
     var clickedImageUrl by remember { mutableStateOf<String?>(null) }
     var lastSyncedHtml by remember { mutableStateOf<String?>(null) }
+    var lastAppliedThemeJson by remember { mutableStateOf<String?>(null) }
+    var lastAppliedReadOnly by remember { mutableStateOf<Boolean?>(null) }
     var lastAppliedToolbarJson by remember { mutableStateOf("") }
+    var activeBootstrapId by remember { mutableStateOf("") }
+    var activeBootstrapJson by remember { mutableStateOf("") }
+    var hasDispatchedNoteBootstrap by remember { mutableStateOf(false) }
     var pendingSaveAsFile by remember { mutableStateOf<File?>(null) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -150,7 +185,7 @@ actual fun RichTextEditor(
             }
             if (imageUrls.isNotEmpty()) {
                 val urlsJson = bridgeJson.encodeToString(imageUrls)
-                webView?.evaluateJavascript(
+                pooledEntry?.webView?.evaluateJavascript(
                     "window.KoriEditor && window.KoriEditor.insertImages($urlsJson);",
                     null
                 )
@@ -169,7 +204,7 @@ actual fun RichTextEditor(
             }
             if (attachments.isNotEmpty()) {
                 val json = bridgeJson.encodeToString(attachments)
-                webView?.evaluateJavascript(
+                pooledEntry?.webView?.evaluateJavascript(
                     "window.KoriEditor && window.KoriEditor.insertAttachments($json);",
                     null
                 )
@@ -201,40 +236,63 @@ actual fun RichTextEditor(
         }
     }
 
-    val jsBridge = remember(appContext) {
-        RichEditorJsBridge(
-            mainHandler = mainHandler,
-            onReadyCallback = {
+    val bridgeCallbacks = remember(appContext) {
+        object : RichEditorBridgeCallbacks {
+            override fun onReady(loadedBootstrapId: String) {
                 isEditorReady = true
-            },
-            onContentChangedCallback = { html ->
+                val wv = pooledEntry?.webView ?: return
+                if (loadedBootstrapId != activeBootstrapId && activeBootstrapJson.isNotEmpty()) {
+                    val encodedBootstrap = encodeJsString(activeBootstrapJson)
+                    wv.evaluateJavascript(
+                        "window.KoriEditor && window.KoriEditor.prepareForNote($encodedBootstrap);",
+                        null
+                    )
+                }
+            }
+
+            override fun onFirstPaintReady() {
+                isFirstPaintReady = true
+                if (latestIsLoaded) {
+                    pooledEntry?.webView?.alpha = 1f
+                }
+            }
+
+            override fun onContentChanged(html: String) {
+                if (!latestIsLoaded) return
                 lastSyncedHtml = html
                 if (latestTextFieldState.text.toString() != html) {
                     latestTextFieldState.setTextAndPlaceCursorAtEnd(html)
                 }
-            },
-            onToolbarConfigChangedCallback = { json ->
-                lastAppliedToolbarJson = json
-                latestOnToolbarConfigChanged(json)
-            },
-            onPickImageCallback = {
+            }
+
+            override fun onToolbarConfigChanged(configJson: String) {
+                lastAppliedToolbarJson = configJson
+                latestOnToolbarConfigChanged(configJson)
+            }
+
+            override fun onPickImage() {
                 photoPickerLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
-            },
-            onPickAttachmentCallback = {
+            }
+
+            override fun onPickAttachment() {
                 attachmentPickerLauncher.launch(arrayOf("*/*"))
-            },
-            onImageClickCallback = { url ->
+            }
+
+            override fun onImageClick(url: String) {
                 clickedImageUrl = url
-            },
-            onLinkClickCallback = { url ->
+            }
+
+            override fun onLinkClick(url: String) {
                 openExternalLink(latestContext, url)
-            },
-            onAttachmentOpenCallback = { src, name, mime ->
+            }
+
+            override fun onAttachmentOpen(src: String, name: String, mime: String) {
                 openInternalAttachment(latestContext, appContext, src, name, mime)
-            },
-            onAttachmentSaveAsCallback = { src, name, _ ->
+            }
+
+            override fun onAttachmentSaveAs(src: String, name: String, mime: String) {
                 val resolved = resolveInternalFileFromUrl(appContext, src)
                 if (resolved != null && resolved.exists()) {
                     pendingSaveAsFile = resolved
@@ -242,62 +300,132 @@ actual fun RichTextEditor(
                 } else {
                     Toast.makeText(appContext, "找不到附件文件", Toast.LENGTH_SHORT).show()
                 }
-            },
-            onEditingStateChangedCallback = { editing ->
+            }
+
+            override fun onEditingStateChanged(editing: Boolean) {
                 latestOnEditingStateChanged(editing)
+            }
+
+            override fun onExternalLinkClick(url: String) {
+                openExternalLink(latestContext, url)
+            }
+
+            override fun onRenderProcessCrash() {
+                isFirstPaintReady = true
+            }
+        }
+    }
+
+    val isWebViewVisible = isLoaded && isFirstPaintReady
+
+    Box(
+        modifier = modifier.background(Color(styles.backgroundColorInt))
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                val initialHtml = if (latestIsLoaded) latestTextFieldState.text.toString() else ""
+                val themePayload = buildThemePayload(latestStyles, latestAppConfig)
+                val themeJson = bridgeJson.encodeToString(themePayload)
+                val bootstrapId = RichTextWebViewPool.nextBootstrapId()
+                val bootstrapJson = bridgeJson.encodeToString(
+                    RichEditorBootstrapPayload(
+                        bootstrapId = bootstrapId,
+                        theme = themePayload,
+                        initialHtml = initialHtml,
+                        readOnly = latestReadOnly,
+                        toolbarConfigJson = latestToolbarConfigJson,
+                        loading = !latestIsLoaded
+                    )
+                )
+
+                activeBootstrapId = bootstrapId
+                activeBootstrapJson = bootstrapJson
+                lastAppliedThemeJson = themeJson
+                lastAppliedReadOnly = latestReadOnly
+                if (latestToolbarConfigJson.isNotBlank()) {
+                    lastAppliedToolbarJson = latestToolbarConfigJson
+                }
+                if (latestIsLoaded) {
+                    lastSyncedHtml = initialHtml
+                    hasDispatchedNoteBootstrap = true
+                }
+
+                val entry = RichTextWebViewPool.acquire(
+                    uiContext = ctx,
+                    backgroundColorInt = latestStyles.backgroundColorInt,
+                    bootstrapJson = bootstrapJson,
+                    callbacks = bridgeCallbacks
+                )
+                pooledEntry = entry
+
+                if (entry.isPageReady) {
+                    isEditorReady = true
+                    val encodedBootstrap = encodeJsString(bootstrapJson)
+                    entry.webView.evaluateJavascript(
+                        "window.KoriEditor && window.KoriEditor.prepareForNote($encodedBootstrap);",
+                        null
+                    )
+                }
+
+                entry.webView
+            },
+            update = { wv ->
+                wv.setBackgroundColor(styles.backgroundColorInt)
+                val targetAlpha = if (isWebViewVisible) 1f else 0f
+                if (wv.alpha != targetAlpha) {
+                    wv.alpha = targetAlpha
+                }
             }
         )
     }
 
-    val webViewClient = remember(appContext) {
-        RichEditorWebViewClient(appContext) { url ->
-            openExternalLink(latestContext, url)
+    // Safety reveal fallback in case an unexpected WebView quirk delays onFirstPaintReady
+    LaunchedEffect(webView, isLoaded, isFirstPaintReady) {
+        if (webView != null && isLoaded && !isFirstPaintReady) {
+            delay(1200L)
+            if (!isFirstPaintReady) {
+                isFirstPaintReady = true
+            }
         }
     }
 
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            WebView(ctx).apply {
-                setBackgroundColor(styles.backgroundColorInt)
-                setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                clipToOutline = true
-                isFocusable = true
-                isFocusableInTouchMode = true
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                isVerticalScrollBarEnabled = false
-                isHorizontalScrollBarEnabled = false
-                overScrollMode = View.OVER_SCROLL_NEVER
-                settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = true
-                    allowFileAccess = false
-                    allowContentAccess = false
-                    loadsImagesAutomatically = true
-                    builtInZoomControls = false
-                    displayZoomControls = false
-                    useWideViewPort = true
-                    loadWithOverviewMode = true
-                    textZoom = 100
-                }
-                addJavascriptInterface(jsBridge, "AndroidBridge")
-                this.webViewClient = webViewClient
-                // Consume IME & navigationBars WindowInsets on WebView so Chromium never
-                // shrinks visualViewport independently before/during the IME animation.
-                ViewCompat.setOnApplyWindowInsetsListener(this) { _, _ ->
-                    WindowInsetsCompat.CONSUMED
-                }
-                webView = this
-                loadUrl(RICH_EDITOR_ENTRY_URL)
-            }
-        },
-        update = { wv ->
-            wv.setBackgroundColor(styles.backgroundColorInt)
+    // If mounted before isLoaded flipped true, dispatch note bootstrap once loaded
+    LaunchedEffect(isLoaded, isEditorReady, pooledEntry) {
+        val entry = pooledEntry ?: return@LaunchedEffect
+        if (!isLoaded || hasDispatchedNoteBootstrap) return@LaunchedEffect
+        val initialHtml = textFieldState.text.toString()
+        val themePayload = buildThemePayload(styles, appConfig)
+        val themeJson = bridgeJson.encodeToString(themePayload)
+        val bootstrapId = RichTextWebViewPool.nextBootstrapId()
+        val bootstrapJson = bridgeJson.encodeToString(
+            RichEditorBootstrapPayload(
+                bootstrapId = bootstrapId,
+                theme = themePayload,
+                initialHtml = initialHtml,
+                readOnly = readOnly,
+                toolbarConfigJson = toolbarConfigJson,
+                loading = false
+            )
+        )
+        activeBootstrapId = bootstrapId
+        activeBootstrapJson = bootstrapJson
+        lastAppliedThemeJson = themeJson
+        lastAppliedReadOnly = readOnly
+        if (toolbarConfigJson.isNotBlank()) {
+            lastAppliedToolbarJson = toolbarConfigJson
         }
-    )
+        lastSyncedHtml = initialHtml
+        hasDispatchedNoteBootstrap = true
+        entry.jsBridge.updateBootstrapJson(bootstrapJson)
+        if (isEditorReady) {
+            val encodedBootstrap = encodeJsString(bootstrapJson)
+            entry.webView.evaluateJavascript(
+                "window.KoriEditor && window.KoriEditor.prepareForNote($encodedBootstrap);",
+                null
+            )
+        }
+    }
 
     RichEditorInsetsBridge(
         webView = webView,
@@ -322,53 +450,35 @@ actual fun RichTextEditor(
 
     DisposableEffect(Unit) {
         onDispose {
-            webView?.let { wv ->
-                wv.removeJavascriptInterface("AndroidBridge")
-                wv.stopLoading()
-                wv.loadUrl("about:blank")
-                wv.clearHistory()
-                wv.destroy()
+            pooledEntry?.let { entry ->
+                RichTextWebViewPool.release(entry)
             }
-            webView = null
+            pooledEntry = null
             isEditorReady = false
+            isFirstPaintReady = false
         }
     }
 
-    // Sync theme, fontScale, fontFamily, and custom local font URL
+    // Sync subsequent theme, fontScale, fontFamily, and custom local font URL changes
     LaunchedEffect(isEditorReady, styles, appConfig, webView) {
         val wv = webView ?: return@LaunchedEffect
         if (!isEditorReady) return@LaunchedEffect
-        val customFontUrl = if (appConfig.customFontPath.isNotBlank()) {
-            "$FILES_BASE_URL${appConfig.customFontPath.trimStart('/')}"
-        } else {
-            ""
-        }
-        val payload = RichEditorThemePayload(
-            darkMode = appConfig.darkMode,
-            backgroundColor = styles.backgroundColor,
-            surfaceColor = styles.surfaceColor,
-            surfaceElevatedColor = styles.surfaceElevatedColor,
-            cardColor = styles.cardColor,
-            textColor = styles.textColor,
-            secondaryTextColor = styles.secondaryTextColor,
-            primaryColor = styles.primaryColor,
-            primaryForegroundColor = styles.primaryForegroundColor,
-            fontScale = appConfig.fontScale,
-            fontFamily = appConfig.fontFamily.cssKey,
-            customFontUrl = customFontUrl
-        )
-        val themeJson = bridgeJson.encodeToString(payload)
+        val themeJson = bridgeJson.encodeToString(buildThemePayload(styles, appConfig))
+        if (themeJson == lastAppliedThemeJson) return@LaunchedEffect
+        lastAppliedThemeJson = themeJson
         wv.evaluateJavascript("window.KoriEditor && window.KoriEditor.setTheme($themeJson);", null)
     }
 
-    // Sync read-only mode
+    // Sync subsequent read-only mode toggles
     LaunchedEffect(isEditorReady, readOnly, webView) {
         val wv = webView ?: return@LaunchedEffect
         if (!isEditorReady) return@LaunchedEffect
+        if (readOnly == lastAppliedReadOnly) return@LaunchedEffect
+        lastAppliedReadOnly = readOnly
         wv.evaluateJavascript("window.KoriEditor && window.KoriEditor.setReadOnly($readOnly);", null)
     }
 
-    // Sync persisted toolbar configuration from DataStore
+    // Sync persisted toolbar configuration changes from DataStore
     LaunchedEffect(isEditorReady, toolbarConfigJson, webView) {
         val wv = webView ?: return@LaunchedEffect
         if (!isEditorReady || toolbarConfigJson.isBlank()) return@LaunchedEffect
@@ -381,10 +491,10 @@ actual fun RichTextEditor(
         )
     }
 
-    // Sync external content updates (initial DB load, snapshot restore) into WebView
-    LaunchedEffect(isEditorReady, webView) {
+    // Sync external content updates (e.g. snapshot restore) into WebView
+    LaunchedEffect(isEditorReady, isLoaded, webView) {
         val wv = webView ?: return@LaunchedEffect
-        if (!isEditorReady) return@LaunchedEffect
+        if (!isEditorReady || !isLoaded) return@LaunchedEffect
         snapshotFlow { textFieldState.text.toString() }
             .collect { currentHtml ->
                 if (lastSyncedHtml == null && currentHtml.isEmpty()) {
@@ -403,8 +513,8 @@ actual fun RichTextEditor(
     }
 
     // Focus trigger (e.g. pressing Next/Done in TitleTextField or creating a new note)
-    LaunchedEffect(focusTrigger.value, isEditorReady, webView) {
-        if (!focusTrigger.value || !isEditorReady) return@LaunchedEffect
+    LaunchedEffect(focusTrigger.value, isEditorReady, isFirstPaintReady, webView) {
+        if (!focusTrigger.value || !isEditorReady || !isFirstPaintReady) return@LaunchedEffect
         webView?.let { wv ->
             wv.requestFocus()
             wv.evaluateJavascript("window.KoriEditor && window.KoriEditor.focusEditor();", null)
@@ -486,110 +596,6 @@ private fun RichEditorInsetsBridge(
                 null
             )
         }
-    }
-}
-
-private class RichEditorJsBridge(
-    private val mainHandler: Handler,
-    private val onReadyCallback: () -> Unit,
-    private val onContentChangedCallback: (String) -> Unit,
-    private val onToolbarConfigChangedCallback: (String) -> Unit,
-    private val onPickImageCallback: () -> Unit,
-    private val onPickAttachmentCallback: () -> Unit,
-    private val onImageClickCallback: (String) -> Unit,
-    private val onLinkClickCallback: (String) -> Unit,
-    private val onAttachmentOpenCallback: (String, String, String) -> Unit,
-    private val onAttachmentSaveAsCallback: (String, String, String) -> Unit,
-    private val onEditingStateChangedCallback: (Boolean) -> Unit
-) {
-    @Suppress("unused")
-    @JavascriptInterface
-    fun onReady() {
-        mainHandler.post { onReadyCallback() }
-    }
-
-    @Suppress("unused")
-    @JavascriptInterface
-    fun onContentChanged(html: String) {
-        mainHandler.post { onContentChangedCallback(html) }
-    }
-
-    @Suppress("unused")
-    @JavascriptInterface
-    fun onToolbarConfigChanged(configJson: String) {
-        mainHandler.post { onToolbarConfigChangedCallback(configJson) }
-    }
-
-    @Suppress("unused")
-    @JavascriptInterface
-    fun onPickImage() {
-        mainHandler.post { onPickImageCallback() }
-    }
-
-    @Suppress("unused")
-    @JavascriptInterface
-    fun onPickAttachment() {
-        mainHandler.post { onPickAttachmentCallback() }
-    }
-
-    @Suppress("unused")
-    @JavascriptInterface
-    fun onImageClick(url: String) {
-        mainHandler.post { onImageClickCallback(url) }
-    }
-
-    @Suppress("unused")
-    @JavascriptInterface
-    fun onLinkClick(url: String) {
-        mainHandler.post { onLinkClickCallback(url) }
-    }
-
-    @Suppress("unused")
-    @JavascriptInterface
-    fun onAttachmentOpen(src: String, name: String, mime: String) {
-        mainHandler.post { onAttachmentOpenCallback(src, name, mime) }
-    }
-
-    @Suppress("unused")
-    @JavascriptInterface
-    fun onAttachmentSaveAs(src: String, name: String, mime: String) {
-        mainHandler.post { onAttachmentSaveAsCallback(src, name, mime) }
-    }
-
-    @Suppress("unused")
-    @JavascriptInterface
-    fun onEditingStateChanged(editing: Boolean) {
-        mainHandler.post { onEditingStateChangedCallback(editing) }
-    }
-}
-
-private class RichEditorWebViewClient(
-    context: Context,
-    private val onExternalLinkClick: (String) -> Unit
-) : WebViewClient() {
-
-    private val assetLoader = WebViewAssetLoader.Builder()
-        .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
-        .addPathHandler(
-            "/files/",
-            WebViewAssetLoader.InternalStoragePathHandler(context, File(context.filesDir, ""))
-        )
-        .build()
-
-    override fun shouldInterceptRequest(
-        view: WebView,
-        request: WebResourceRequest
-    ): WebResourceResponse? {
-        return assetLoader.shouldInterceptRequest(request.url)
-    }
-
-    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-        val url = request.url.toString()
-        if (url.startsWith("https://${WebViewAssetLoader.DEFAULT_DOMAIN}/")) {
-            return false
-        }
-        onExternalLinkClick(url)
-        return true
     }
 }
 

@@ -1,6 +1,7 @@
 package org.yangdai.kori
 
 import android.os.Bundle
+import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -11,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.compose.viewmodel.koinViewModel
+import org.yangdai.kori.presentation.component.note.richtext.RichTextWebViewPool
 import org.yangdai.kori.presentation.navigation.AppNavHost
 import org.yangdai.kori.presentation.screen.LoginOverlayScreen
 import org.yangdai.kori.presentation.screen.main.MainViewModel
@@ -112,6 +114,14 @@ class MainActivity : AppCompatActivity() {
                         }
                     )
                 }
+            }
+        }
+
+        // Pre-warm singleton rich-text WebView only after the first frame draws and main looper is idle
+        window.decorView.post {
+            Looper.myQueue().addIdleHandler {
+                RichTextWebViewPool.warmUp(applicationContext)
+                false
             }
         }
     }

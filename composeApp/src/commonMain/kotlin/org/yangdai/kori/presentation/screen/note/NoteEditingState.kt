@@ -11,5 +11,6 @@ data class NoteEditingState(
     val folderId: String? = null,
     val noteType: NoteType = NoteType.RICH_TEXT,
     val isTemplate: Boolean = false,
-    val isNewNote: Boolean = false
+    val isNewNote: Boolean = false,
+    val isLoaded: Boolean = false
 )

@@ -46,6 +46,7 @@ expect fun RichTextEditor(
     noteId: String,
     textFieldState: TextFieldState,
     readOnly: Boolean,
+    isLoaded: Boolean = true,
     toolbarConfigJson: String,
     onToolbarConfigChanged: (String) -> Unit,
     printTrigger: MutableState<Boolean>,

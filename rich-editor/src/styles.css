@@ -54,7 +54,7 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
-  background: var(--bg);
+  background: transparent;
   color: var(--text);
   font-family: var(--editor-font-family);
   font-size: calc(17.5px * var(--font-scale));
@@ -71,8 +71,14 @@ body {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: transparent;
   overflow: hidden;
+}
+
+html[data-theme-ready="true"],
+html[data-theme-ready="true"] body,
+html[data-theme-ready="true"] #app {
+  background: var(--bg);
 }
 
 /* Preview-only top header */
@@ -165,6 +171,11 @@ body {
   opacity: 0.65;
   pointer-events: none;
   height: 0;
+}
+
+html[data-loading="true"] .ProseMirror p.is-editor-empty:first-child::before {
+  content: none;
+  display: none;
 }
 
 .ProseMirror h1 {

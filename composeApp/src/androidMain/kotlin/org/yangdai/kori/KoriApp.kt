@@ -1,6 +1,7 @@
 package org.yangdai.kori
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Intent
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -12,6 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.koin.android.ext.koin.androidContext
 import org.yangdai.kori.data.di.initKoin
+import org.yangdai.kori.presentation.component.note.richtext.RichTextWebViewPool
 import org.yangdai.kori.presentation.util.Constants
 
 class KoriApp : Application() {
@@ -26,6 +28,22 @@ class KoriApp : Application() {
         appScope.launch {
             registerDynamicShortcuts()
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        @Suppress("DEPRECATION")
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        ) {
+            RichTextWebViewPool.clearIdlePool()
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        RichTextWebViewPool.clearIdlePool()
     }
 
     private fun registerDynamicShortcuts() {
