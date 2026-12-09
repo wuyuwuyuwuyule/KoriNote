@@ -5,14 +5,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.ktor.utils.io.charsets.Charsets
-import io.ktor.utils.io.core.toByteArray
 import kfile.PlatformFile
 import kfile.fileName
 import kfile.lastModified
 import kfile.readText
 import kfile.suitableNoteType
-import knet.ai.AI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.IO
@@ -28,12 +25,15 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
 import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.entity.FolderEntity
@@ -47,7 +47,8 @@ import org.yangdai.kori.domain.repository.SnapshotRepository
 import org.yangdai.kori.domain.sort.FolderSortType
 import org.yangdai.kori.domain.sort.NoteSortType
 import org.yangdai.kori.presentation.component.main.DrawerItem
-import org.yangdai.kori.presentation.screen.settings.AiPaneState
+import org.yangdai.kori.presentation.component.main.card.NoteCardUiModel
+import org.yangdai.kori.presentation.component.main.card.toCardUiModel
 import org.yangdai.kori.presentation.screen.settings.AppColor
 import org.yangdai.kori.presentation.screen.settings.AppFontFamily
 import org.yangdai.kori.presentation.screen.settings.AppTheme
@@ -106,24 +107,6 @@ class MainViewModel(
         .stringSetFlow(Constants.Preferences.SEARCH_HISTORY)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptySet())
 
-    // 计数
-    val activeNotesCount = noteRepository.getActiveNotesCount()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
-
-    val uncategorizedNotesCount = noteRepository.getUncategorizedNotesCount()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
-
-    val trashNotesCount = noteRepository.getTrashNotesCount()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
-
-    val templateNotesCount = noteRepository.getTemplatesCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 0)
-
-    // 获取最近访问的文件列表
-    val recentFiles = dataStoreRepository.stringSetFlow(Constants.Preferences.RECENT_FILES)
-        .map { it.toList() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
-
     // 排序相关
     var noteSortType by mutableStateOf(NoteSortType.UPDATE_TIME_DESC)
         private set
@@ -143,6 +126,82 @@ class MainViewModel(
             started = SharingStarted.Eagerly,
             initialValue = emptyList()
         )
+
+    // Pre-computed card models mapped incrementally off the main thread
+    private var lastCardCacheDay: LocalDate? = null
+    private var cardModelCache = HashMap<NoteEntity, NoteCardUiModel>()
+
+    private fun mapNotesToCardUiModels(notes: List<NoteEntity>): List<NoteCardUiModel> {
+        if (notes.isEmpty()) return emptyList()
+        val tz = TimeZone.currentSystemDefault()
+        val today = Clock.System.now().toLocalDateTime(tz).date
+        val previousCache = if (lastCardCacheDay == today) cardModelCache else HashMap()
+        val nextCache = HashMap<NoteEntity, NoteCardUiModel>(notes.size)
+        val result = ArrayList<NoteCardUiModel>(notes.size)
+        for (note in notes) {
+            val cached = previousCache[note]
+            val model = cached ?: note.toCardUiModel(tz = tz, today = today)
+            nextCache[note] = model
+            result.add(model)
+        }
+        lastCardCacheDay = today
+        cardModelCache = nextCache
+        return result
+    }
+
+    val allNoteCards: StateFlow<List<NoteCardUiModel>> = allNotes
+        .map { notes -> mapNotesToCardUiModels(notes) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
+
+    val noteCardsByFolderId: StateFlow<Map<String?, List<NoteCardUiModel>>> = allNoteCards
+        .map { cards -> cards.groupBy { it.folderId } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyMap()
+        )
+
+    val uncategorizedNoteCards: StateFlow<List<NoteCardUiModel>> = allNoteCards
+        .map { cards -> cards.filter { it.folderId == null } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    // 计数（active/uncategorized 直接从 allNotes 派生，避免冷启动额外并发查库）
+    val activeNotesCount: StateFlow<Int> = allNotes
+        .map { it.size }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    val uncategorizedNotesCount: StateFlow<Int> = allNotes
+        .map { notes -> notes.count { it.folderId == null } }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    val pinnedNoteIds: StateFlow<Set<String>> = allNotes
+        .map { notes -> notes.asSequence().filter { it.isPinned }.map { it.id }.toSet() }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptySet())
+
+    val trashNotesCount: StateFlow<Int> = noteRepository.getTrashNotesCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 0)
+
+    val templateNotesCount = noteRepository.getTemplatesCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 0)
+
+    // 获取最近访问的文件列表
+    val recentFiles = dataStoreRepository.stringSetFlow(Constants.Preferences.RECENT_FILES)
+        .map { it.toList() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val searchResults: StateFlow<List<NoteEntity>> = combine(
@@ -172,14 +231,19 @@ class MainViewModel(
         initialValue = emptyList()
     )
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val uncategorizedNotes: StateFlow<List<NoteEntity>> = _noteSortTypeFlow
-        .flatMapLatest { sortType ->
-            noteRepository.getUncategorizedNotes(sortType)
+    val searchResultCards: StateFlow<List<NoteCardUiModel>> = searchResults
+        .map { notes ->
+            if (notes.isEmpty()) emptyList()
+            else {
+                val tz = TimeZone.currentSystemDefault()
+                val today = Clock.System.now().toLocalDateTime(tz).date
+                notes.map { it.toCardUiModel(tz = tz, today = today) }
+            }
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
+            started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = emptyList()
         )
 
@@ -195,11 +259,11 @@ class MainViewModel(
         )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val trashNotes: StateFlow<Pair<List<NoteEntity>, String>> = _noteSortTypeFlow
+    val trashNotes: StateFlow<Pair<List<NoteCardUiModel>, String>> = _noteSortTypeFlow
         .flatMapLatest { sortType ->
             noteRepository.getNotesInTrash(sortType)
                 .map { notes: List<NoteEntity> ->
-                    val totalBytes = notes.sumOf { it.content.toByteArray(Charsets.UTF_8).size }
+                    val totalBytes = notes.sumOf { it.content.encodeToByteArray().size }
                     val sizeString = when {
                         totalBytes == 0 -> ""
                         totalBytes < 1024 -> "$totalBytes B"
@@ -213,8 +277,12 @@ class MainViewModel(
                             "${(round(mb * 100) / 100)} MB"
                         }
                     }
-                    Pair(notes, sizeString)
+                    val tz = TimeZone.currentSystemDefault()
+                    val today = Clock.System.now().toLocalDateTime(tz).date
+                    val cards = notes.map { it.toCardUiModel(tz = tz, today = today) }
+                    Pair(cards, sizeString)
                 }
+                .flowOn(Dispatchers.Default)
         }
         .stateIn(
             scope = viewModelScope,
@@ -244,26 +312,21 @@ class MainViewModel(
         )
 
     init {
-        @OptIn(ExperimentalCoroutinesApi::class)
         viewModelScope.launch {
-            _folderSortTypeFlow
-                .flatMapLatest { sortType ->
-                    folderRepository.getFoldersWithNoteCounts(sortType)
-                }
-                .collect { folders ->
-                    val current = _currentDrawerItem.value
-                    if (current is DrawerItem.Folder) {
-                        val matched = folders.firstOrNull { it.folder.id == current.folder.id }?.folder
-                        if (matched != null) {
-                            if (matched != current.folder) {
-                                _currentDrawerItem.value = DrawerItem.Folder(matched)
-                            }
-                        } else {
-                            _currentDrawerItem.value = DrawerItem.AllNotes
-                            _currentFolderId.value = null
+            foldersWithNoteCounts.collect { folders ->
+                val current = _currentDrawerItem.value
+                if (current is DrawerItem.Folder) {
+                    val matched = folders.firstOrNull { it.folder.id == current.folder.id }?.folder
+                    if (matched != null) {
+                        if (matched != current.folder) {
+                            _currentDrawerItem.value = DrawerItem.Folder(matched)
                         }
+                    } else {
+                        _currentDrawerItem.value = DrawerItem.AllNotes
+                        _currentFolderId.value = null
                     }
                 }
+            }
         }
     }
 
@@ -368,13 +431,14 @@ class MainViewModel(
         }
     }
 
-    fun pinNotes(noteIds: Set<String>) {
+    fun setNotesPinned(noteIds: Set<String>, pinned: Boolean) {
         viewModelScope.launch {
             noteIds.forEach { noteId ->
                 val note = noteRepository.getNoteById(noteId)
                 note?.let {
-                    val updatedNote = it.copy(isPinned = true)
-                    noteRepository.updateNote(updatedNote)
+                    if (it.isPinned != pinned) {
+                        noteRepository.updateNote(it.copy(isPinned = pinned))
+                    }
                 }
             }
         }
@@ -569,16 +633,6 @@ class MainViewModel(
             clipOverflow = clipOverflow
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), CardPaneState())
-
-    val aiPaneState = combine(
-        dataStoreRepository.booleanFlow(Constants.Preferences.IS_AI_ENABLED),
-        dataStoreRepository.stringFlow(Constants.Preferences.AI_PROVIDER)
-    ) { isAiEnabled, aiProvider ->
-        AiPaneState(
-            isAiEnabled = isAiEnabled,
-            llmProvider = AI.providers[aiProvider] ?: AI.providers.values.first()
-        )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), AiPaneState())
 
     fun getStringValue(key: String): String = dataStoreRepository.getString(key)
 

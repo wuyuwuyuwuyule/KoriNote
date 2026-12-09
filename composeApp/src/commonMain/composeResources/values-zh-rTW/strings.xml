@@ -220,6 +220,10 @@
         <item quantity="one">已將%1$d個筆記置頂</item>
         <item quantity="other">已將%1$d個筆記置頂</item>
     </plurals>
+    <plurals name="snackbar_unpinned">
+        <item quantity="one">已取消置頂%1$d個筆記</item>
+        <item quantity="other">已取消置頂%1$d個筆記</item>
+    </plurals>
     <plurals name="snackbar_moved_to_trash">
         <item quantity="one">已將%1$d個筆記移至垃圾桶</item>
         <item quantity="other">已將%1$d個筆記移至垃圾桶</item>

@@ -223,6 +223,10 @@
         <item quantity="one">%1$d note pinned</item>
         <item quantity="other">%1$d notes pinned</item>
     </plurals>
+    <plurals name="snackbar_unpinned">
+        <item quantity="one">%1$d note unpinned</item>
+        <item quantity="other">%1$d notes unpinned</item>
+    </plurals>
     <plurals name="snackbar_moved_to_trash">
         <item quantity="one">%1$d note moved to trash</item>
         <item quantity="other">%1$d notes moved to trash</item>

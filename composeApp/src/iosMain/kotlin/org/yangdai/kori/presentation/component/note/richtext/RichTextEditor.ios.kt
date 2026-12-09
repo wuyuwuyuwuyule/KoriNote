@@ -21,6 +21,7 @@ actual fun RichTextEditor(
     isLoaded: Boolean,
     toolbarConfigJson: String,
     onToolbarConfigChanged: (String) -> Unit,
+    controller: RichTextEditorController,
     printTrigger: MutableState<Boolean>,
     focusTrigger: MutableState<Boolean>,
     blurTrigger: MutableState<Boolean>,

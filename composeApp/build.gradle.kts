@@ -53,8 +53,6 @@ kotlin {
 
     sourceSets {
         androidMain.dependencies {
-            implementation("androidx.pdf:pdf-document-service:1.0.0-alpha18")
-            implementation("androidx.pdf:pdf-compose:1.0.0-alpha18")
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.appcompat)
             implementation(libs.androidx.biometric.compose)
@@ -63,6 +61,7 @@ kotlin {
             implementation(libs.androidx.glance)
             implementation(libs.androidx.glance.appwidget)
             implementation(libs.androidx.webkit)
+            implementation(libs.androidx.profileinstaller)
         }
         commonMain.dependencies {
             implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
@@ -81,7 +80,6 @@ kotlin {
             implementation(libs.compose.adaptive.layout)
 
             implementation(libs.androidx.room.runtime)
-            implementation(libs.androidx.room.paging)
             implementation(libs.androidx.dataStore)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.androidx.sqlite.bundled)
@@ -92,8 +90,6 @@ kotlin {
             implementation(libs.koin.compose.viewmodel.navigation)
 
             implementation(libs.coil.compose)
-            implementation(libs.koog.agents)
-            implementation("ai.koog:koog-agents-additions:1.1.1-beta")
             implementation(libs.kotlinx.datetime)
         }
         commonTest.dependencies {
@@ -130,8 +126,8 @@ android {
         applicationId = "io.korinote.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 120
-        versionName = "1.2.0"
+        versionCode = 121
+        versionName = "1.2.1"
     }
     splits {
         abi {
@@ -161,44 +157,10 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "META-INF/INDEX.LIST"
-            /*
-            6 files found with path 'META-INF/INDEX.LIST' from inputs:
- - io.netty:netty-handler:4.1.118.Final/netty-handler-4.1.118.Final.jar
- - io.netty:netty-transport-native-unix-common:4.1.118.Final/netty-transport-native-unix-common-4.1.118.Final.jar
- - io.netty:netty-codec:4.1.118.Final/netty-codec-4.1.118.Final.jar
- - io.netty:netty-transport:4.1.118.Final/netty-transport-4.1.118.Final.jar
- - io.netty:netty-resolver:4.1.118.Final/netty-resolver-4.1.118.Final.jar
- - io.netty:netty-buffer:4.1.118.Final/netty-buffer-4.1.118.Final.jar
-Adding a packaging block may help, please refer to
-https://developer.android.com/reference/tools/gradle-api/com/android/build/api/dsl/Packaging
-for more information
-             */
-            excludes += "META-INF/io.netty.versions.properties"
-            /*
-            7 files found with path 'META-INF/io.netty.versions.properties' from inputs:
- - io.netty:netty-handler:4.1.118.Final/netty-handler-4.1.118.Final.jar
- - io.netty:netty-transport-native-unix-common:4.1.118.Final/netty-transport-native-unix-common-4.1.118.Final.jar
- - io.netty:netty-codec:4.1.118.Final/netty-codec-4.1.118.Final.jar
- - io.netty:netty-transport:4.1.118.Final/netty-transport-4.1.118.Final.jar
- - io.netty:netty-resolver:4.1.118.Final/netty-resolver-4.1.118.Final.jar
- - io.netty:netty-buffer:4.1.118.Final/netty-buffer-4.1.118.Final.jar
- - io.netty:netty-common:4.1.118.Final/netty-common-4.1.118.Final.jar
-Adding a packaging block may help, please refer to
-https://developer.android.com/reference/tools/gradle-api/com/android/build/api/dsl/Packaging
-for more information
-             */
             excludes += "META-INF/DEPENDENCIES"
-            /*
-            Execution failed for task ':composeApp:mergeDebugJavaResource'.
-> A failure occurred while executing com.android.build.gradle.internal.tasks.MergeJavaResWorkAction
-   > 3 files found with path 'META-INF/DEPENDENCIES' from inputs:
-      - org.apache.httpcomponents.client5:httpclient5:5.5/httpclient5-5.5.jar
-      - org.apache.httpcomponents.core5:httpcore5-h2:5.3.4/httpcore5-h2-5.3.4.jar
-      - org.apache.httpcomponents.core5:httpcore5:5.3.4/httpcore5-5.3.4.jar
-     Adding a packaging block may help, please refer to
-     https://developer.android.com/reference/tools/gradle-api/com/android/build/api/dsl/Packaging
-     for more information
-             */
+            excludes += "DebugProbesKt.bin"
+            excludes += "kotlin-tooling-metadata.json"
+            excludes += "org/fusesource/jansi/**"
         }
     }
     signingConfigs {
@@ -313,7 +275,7 @@ compose.desktop {
                 TargetFormat.Rpm
             )
             packageName = "KoriNote"
-            packageVersion = "1.2.0"
+            packageVersion = "1.2.1"
             description = "KoriNote - Offline Rich-Text Note-Taking App"
             licenseFile.set(rootProject.file("LICENSE.txt"))
         }

@@ -1,0 +1,33 @@
+# KoriNote startup & home-list ART Baseline Profile rules
+# Installed on-device via androidx.profileinstaller for faster cold start and first scroll
+Lorg/yangdai/kori/KoriApp;
+HSPLorg/yangdai/kori/KoriApp;->onCreate()V
+Lorg/yangdai/kori/MainActivity;
+HSPLorg/yangdai/kori/MainActivity;->onCreate(Landroid/os/Bundle;)V
+Lorg/yangdai/kori/data/di/AppModuleKt;
+Lorg/yangdai/kori/data/di/AppModule_androidKt;
+Lorg/yangdai/kori/data/local/AppDatabase;
+Lorg/yangdai/kori/data/local/DatabaseKt;
+Lorg/yangdai/kori/data/local/entity/NoteEntity;
+Lorg/yangdai/kori/data/local/entity/FolderEntity;
+Lorg/yangdai/kori/data/local/entity/NoteType;
+Lorg/yangdai/kori/presentation/navigation/AppNavHost_androidKt;
+Lorg/yangdai/kori/presentation/theme/ThemeKt;
+Lorg/yangdai/kori/presentation/theme/Theme_androidKt;
+Lorg/yangdai/kori/presentation/screen/main/MainViewModel;
+Lorg/yangdai/kori/presentation/screen/main/MainScreenKt;
+Lorg/yangdai/kori/presentation/component/main/AdaptiveNavigationDrawerLayoutKt;
+Lorg/yangdai/kori/presentation/component/main/FolderFilterBarKt;
+Lorg/yangdai/kori/presentation/component/main/MainScreenContentKt;
+Lorg/yangdai/kori/presentation/component/main/MainScreenContentPageKt;
+Lorg/yangdai/kori/presentation/component/main/SmartCreateFabKt;
+Lorg/yangdai/kori/presentation/component/main/TopSearchBarKt;
+Lorg/yangdai/kori/presentation/component/main/card/NoteItemKt;
+Lorg/yangdai/kori/presentation/component/main/card/NoteCardUtilsKt;
+Lorg/yangdai/kori/presentation/component/main/card/NoteCardUiModel;
+Lorg/yangdai/kori/presentation/component/main/card/NoteCardThumbnail_androidKt;
+Lorg/yangdai/kori/presentation/component/note/richtext/RichTextHtmlUtilsKt;
+Lorg/yangdai/kori/presentation/component/note/richtext/RichTextWebViewPool;
+Lorg/yangdai/kori/presentation/component/note/richtext/RichTextEditor_androidKt;
+Lorg/yangdai/kori/presentation/screen/note/NoteViewModel;
+Lorg/yangdai/kori/presentation/screen/note/NoteScreenKt;

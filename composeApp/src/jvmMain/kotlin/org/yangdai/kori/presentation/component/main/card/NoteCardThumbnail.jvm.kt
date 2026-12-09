@@ -15,19 +15,21 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.addLastModifiedToFileCacheKey
-import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.koriDirPathString
 import java.io.File
 
 @Composable
 actual fun NoteCardThumbnail(
-    note: NoteEntity,
+    noteId: String,
+    noteType: NoteType,
+    updatedAt: String,
+    firstImageUrl: String?,
     size: Dp,
     modifier: Modifier
 ) {
-    if (note.noteType != NoteType.Drawing) return
-    val imageFile = File("$koriDirPathString/${note.id}/ink.png")
+    if (noteType != NoteType.Drawing) return
+    val imageFile = File("$koriDirPathString/$noteId/ink.png")
     if (!imageFile.exists() || imageFile.length() == 0L) return
 
     val shape = RoundedCornerShape(10.dp)

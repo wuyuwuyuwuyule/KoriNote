@@ -117,12 +117,18 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Pre-warm singleton rich-text WebView only after the first frame draws and main looper is idle
-        window.decorView.post {
-            Looper.myQueue().addIdleHandler {
-                RichTextWebViewPool.warmUp(applicationContext)
-                false
+        // Stagger singleton rich-text WebView warmup after first frame + initial settle window
+        // so Chromium initialization never competes with immediate post-launch scrolling.
+        // If the user opens a note earlier, RichTextWebViewPool.acquire() creates one on demand.
+        window.decorView.postDelayed({
+            if (!isFinishing && !isDestroyed) {
+                Looper.myQueue().addIdleHandler {
+                    if (!isFinishing && !isDestroyed) {
+                        RichTextWebViewPool.warmUp(applicationContext)
+                    }
+                    false
+                }
             }
-        }
+        }, 700L)
     }
 }

@@ -1,6 +1,6 @@
 package org.yangdai.kori.presentation.component.main.card
 
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -8,17 +8,40 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.presentation.component.note.richtext.extractFirstImageUrl
-import org.yangdai.kori.presentation.component.note.richtext.htmlToPlainText
+import org.yangdai.kori.presentation.component.note.richtext.htmlToCardPreviewText
 import kotlin.time.Clock
 import kotlin.time.Instant
 
 private val MARKDOWN_IMAGE_REGEX = Regex("""!\[[^\]]*]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)""")
+
+/**
+ * Immutable, pre-computed display model for a note card on the home / search / trash list.
+ * All HTML stripping, image URL extraction, and relative timestamp formatting happen once
+ * off the main thread so LazyVerticalStaggeredGrid scrolling performs zero regex/parsing work.
+ */
+@Immutable
+data class NoteCardUiModel(
+    val id: String,
+    val noteType: NoteType,
+    val isPinned: Boolean,
+    val folderId: String?,
+    val createdAt: String,
+    val updatedAt: String,
+    val resolvedTitle: String,
+    val resolvedPreview: String,
+    val rawFormattedLines: String,
+    val firstImageUrl: String?,
+    val hasImage: Boolean,
+    val createdTimeLabel: String,
+    val updatedTimeLabel: String
+)
 
 /**
  * Extracts the first image URL from a note's content (HTML `<img>` or Markdown `![]()`).
@@ -39,7 +62,7 @@ fun extractFirstNoteImageUrl(note: NoteEntity): String? {
  */
 fun extractCardPlainLines(note: NoteEntity): List<String> {
     val rawPlain = when (note.noteType) {
-        NoteType.RICH_TEXT -> htmlToPlainText(note.content)
+        NoteType.RICH_TEXT -> htmlToCardPreviewText(note.content)
         NoteType.Drawing -> ""
         else -> note.content
     }
@@ -69,6 +92,48 @@ fun resolveCardTitleAndPreview(note: NoteEntity): Pair<String, String> {
         return derivedTitle to preview
     }
     return "" to ""
+}
+
+/**
+ * Converts a [NoteEntity] to a pre-computed [NoteCardUiModel].
+ */
+fun NoteEntity.toCardUiModel(
+    tz: TimeZone = TimeZone.currentSystemDefault(),
+    today: LocalDate = Clock.System.now().toLocalDateTime(tz).date
+): NoteCardUiModel {
+    val (resolvedTitle, resolvedPreview) = resolveCardTitleAndPreview(this)
+    val firstImageUrl = extractFirstNoteImageUrl(this)
+    val rawFormattedLines = if (noteType == NoteType.MARKDOWN || noteType == NoteType.TODO) {
+        val lines = content.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val trimmed = if (title.isBlank()) lines.drop(1) else lines
+        trimmed.take(4).joinToString("\n")
+    } else {
+        ""
+    }
+    val createdTimeLabel = parseInstantOrNull(createdAt)
+        ?.let { formatRelativeInstant(it, tz, today) }
+        .orEmpty()
+    val updatedTimeLabel = parseInstantOrNull(updatedAt)
+        ?.let { formatRelativeInstant(it, tz, today) }
+        .orEmpty()
+
+    return NoteCardUiModel(
+        id = id,
+        noteType = noteType,
+        isPinned = isPinned,
+        folderId = folderId,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        resolvedTitle = resolvedTitle,
+        resolvedPreview = resolvedPreview,
+        rawFormattedLines = rawFormattedLines,
+        firstImageUrl = firstImageUrl,
+        hasImage = firstImageUrl != null,
+        createdTimeLabel = createdTimeLabel,
+        updatedTimeLabel = updatedTimeLabel
+    )
 }
 
 /**
@@ -141,14 +206,13 @@ private fun DayOfWeek.chineseWeekday(): String = when (this) {
  * - Earlier this year: M月d日 时段h:mm
  * - Other year: yyyy年M月d日 时段h:mm
  */
-@Composable
-fun formatRelativeInstant(instant: Instant): String {
-    val tz = TimeZone.currentSystemDefault()
-    val now = Clock.System.now()
+fun formatRelativeInstant(
+    instant: Instant,
+    tz: TimeZone = TimeZone.currentSystemDefault(),
+    today: LocalDate = Clock.System.now().toLocalDateTime(tz).date
+): String {
     val targetDateTime = instant.toLocalDateTime(tz)
-    val nowDateTime = now.toLocalDateTime(tz)
     val targetDate = targetDateTime.date
-    val today = nowDateTime.date
 
     val periodTime = formatChinesePeriodTime(targetDateTime.time.hour, targetDateTime.time.minute)
 

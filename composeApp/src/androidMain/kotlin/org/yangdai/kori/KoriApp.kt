@@ -2,7 +2,9 @@ package org.yangdai.kori
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.Intent
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -26,7 +28,7 @@ class KoriApp : Application() {
         }
 
         appScope.launch {
-            registerDynamicShortcuts()
+            registerDynamicShortcutsIfNeeded()
         }
     }
 
@@ -44,6 +46,26 @@ class KoriApp : Application() {
     override fun onLowMemory() {
         super.onLowMemory()
         RichTextWebViewPool.clearIdlePool()
+    }
+
+    private fun registerDynamicShortcutsIfNeeded() {
+        val prefs = getSharedPreferences("kori_startup_cache", Context.MODE_PRIVATE)
+        val currentVersionCode = runCatching {
+            PackageInfoCompat.getLongVersionCode(packageManager.getPackageInfo(packageName, 0))
+        }.getOrDefault(-1L)
+        val savedVersionCode = prefs.getLong("shortcuts_version_code", -2L)
+        val existingShortcuts = runCatching {
+            ShortcutManagerCompat.getDynamicShortcuts(applicationContext)
+        }.getOrDefault(emptyList())
+
+        if (savedVersionCode == currentVersionCode && existingShortcuts.size >= 4) {
+            return
+        }
+
+        registerDynamicShortcuts()
+        if (currentVersionCode > 0L) {
+            prefs.edit().putLong("shortcuts_version_code", currentVersionCode).apply()
+        }
     }
 
     private fun registerDynamicShortcuts() {

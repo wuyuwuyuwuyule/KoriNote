@@ -8,7 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -41,7 +40,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,8 +48,6 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -104,7 +100,6 @@ interface ActionRowScope {
 
 class ActionRowScopeImpl(
     val showElevation: Boolean,
-    val showAIAssistPlaceholder: Boolean,
     val isTemplate: Boolean
 ) : ActionRowScope {
 
@@ -113,33 +108,13 @@ class ActionRowScopeImpl(
 
     @Composable
     override fun ActionRow(content: @Composable RowScope.() -> Unit) =
-        BoxWithConstraints(
+        Box(
             modifier = Modifier.fillMaxWidth().height(48.dp)
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
             contentAlignment = Alignment.Center
         ) {
-            val density = LocalDensity.current
-            val containerWidth by rememberUpdatedState(constraints.maxWidth)
-            var contentWidth by remember { mutableStateOf(0) }
-            val startPadding by remember(showAIAssistPlaceholder) {
-                derivedStateOf {
-                    if (showAIAssistPlaceholder) {
-                        val availableWidth = containerWidth - contentWidth
-                        if (contentWidth <= 0 || availableWidth <= 0) 52.dp
-                        else {
-                            with(density) {
-                                val startWidth = (availableWidth / 2f).toDp()
-                                if (startWidth < 52.dp) 52.dp - startWidth
-                                else 0.dp
-                            }
-                        }
-                    } else 0.dp
-                }
-            }
             Row(
                 modifier = Modifier
-                    .onSizeChanged { contentWidth = it.width }
-                    .padding(start = startPadding)
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -276,7 +251,6 @@ private fun AdaptiveActionRowLayout(
     noteType: NoteType,
     scrollState: ScrollState,
     textFieldState: TextFieldState,
-    showAIAssistPlaceholder: Boolean,
     isTemplate: Boolean,
     onEditorRowAction: (Action) -> Unit
 ) {
@@ -291,8 +265,8 @@ private fun AdaptiveActionRowLayout(
         label = "ActionRowColorAnimation"
     )
 
-    val scope = remember(showElevation, showAIAssistPlaceholder, isTemplate) {
-        ActionRowScopeImpl(showElevation, showAIAssistPlaceholder, isTemplate)
+    val scope = remember(showElevation, isTemplate) {
+        ActionRowScopeImpl(showElevation, isTemplate)
     }
 
     Column(Modifier.fillMaxWidth().background(color).navigationBarsPadding()) {
@@ -321,7 +295,6 @@ fun AdaptiveActionRow(
     noteId: String,
     scrollState: ScrollState,
     contentState: TextFieldState,
-    showAIAssistPlaceholder: Boolean,
     isTemplate: Boolean = false,
     onTemplatesAction: () -> Unit = {}
 ) {
@@ -336,7 +309,6 @@ fun AdaptiveActionRow(
         noteType = noteType,
         scrollState = scrollState,
         textFieldState = contentState,
-        showAIAssistPlaceholder = showAIAssistPlaceholder && noteType != NoteType.PLAIN_TEXT,
         isTemplate = isTemplate
     ) { action ->
         when (action) {

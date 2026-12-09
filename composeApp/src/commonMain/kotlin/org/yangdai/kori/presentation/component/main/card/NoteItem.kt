@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.drawing
@@ -51,11 +53,20 @@ import kori.composeapp.generated.resources.pinned
 import kori.composeapp.generated.resources.todo_text
 import kori.composeapp.generated.resources.untitled_note
 import org.jetbrains.compose.resources.stringResource
+import org.yangdai.kori.currentPlatformInfo
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
+import org.yangdai.kori.isDesktop
 import org.yangdai.kori.presentation.screen.settings.CardSize
 import org.yangdai.kori.presentation.theme.LocalAppConfig
 
+private val NoteCardShape = RoundedCornerShape(16.dp)
+private val PinGoldColor = Color(0xFFF5A623)
+private val SelectionFloatAnimSpec = tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
+private val SelectionColorAnimSpec = tween<Color>(durationMillis = 200, easing = FastOutSlowInEasing)
+private val SelectionDpAnimSpec = tween<Dp>(durationMillis = 200, easing = FastOutSlowInEasing)
+
+@Immutable
 data class NoteItemProperties(
     val showCreatedTime: Boolean = false,
     val cardSize: CardSize = CardSize.DEFAULT,
@@ -65,7 +76,7 @@ data class NoteItemProperties(
 @Composable
 fun LazyStaggeredGridItemScope.NoteItem(
     keyword: String,
-    note: NoteEntity,
+    note: NoteCardUiModel,
     noteItemProperties: NoteItemProperties,
     isSelected: Boolean,
     isSelectionMode: Boolean,
@@ -95,15 +106,35 @@ fun NoteCard(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null
 ) {
+    val uiModel = remember(note) { note.toCardUiModel() }
+    NoteCard(
+        note = uiModel,
+        noteItemProperties = noteItemProperties,
+        modifier = modifier,
+        keyword = keyword,
+        isSelected = isSelected,
+        isSelectionMode = isSelectionMode,
+        onClick = onClick,
+        onLongClick = onLongClick
+    )
+}
+
+@Composable
+fun NoteCard(
+    note: NoteCardUiModel,
+    noteItemProperties: NoteItemProperties,
+    modifier: Modifier = Modifier,
+    keyword: String = "",
+    isSelected: Boolean = false,
+    isSelectionMode: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null
+) {
     val isDark = LocalAppConfig.current.darkMode
-    val cardShape = RoundedCornerShape(16.dp)
-    val selectionAnimSpec = remember { tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing) }
-    val colorAnimSpec = remember { tween<Color>(durationMillis = 200, easing = FastOutSlowInEasing) }
-    val dpAnimSpec = remember { tween<androidx.compose.ui.unit.Dp>(durationMillis = 200, easing = FastOutSlowInEasing) }
 
     val selectionProgress by animateFloatAsState(
         targetValue = if (isSelectionMode) 1f else 0f,
-        animationSpec = selectionAnimSpec,
+        animationSpec = SelectionFloatAnimSpec,
         label = "noteSelectionProgress"
     )
     // Preserve last checked state during exit fade-out so the selected card doesn't flash-uncheck mid-animation
@@ -130,29 +161,28 @@ fun NoteCard(
 
     val containerColor by animateColorAsState(
         targetValue = targetContainerColor,
-        animationSpec = colorAnimSpec,
+        animationSpec = SelectionColorAnimSpec,
         label = "noteContainerColor"
     )
     val borderColor by animateColorAsState(
         targetValue = targetBorderColor,
-        animationSpec = colorAnimSpec,
+        animationSpec = SelectionColorAnimSpec,
         label = "noteBorderColor"
     )
     val borderWidth by animateDpAsState(
         targetValue = targetBorderWidth,
-        animationSpec = dpAnimSpec,
+        animationSpec = SelectionDpAnimSpec,
         label = "noteBorderWidth"
     )
     val border = if (borderWidth > 0.05.dp) BorderStroke(borderWidth, borderColor) else null
 
     val interactiveModifier = if (onClick != null || onLongClick != null) {
-        Modifier
-            .combinedClickable(
-                onClick = { onClick?.invoke() },
-                onLongClick = { onLongClick?.invoke() }
-            )
-            .pointerInput(onLongClick) {
-                if (onLongClick == null) return@pointerInput
+        val baseClickable = Modifier.combinedClickable(
+            onClick = { onClick?.invoke() },
+            onLongClick = { onLongClick?.invoke() }
+        )
+        if (currentPlatformInfo.isDesktop() && onLongClick != null) {
+            baseClickable.pointerInput(onLongClick) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
@@ -163,13 +193,16 @@ fun NoteCard(
                     }
                 }
             }
+        } else {
+            baseClickable
+        }
     } else {
         Modifier
     }
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = cardShape,
+        shape = NoteCardShape,
         colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = border
@@ -207,86 +240,91 @@ fun NoteCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                val (resolvedTitle, resolvedPreview) = remember(
-                    note.id,
-                    note.title,
-                    note.content,
-                    note.noteType
-                ) {
-                    resolveCardTitleAndPreview(note)
-                }
-                val hasImage = remember(note.id, note.noteType, note.content) {
-                    extractFirstNoteImageUrl(note) != null
-                }
                 val highlightColor = MaterialTheme.colorScheme.primaryContainer
 
                 val displayTitle = when {
-                    resolvedTitle.isNotBlank() -> resolvedTitle
+                    note.resolvedTitle.isNotBlank() -> note.resolvedTitle
                     note.noteType == NoteType.Drawing -> stringResource(Res.string.drawing)
-                    hasImage -> stringResource(Res.string.image_note)
+                    note.hasImage -> stringResource(Res.string.image_note)
                     else -> stringResource(Res.string.untitled_note)
                 }
-                val titleColor = if (resolvedTitle.isNotBlank()) {
+                val titleColor = if (note.resolvedTitle.isNotBlank()) {
                     MaterialTheme.colorScheme.onSurface
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 }
 
-                Text(
-                    text = buildHighlightedAnnotatedString(displayTitle, keyword, highlightColor),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (keyword.isBlank()) {
+                    Text(
+                        text = displayTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    val highlightedTitle = remember(displayTitle, keyword, highlightColor) {
+                        buildHighlightedAnnotatedString(displayTitle, keyword, highlightColor)
+                    }
+                    Text(
+                        text = highlightedTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
                 if (noteItemProperties.cardSize != CardSize.TITLE_ONLY && note.noteType != NoteType.Drawing) {
                     val maxPreviewLines = if (noteItemProperties.cardSize == CardSize.DEFAULT) 2 else 1
                     val overflow = if (noteItemProperties.clipOverflow) TextOverflow.Clip else TextOverflow.Ellipsis
 
-                    if (resolvedPreview.isNotBlank()) {
-                        val previewText = when (note.noteType) {
-                            NoteType.MARKDOWN -> {
-                                val rawLines = remember(note.id, note.title, note.content) {
-                                    val lines = note.content.lineSequence()
-                                        .map { it.trim() }
-                                        .filter { it.isNotEmpty() }
-                                    val trimmed = if (note.title.isBlank()) lines.drop(1) else lines
-                                    trimmed.take(4).joinToString("\n")
+                    if (note.resolvedPreview.isNotBlank()) {
+                        if (keyword.isBlank() && note.noteType != NoteType.MARKDOWN && note.noteType != NoteType.TODO) {
+                            Text(
+                                text = note.resolvedPreview,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = maxPreviewLines,
+                                overflow = overflow
+                            )
+                        } else {
+                            val previewText = when (note.noteType) {
+                                NoteType.MARKDOWN -> {
+                                    if (keyword.isNotBlank()) {
+                                        remember(note.resolvedPreview, keyword, highlightColor) {
+                                            buildHighlightedAnnotatedString(note.resolvedPreview, keyword, highlightColor)
+                                        }
+                                    } else {
+                                        buildMarkdownAnnotatedString(note.rawFormattedLines)
+                                    }
                                 }
-                                if (keyword.isNotBlank()) {
-                                    buildHighlightedAnnotatedString(resolvedPreview, keyword, highlightColor)
-                                } else {
-                                    buildMarkdownAnnotatedString(rawLines)
+
+                                NoteType.TODO -> {
+                                    if (keyword.isNotBlank()) {
+                                        remember(note.resolvedPreview, keyword, highlightColor) {
+                                            buildHighlightedAnnotatedString(note.resolvedPreview, keyword, highlightColor)
+                                        }
+                                    } else {
+                                        buildTodoAnnotatedString(note.rawFormattedLines)
+                                    }
+                                }
+
+                                else -> remember(note.resolvedPreview, keyword, highlightColor) {
+                                    buildHighlightedAnnotatedString(note.resolvedPreview, keyword, highlightColor)
                                 }
                             }
 
-                            NoteType.TODO -> {
-                                val rawLines = remember(note.id, note.title, note.content) {
-                                    val lines = note.content.lineSequence()
-                                        .map { it.trim() }
-                                        .filter { it.isNotEmpty() }
-                                    val trimmed = if (note.title.isBlank()) lines.drop(1) else lines
-                                    trimmed.take(4).joinToString("\n")
-                                }
-                                if (keyword.isNotBlank()) {
-                                    buildHighlightedAnnotatedString(resolvedPreview, keyword, highlightColor)
-                                } else {
-                                    buildTodoAnnotatedString(rawLines)
-                                }
-                            }
-
-                            else -> buildHighlightedAnnotatedString(resolvedPreview, keyword, highlightColor)
+                            Text(
+                                text = previewText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = maxPreviewLines,
+                                overflow = overflow
+                            )
                         }
-
-                        Text(
-                            text = previewText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = maxPreviewLines,
-                            overflow = overflow
-                        )
                     }
                 }
 
@@ -300,18 +338,17 @@ fun NoteCard(
                     val dotColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
 
                     if (note.isPinned) {
-                        val pinGold = Color(0xFFF5A623)
                         Icon(
                             imageVector = Icons.Default.PushPin,
                             contentDescription = null,
-                            tint = pinGold,
+                            tint = PinGoldColor,
                             modifier = Modifier.size(12.dp).rotate(42f)
                         )
                         Text(
                             text = stringResource(Res.string.pinned),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
-                            color = pinGold,
+                            color = PinGoldColor,
                             maxLines = 1
                         )
                         Text(
@@ -321,10 +358,11 @@ fun NoteCard(
                         )
                     }
 
-                    val instant = parseInstantOrNull(
-                        if (noteItemProperties.showCreatedTime) note.createdAt else note.updatedAt
-                    )
-                    val timeLabel = instant?.let { formatRelativeInstant(it) }.orEmpty()
+                    val timeLabel = if (noteItemProperties.showCreatedTime) {
+                        note.createdTimeLabel
+                    } else {
+                        note.updatedTimeLabel
+                    }
                     if (timeLabel.isNotEmpty()) {
                         Text(
                             text = timeLabel,
@@ -360,7 +398,10 @@ fun NoteCard(
 
             if (noteItemProperties.cardSize != CardSize.TITLE_ONLY) {
                 NoteCardThumbnail(
-                    note = note,
+                    noteId = note.id,
+                    noteType = note.noteType,
+                    updatedAt = note.updatedAt,
+                    firstImageUrl = note.firstImageUrl,
                     size = if (noteItemProperties.cardSize == CardSize.COMPACT) 60.dp else 72.dp,
                     modifier = Modifier.padding(start = 12.dp)
                 )

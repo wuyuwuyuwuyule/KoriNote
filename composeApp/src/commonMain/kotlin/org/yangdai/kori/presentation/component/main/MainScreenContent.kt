@@ -40,15 +40,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -114,7 +115,6 @@ import kori.composeapp.generated.resources.duplicate_24px
 import kori.composeapp.generated.resources.filter_by_date
 import kori.composeapp.generated.resources.move
 import kori.composeapp.generated.resources.pin
-import kori.composeapp.generated.resources.pinboard
 import kori.composeapp.generated.resources.recently_deleted
 import kori.composeapp.generated.resources.restore
 import kori.composeapp.generated.resources.restore_all
@@ -126,8 +126,10 @@ import kori.composeapp.generated.resources.snackbar_moved_to_trash
 import kori.composeapp.generated.resources.snackbar_pinned
 import kori.composeapp.generated.resources.snackbar_restored
 import kori.composeapp.generated.resources.snackbar_restored_all
+import kori.composeapp.generated.resources.snackbar_unpinned
 import kori.composeapp.generated.resources.sort_by
 import kori.composeapp.generated.resources.total
+import kori.composeapp.generated.resources.unpin
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -441,18 +443,36 @@ fun MainScreenContent(
                         },
                         actions = {
                             if (isNotesSection) {
+                                val pinnedNoteIds by viewModel.pinnedNoteIds.collectAsStateWithLifecycle()
+                                val allSelectedPinned by remember(pinnedNoteIds) {
+                                    derivedStateOf {
+                                        selectedNotes.isNotEmpty() && selectedNotes.all { it in pinnedNoteIds }
+                                    }
+                                }
                                 val pinnedStr =
                                     pluralStringResource(
                                         Res.plurals.snackbar_pinned,
                                         selectedNotes.size,
                                         selectedNotes.size
                                     )
+                                val unpinnedStr =
+                                    pluralStringResource(
+                                        Res.plurals.snackbar_unpinned,
+                                        selectedNotes.size,
+                                        selectedNotes.size
+                                    )
                                 TooltipIconButton(
-                                    hint = stringResource(Res.string.pin),
-                                    icon = painterResource(Res.drawable.pinboard),
+                                    hint = stringResource(if (allSelectedPinned) Res.string.unpin else Res.string.pin),
+                                    icon = if (allSelectedPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                    colors = IconButtonDefaults.iconButtonColors(
+                                        contentColor = if (allSelectedPinned) Color(0xFFF5A623) else LocalContentColor.current
+                                    ),
                                     onClick = {
-                                        viewModel.pinNotes(selectedNotes.toSet())
-                                        scope.launch { hostState.showSnackbar(pinnedStr) }
+                                        val targetPinned = !allSelectedPinned
+                                        viewModel.setNotesPinned(selectedNotes.toSet(), targetPinned)
+                                        scope.launch {
+                                            hostState.showSnackbar(if (targetPinned) pinnedStr else unpinnedStr)
+                                        }
                                         selectedNotes.clear()
                                     }
                                 )
@@ -781,9 +801,10 @@ fun MainScreenContent(
                         )
                     }
                 } else {
-                    val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
-                    val uncategorizedNotes by viewModel.uncategorizedNotes.collectAsStateWithLifecycle()
-                    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+                    val allNoteCards by viewModel.allNoteCards.collectAsStateWithLifecycle()
+                    val uncategorizedNoteCards by viewModel.uncategorizedNoteCards.collectAsStateWithLifecycle()
+                    val notesByFolderId by viewModel.noteCardsByFolderId.collectAsStateWithLifecycle()
+                    val searchResultCards by viewModel.searchResultCards.collectAsStateWithLifecycle()
                     val foldersWithNoteCounts by viewModel.foldersWithNoteCounts.collectAsStateWithLifecycle()
 
                     val showSearchRes = (textFieldState.text.isNotBlank() || dateFilter != null) &&
@@ -871,10 +892,6 @@ fun MainScreenContent(
                             }
                     }
 
-                    val notesByFolderId = remember(allNotes) {
-                        allNotes.groupBy { it.folderId }
-                    }
-
                     Column(modifier = Modifier.fillMaxSize()) {
                         if (!showSearchRes) {
                             FolderFilterBar(
@@ -910,7 +927,7 @@ fun MainScreenContent(
                             dateFilter?.let { activeFilter ->
                                 ActiveDateFilterBar(
                                     dateFilter = activeFilter,
-                                    resultCount = searchResults.size,
+                                    resultCount = searchResultCards.size,
                                     onEditClick = { showDateFilterSheet = true },
                                     onClearClick = { viewModel.clearDateFilter() }
                                 )
@@ -920,7 +937,7 @@ fun MainScreenContent(
                                 topPadding = if (dateFilter != null) 6.dp else 12.dp,
                                 keyword = textFieldState.text.toString(),
                                 isFiltered = true,
-                                notes = searchResults,
+                                notes = searchResultCards,
                                 navigateToNote = { navigateToScreen(Screen.Note(it)) },
                                 selectedNotes = selectedNotes,
                                 noteItemProperties = noteItemProperties,
@@ -935,12 +952,12 @@ fun MainScreenContent(
                                     .nestedScroll(drawerPullConnection),
                                 userScrollEnabled = !isSelectionMode &&
                                     (drawerState.isFullyClosed || drawerState.isNestedScrollDragging),
-                                beyondViewportPageCount = 1,
+                                beyondViewportPageCount = 0,
                                 key = { index -> pagerTabs.getOrNull(index)?.id ?: index.toString() }
                             ) { pageIndex ->
                                 val pageNotes = when (val tab = pagerTabs.getOrNull(pageIndex)) {
-                                    DrawerItem.AllNotes, null -> allNotes
-                                    DrawerItem.Uncategorized -> uncategorizedNotes
+                                    DrawerItem.AllNotes, null -> allNoteCards
+                                    DrawerItem.Uncategorized -> uncategorizedNoteCards
                                     is DrawerItem.Folder -> notesByFolderId[tab.folder.id].orEmpty()
                                     else -> emptyList()
                                 }

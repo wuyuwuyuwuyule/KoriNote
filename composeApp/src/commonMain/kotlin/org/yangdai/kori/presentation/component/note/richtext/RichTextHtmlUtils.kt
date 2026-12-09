@@ -45,6 +45,27 @@ fun htmlToPlainText(html: String): String {
         .trim()
 }
 
+/**
+ * Fast bounded HTML-to-plain-text extraction for home-list card previews.
+ * Caps scanning of very large HTML documents at a safe tag boundary while preserving
+ * exact output for normal notes.
+ */
+fun htmlToCardPreviewText(html: String, maxScanChars: Int = 6000): String {
+    if (html.isBlank()) return ""
+    val slice = if (html.length <= maxScanChars) {
+        html
+    } else {
+        val nextTagClose = html.indexOf('>', startIndex = maxScanChars)
+        val endIndex = if (nextTagClose != -1 && nextTagClose - maxScanChars <= 256) {
+            nextTagClose + 1
+        } else {
+            maxScanChars
+        }
+        html.substring(0, endIndex)
+    }
+    return htmlToPlainText(slice)
+}
+
 fun isRichTextEmpty(html: String): Boolean {
     if (html.isBlank()) return true
     if (NON_TEXT_VISUAL_TAG_REGEX.containsMatchIn(html)) return false

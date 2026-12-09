@@ -3,14 +3,10 @@ package org.yangdai.kori.presentation.screen.note
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.ui.text.substring
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
-import knet.ConnectivityObserver
-import knet.ai.AI
-import knet.ai.GenerationResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,7 +34,6 @@ import org.yangdai.kori.domain.repository.FolderRepository
 import org.yangdai.kori.domain.repository.NoteRepository
 import org.yangdai.kori.domain.repository.SnapshotRepository
 import org.yangdai.kori.domain.sort.FolderSortType
-import org.yangdai.kori.presentation.component.note.AIAssistEvent
 import org.yangdai.kori.presentation.component.note.markdown.MarkdownDefaults
 import org.yangdai.kori.presentation.component.note.richtext.htmlToPlainText
 import org.yangdai.kori.presentation.component.note.richtext.isRichTextEmpty
@@ -49,7 +44,6 @@ import org.yangdai.kori.presentation.navigation.UiEvent
 import org.yangdai.kori.presentation.screen.settings.EditorPaneState
 import org.yangdai.kori.presentation.screen.settings.TemplatePaneState
 import org.yangdai.kori.presentation.util.Constants
-import org.yangdai.kori.presentation.util.Constants.LLMConfig.getLLMConfig
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
@@ -60,7 +54,6 @@ class NoteViewModel(
     private val noteRepository: NoteRepository,
     private val snapshotRepository: SnapshotRepository,
     private val dataStoreRepository: DataStoreRepository,
-    connectivityObserver: ConnectivityObserver,
 ) : ViewModel() {
     private val route = savedStateHandle.toRoute<Screen.Note>()
 
@@ -370,55 +363,6 @@ class NoteViewModel(
     fun clearSnapshots() {
         viewModelScope.launch {
             snapshotRepository.deleteSnapshotsByNoteId(_noteEditingState.value.id)
-        }
-    }
-
-    /*----*/
-
-    val showAI = combine(
-        connectivityObserver.observe(),
-        dataStoreRepository.booleanFlow(Constants.Preferences.IS_AI_ENABLED),
-        _noteEditingState.map { it.noteType }.distinctUntilChanged()
-    ) { status, isAiEnabled, noteType ->
-        status == ConnectivityObserver.Status.Connected &&
-            isAiEnabled &&
-            noteType != NoteType.Drawing &&
-            noteType != NoteType.RICH_TEXT
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    private val _isGenerating = MutableStateFlow(false)
-    val isGenerating = _isGenerating.asStateFlow()
-
-    fun onAIAssistEvent(event: AIAssistEvent) {
-        viewModelScope.launch {
-            _isGenerating.update { true }
-            val selection = contentState.selection
-            val selectedText = contentState.text.substring(selection)
-            val llmConfig = dataStoreRepository.getLLMConfig()
-            val response = AI.executePrompt(
-                lLMProvider = llmConfig.provider,
-                baseUrl = llmConfig.baseUrl,
-                model = llmConfig.model,
-                apiKey = llmConfig.apiKey,
-                userInput = when (event) {
-                    AIAssistEvent.Rewrite -> AI.EventPrompt.REWRITE + "\n" + selectedText
-                    AIAssistEvent.Summarize -> AI.EventPrompt.SUMMARIZE + "\n" + selectedText
-                    AIAssistEvent.Elaborate -> AI.EventPrompt.ELABORATE + "\n" + selectedText
-                    AIAssistEvent.Proofread -> AI.EventPrompt.PROOFREAD + "\n" + selectedText
-                    AIAssistEvent.Shorten -> AI.EventPrompt.SHORTEN + "\n" + selectedText
-                    is AIAssistEvent.Generate -> event.prompt
-                },
-                systemPrompt = when (_noteEditingState.value.noteType) {
-                    NoteType.PLAIN_TEXT -> AI.SystemPrompt.PLAIN_TEXT
-                    NoteType.MARKDOWN -> AI.SystemPrompt.MARKDOWN
-                    NoteType.TODO -> AI.SystemPrompt.TODO_TXT
-                    else -> ""
-                }
-            )
-            if (response is GenerationResult.Success) {
-                contentState.edit { replace(selection.min, selection.max, response.text) }
-            }
-            _isGenerating.update { false }
         }
     }
 }

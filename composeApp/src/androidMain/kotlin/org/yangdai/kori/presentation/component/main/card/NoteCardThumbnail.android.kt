@@ -3,17 +3,21 @@ package org.yangdai.kori.presentation.component.main.card
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
+import android.util.LruCache
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.webkit.WebViewAssetLoader
@@ -21,42 +25,73 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.addLastModifiedToFileCacheKey
-import org.yangdai.kori.data.local.entity.NoteEntity
+import coil3.size.Precision
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.yangdai.kori.data.local.entity.NoteType
 import java.io.File
 
 private const val APP_ASSETS_FILES_PREFIX =
     "https://${WebViewAssetLoader.DEFAULT_DOMAIN}/files/"
 
+private val ThumbnailShape = RoundedCornerShape(10.dp)
+private val MissingThumbnailSentinel = Any()
+
+// In-memory LRU cache of resolved thumbnail targets (File / ByteArray / MissingThumbnailSentinel)
+// so LazyVerticalStaggeredGrid scrolling never performs File.exists()/canonicalPath on the main thread.
+private val thumbnailModelCache = LruCache<String, Any>(256)
+
 @Composable
 actual fun NoteCardThumbnail(
-    note: NoteEntity,
+    noteId: String,
+    noteType: NoteType,
+    updatedAt: String,
+    firstImageUrl: String?,
     size: Dp,
     modifier: Modifier
 ) {
-    val context = LocalContext.current.applicationContext
-    val rawUrl = remember(note.id, note.noteType, note.content) {
-        extractFirstNoteImageUrl(note)
-    }
-    val model = remember(note.id, note.updatedAt, note.noteType, rawUrl) {
-        resolveLocalImageModel(context, note, rawUrl)
-    } ?: return
+    if (noteType != NoteType.Drawing && firstImageUrl.isNullOrBlank()) return
 
-    val shape = RoundedCornerShape(10.dp)
+    val context = LocalContext.current.applicationContext
+    val platformContext = LocalPlatformContext.current
+    val targetSizePx = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(1) }
+    val cacheKey = remember(noteId, updatedAt, noteType, firstImageUrl) {
+        "$noteId|$updatedAt|${noteType.ordinal}|${firstImageUrl.orEmpty()}"
+    }
+    val cachedEntry = remember(cacheKey) { thumbnailModelCache.get(cacheKey) }
+    val resolvedEntry by produceState(initialValue = cachedEntry, key1 = cacheKey) {
+        if (value == null) {
+            val resolved = withContext(Dispatchers.IO) {
+                resolveLocalImageModel(context, noteId, noteType, firstImageUrl)
+                    ?: MissingThumbnailSentinel
+            }
+            thumbnailModelCache.put(cacheKey, resolved)
+            value = resolved
+        }
+    }
+
+    val model = resolvedEntry?.takeUnless { it === MissingThumbnailSentinel } ?: return
+
+    val imageRequest = remember(platformContext, model, targetSizePx) {
+        ImageRequest.Builder(platformContext)
+            .data(model)
+            .size(targetSizePx, targetSizePx)
+            .precision(Precision.INEXACT)
+            .addLastModifiedToFileCacheKey(true)
+            .build()
+    }
+
     AsyncImage(
         modifier = modifier
             .size(size)
-            .clip(shape)
+            .clip(ThumbnailShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .border(
                 width = 0.5.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                shape = shape
+                shape = ThumbnailShape
             ),
-        model = ImageRequest.Builder(LocalPlatformContext.current)
-            .data(model)
-            .addLastModifiedToFileCacheKey(true)
-            .build(),
+        model = imageRequest,
         contentScale = ContentScale.Crop,
         contentDescription = null
     )
@@ -64,11 +99,12 @@ actual fun NoteCardThumbnail(
 
 private fun resolveLocalImageModel(
     context: Context,
-    note: NoteEntity,
+    noteId: String,
+    noteType: NoteType,
     rawUrl: String?
 ): Any? {
-    if (note.noteType == NoteType.Drawing) {
-        val inkFile = File(File(context.filesDir, note.id), "ink.png")
+    if (noteType == NoteType.Drawing) {
+        val inkFile = File(File(context.filesDir, noteId), "ink.png")
         return inkFile.takeIf { it.exists() && it.length() > 0L }
     }
 

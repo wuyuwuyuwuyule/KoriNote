@@ -37,6 +37,8 @@ internal interface RichEditorBridgeCallbacks {
     fun onFirstPaintReady()
     fun onContentChanged(html: String)
     fun onToolbarConfigChanged(configJson: String)
+    fun onEditorStateChanged(stateJson: String)
+    fun onEditorContentTapped()
     fun onPickImage()
     fun onPickAttachment()
     fun onImageClick(url: String)
@@ -124,6 +126,28 @@ internal class DelegatingRichEditorJsBridge(
         mainHandler.post {
             if (activeSessionId == capturedSession) {
                 host?.onToolbarConfigChanged(configJson)
+            }
+        }
+    }
+
+    @Suppress("unused")
+    @JavascriptInterface
+    fun onEditorStateChanged(stateJson: String) {
+        val capturedSession = activeSessionId
+        mainHandler.post {
+            if (activeSessionId == capturedSession) {
+                host?.onEditorStateChanged(stateJson)
+            }
+        }
+    }
+
+    @Suppress("unused")
+    @JavascriptInterface
+    fun onEditorContentTapped() {
+        val capturedSession = activeSessionId
+        mainHandler.post {
+            if (activeSessionId == capturedSession) {
+                host?.onEditorContentTapped()
             }
         }
     }

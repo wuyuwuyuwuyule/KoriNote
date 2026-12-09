@@ -49,6 +49,7 @@ expect fun RichTextEditor(
     isLoaded: Boolean = true,
     toolbarConfigJson: String,
     onToolbarConfigChanged: (String) -> Unit,
+    controller: RichTextEditorController = rememberRichTextEditorController(),
     printTrigger: MutableState<Boolean>,
     focusTrigger: MutableState<Boolean> = remember { mutableStateOf(false) },
     blurTrigger: MutableState<Boolean> = remember { mutableStateOf(false) },

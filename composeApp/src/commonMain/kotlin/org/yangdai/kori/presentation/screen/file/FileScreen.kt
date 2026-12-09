@@ -1,8 +1,6 @@
 package org.yangdai.kori.presentation.screen.file
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -56,7 +54,6 @@ import org.yangdai.kori.presentation.component.TooltipIconButton
 import org.yangdai.kori.presentation.component.dialog.NoteTypeDialog
 import org.yangdai.kori.presentation.component.dialog.ShareDialog
 import org.yangdai.kori.presentation.component.dialog.TemplatesBottomSheet
-import org.yangdai.kori.presentation.component.note.AIAssist
 import org.yangdai.kori.presentation.component.note.AdaptiveActionRow
 import org.yangdai.kori.presentation.component.note.AdaptiveEditor
 import org.yangdai.kori.presentation.component.note.AdaptiveEditorViewer
@@ -83,8 +80,6 @@ fun FileScreen(
     val editingState by viewModel.editingState.collectAsStateWithLifecycle()
     val editorState by viewModel.editorState.collectAsStateWithLifecycle()
     val needSave by viewModel.needSave.collectAsStateWithLifecycle()
-    val showAI by viewModel.showAI.collectAsStateWithLifecycle()
-    val isGenerating by viewModel.isGenerating.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         viewModel.uiEventFlow.collect { event ->
@@ -188,7 +183,6 @@ fun FileScreen(
                 noteId = "",
                 scrollState = scrollState,
                 contentState = viewModel.contentState,
-                showAIAssistPlaceholder = showAI,
                 onTemplatesAction = { showTemplatesBottomSheet = true }
             )
         }
@@ -231,17 +225,6 @@ fun FileScreen(
                 } else null
             )
         }
-    }
-
-    AnimatedVisibility(
-        visible = showAI && !isReadView && !isSearching,
-        enter = fadeIn(),
-        exit = fadeOut()
-    ) {
-        AIAssist(
-            isGenerating = isGenerating,
-            isTextSelectionCollapsed = viewModel.contentState.selection.collapsed,
-        ) { viewModel.onAIAssistEvent(it) }
     }
 
     if (showTemplatesBottomSheet) {

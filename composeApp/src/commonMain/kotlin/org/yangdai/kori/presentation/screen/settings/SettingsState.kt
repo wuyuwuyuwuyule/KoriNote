@@ -1,6 +1,5 @@
 package org.yangdai.kori.presentation.screen.settings
 
-import ai.koog.prompt.llm.LLMProvider
 import androidx.compose.runtime.Immutable
 import org.yangdai.kori.data.local.entity.NoteType
 
@@ -16,6 +15,7 @@ enum class AppFontFamily(private val value: Int, val cssKey: String) {
     }
 }
 
+@Immutable
 data class StylePaneState(
     val theme: AppTheme = AppTheme.SYSTEM,
     val color: AppColor = AppColor.DYNAMIC,
@@ -26,6 +26,7 @@ data class StylePaneState(
     val customFontName: String = ""
 )
 
+@Immutable
 data class SecurityPaneState(
     val isScreenProtected: Boolean = false,
     val password: String = "",
@@ -34,6 +35,7 @@ data class SecurityPaneState(
     val keepScreenOn: Boolean = false
 )
 
+@Immutable
 data class EditorPaneState(
     val isLineNumberVisible: Boolean = false,
     val isLintingEnabled: Boolean = false,
@@ -43,20 +45,16 @@ data class EditorPaneState(
     val defaultNoteType: NoteType = NoteType.RICH_TEXT
 )
 
+@Immutable
 data class TemplatePaneState(
     val dateFormatter: String = "",
     val timeFormatter: String = ""
 )
 
+@Immutable
 data class CardPaneState(
     val cardSize: CardSize = CardSize.DEFAULT,
     val clipOverflow: Boolean = false
-)
-
-@Immutable
-data class AiPaneState(
-    val isAiEnabled: Boolean = false,
-    val llmProvider: LLMProvider = LLMProvider.Google
 )
 
 enum class CardSize(private val value: Int) {

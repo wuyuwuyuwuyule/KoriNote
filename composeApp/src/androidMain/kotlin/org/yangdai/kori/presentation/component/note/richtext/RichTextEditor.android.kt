@@ -48,6 +48,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -93,6 +94,19 @@ private data class RichEditorAttachmentPayload(
     val mime: String
 )
 
+@Serializable
+private data class RichEditorJsCommandPayload(
+    val type: String,
+    val tool: String? = null,
+    val level: Int? = null,
+    val color: String? = null,
+    val align: String? = null,
+    val action: String? = null,
+    val url: String? = null,
+    val text: String? = null,
+    val scale: Int? = null
+)
+
 private val bridgeJson = Json { encodeDefaults = true }
 
 private fun encodeJsString(value: String): String =
@@ -135,6 +149,7 @@ actual fun RichTextEditor(
     isLoaded: Boolean,
     toolbarConfigJson: String,
     onToolbarConfigChanged: (String) -> Unit,
+    controller: RichTextEditorController,
     printTrigger: MutableState<Boolean>,
     focusTrigger: MutableState<Boolean>,
     blurTrigger: MutableState<Boolean>,
@@ -155,6 +170,7 @@ actual fun RichTextEditor(
     val latestReadOnly by rememberUpdatedState(readOnly)
     val latestIsLoaded by rememberUpdatedState(isLoaded)
     val latestToolbarConfigJson by rememberUpdatedState(toolbarConfigJson)
+    val latestController by rememberUpdatedState(controller)
     val latestStyles by rememberUpdatedState(styles)
     val latestAppConfig by rememberUpdatedState(appConfig)
     val latestOnToolbarConfigChanged by rememberUpdatedState(onToolbarConfigChanged)
@@ -270,6 +286,14 @@ actual fun RichTextEditor(
                 latestOnToolbarConfigChanged(configJson)
             }
 
+            override fun onEditorStateChanged(stateJson: String) {
+                latestController.updateStateFromJson(stateJson)
+            }
+
+            override fun onEditorContentTapped() {
+                latestController.onContentTapped()
+            }
+
             override fun onPickImage() {
                 photoPickerLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -303,6 +327,7 @@ actual fun RichTextEditor(
             }
 
             override fun onEditingStateChanged(editing: Boolean) {
+                latestController.isEditing = editing
                 latestOnEditingStateChanged(editing)
             }
 
@@ -429,8 +454,166 @@ actual fun RichTextEditor(
 
     RichEditorInsetsBridge(
         webView = webView,
-        isEditorReady = isEditorReady
+        isEditorReady = isEditorReady,
+        controller = controller
     )
+
+    DisposableEffect(controller, appContext, activity) {
+        val sendJsCommand: (RichEditorJsCommandPayload, Boolean) -> Unit = { payload, ensureViewFocus ->
+            val wv = pooledEntry?.webView
+            if (wv != null && isEditorReady) {
+                if (ensureViewFocus) {
+                    latestController.isEditing = true
+                    wv.requestFocus()
+                }
+                val encoded = encodeJsString(bridgeJson.encodeToString(payload))
+                wv.evaluateJavascript(
+                    "window.KoriEditor && window.KoriEditor.execCommand($encoded);",
+                    null
+                )
+            }
+        }
+        controller.commandHandler = { command ->
+            when (command) {
+                is RichEditorCommand.ExecTool -> sendJsCommand(
+                    RichEditorJsCommandPayload(type = "tool", tool = command.tool.id),
+                    false
+                )
+
+                is RichEditorCommand.SetHeading -> sendJsCommand(
+                    RichEditorJsCommandPayload(type = "heading", level = command.level),
+                    false
+                )
+
+                is RichEditorCommand.SetTextColor -> sendJsCommand(
+                    RichEditorJsCommandPayload(type = "textColor", color = command.cssColor),
+                    false
+                )
+
+                is RichEditorCommand.SetHighlightColor -> sendJsCommand(
+                    RichEditorJsCommandPayload(type = "highlight", color = command.cssColor),
+                    false
+                )
+
+                is RichEditorCommand.SetAlign -> sendJsCommand(
+                    RichEditorJsCommandPayload(type = "align", align = command.align),
+                    false
+                )
+
+                is RichEditorCommand.ApplyLink -> sendJsCommand(
+                    RichEditorJsCommandPayload(
+                        type = "link",
+                        action = "apply",
+                        url = command.url,
+                        text = command.text
+                    ),
+                    true
+                )
+
+                RichEditorCommand.UnsetLink -> sendJsCommand(
+                    RichEditorJsCommandPayload(type = "link", action = "unset"),
+                    true
+                )
+
+                is RichEditorCommand.SetImageScale -> sendJsCommand(
+                    RichEditorJsCommandPayload(type = "imageScale", scale = command.scale),
+                    false
+                )
+
+                RichEditorCommand.DeleteSelection -> sendJsCommand(
+                    RichEditorJsCommandPayload(type = "deleteSelection"),
+                    false
+                )
+
+                is RichEditorCommand.TableAction -> sendJsCommand(
+                    RichEditorJsCommandPayload(type = "table", action = command.action),
+                    false
+                )
+
+                RichEditorCommand.PickImage -> {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }
+
+                RichEditorCommand.PickAttachment -> {
+                    attachmentPickerLauncher.launch(arrayOf("*/*"))
+                }
+
+                is RichEditorCommand.OpenImageViewer -> {
+                    clickedImageUrl = command.url
+                }
+
+                is RichEditorCommand.OpenLink -> {
+                    openExternalLink(latestContext, command.url)
+                }
+
+                is RichEditorCommand.OpenAttachment -> {
+                    openInternalAttachment(
+                        latestContext,
+                        appContext,
+                        command.src,
+                        command.name,
+                        command.mime
+                    )
+                }
+
+                is RichEditorCommand.SaveAttachmentAs -> {
+                    val resolved = resolveInternalFileFromUrl(appContext, command.src)
+                    if (resolved != null && resolved.exists()) {
+                        pendingSaveAsFile = resolved
+                        saveAttachmentAsLauncher.launch(command.name.ifBlank { resolved.name })
+                    } else {
+                        Toast.makeText(appContext, "找不到附件文件", Toast.LENGTH_SHORT).show()
+                    }
+                }
+
+                RichEditorCommand.FocusEditor -> {
+                    pooledEntry?.webView?.let { wv ->
+                        if (isEditorReady && !latestReadOnly) {
+                            latestController.isEditing = true
+                            wv.requestFocus()
+                            wv.evaluateJavascript(
+                                "window.KoriEditor && window.KoriEditor.focusEditor();",
+                                null
+                            )
+                        }
+                    }
+                }
+
+                RichEditorCommand.BlurEditor -> {
+                    pooledEntry?.webView?.let { wv ->
+                        if (isEditorReady) {
+                            wv.evaluateJavascript(
+                                "window.KoriEditor && window.KoriEditor.blurEditor();",
+                                null
+                            )
+                        }
+                        wv.clearFocus()
+                        val imm = wv.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                        imm?.hideSoftInputFromWindow(wv.windowToken, 0)
+                    }
+                }
+
+                RichEditorCommand.ScrollToTop -> {
+                    if (isEditorReady) {
+                        pooledEntry?.webView?.evaluateJavascript(
+                            "window.KoriEditor && window.KoriEditor.scrollToTop();",
+                            null
+                        )
+                    }
+                }
+
+                RichEditorCommand.PrintPdf -> {
+                    pooledEntry?.webView?.let { createRichTextPrintJob(it, activity) }
+                }
+            }
+        }
+        onDispose {
+            controller.commandHandler = null
+            controller.resetSessionState()
+        }
+    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, webView) {
@@ -570,23 +753,32 @@ actual fun RichTextEditor(
 @Composable
 private fun RichEditorInsetsBridge(
     webView: WebView?,
-    isEditorReady: Boolean
+    isEditorReady: Boolean,
+    controller: RichTextEditorController
 ) {
     val density = LocalDensity.current
     val imeInsets = WindowInsets.ime
     val navBarInsets = WindowInsets.navigationBars
 
-    LaunchedEffect(webView, isEditorReady, density) {
+    LaunchedEffect(webView, isEditorReady, density, controller) {
         val wv = webView ?: return@LaunchedEffect
         if (!isEditorReady) return@LaunchedEffect
         var lastBottomPx = -1
         var lastNavPx = -1
+        var hasDispatchedInitial = false
         snapshotFlow {
             val imePx = imeInsets.getBottom(density)
             val navPx = navBarInsets.getBottom(density)
-            Pair(maxOf(imePx, navPx), navPx)
-        }.collect { (bottomPx, navPx) ->
-            if (bottomPx == lastBottomPx && navPx == lastNavPx) return@collect
+            val barPx = controller.bottomBarOcclusionPx
+            Pair(maxOf(barPx, imePx, navPx), navPx)
+        }.collectLatest { (bottomPx, navPx) ->
+            if (bottomPx == lastBottomPx && navPx == lastNavPx) return@collectLatest
+            // Wait briefly for IME / panel animations to settle so WebView isn't
+            // interrupted during 60/120fps native toolbar motion.
+            if (hasDispatchedInitial) {
+                delay(70L)
+            }
+            hasDispatchedInitial = true
             lastBottomPx = bottomPx
             lastNavPx = navPx
             val bottomCss = ((bottomPx * 100f) / density.density).roundToInt() / 100f

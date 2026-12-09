@@ -60,7 +60,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -128,13 +130,18 @@ import org.yangdai.kori.presentation.component.note.drawing.InkScreen
 import org.yangdai.kori.presentation.component.note.drawing.rememberDrawState
 import org.yangdai.kori.presentation.component.note.rememberFindAndReplaceState
 import org.yangdai.kori.presentation.component.note.richtext.RichTextEditor
+import org.yangdai.kori.presentation.component.note.richtext.RichTextToolbarDock
+import org.yangdai.kori.presentation.component.note.richtext.RichToolbarConfig
+import org.yangdai.kori.presentation.component.note.richtext.RichToolbarCustomizerSheet
 import org.yangdai.kori.presentation.component.note.richtext.htmlToPlainText
+import org.yangdai.kori.presentation.component.note.richtext.rememberRichTextEditorController
 import org.yangdai.kori.presentation.navigation.Screen
 import org.yangdai.kori.presentation.navigation.UiEvent
 import org.yangdai.kori.presentation.util.rememberIsScreenWidthExpanded
 
 private val NotePinYellow = Color(0xFFF5A623)
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun NoteScreen(
     viewModel: NoteViewModel = koinViewModel(),
@@ -206,6 +213,17 @@ fun NoteScreen(
     val blurRichEditorTrigger = remember { mutableStateOf(false) }
     val scrollRichEditorToTopTrigger = remember { mutableStateOf(false) }
     val openRichToolbarCustomizerTrigger = remember { mutableStateOf(false) }
+    val richEditorController = rememberRichTextEditorController()
+    var showRichToolbarCustomizer by remember { mutableStateOf(false) }
+    var localRichToolbarConfig by remember {
+        mutableStateOf(RichToolbarConfig.parse(richEditorToolbarConfig))
+    }
+    LaunchedEffect(richEditorToolbarConfig) {
+        val parsed = RichToolbarConfig.parse(richEditorToolbarConfig)
+        if (parsed != localRichToolbarConfig) {
+            localRichToolbarConfig = parsed
+        }
+    }
     val cachedImageBitmap = remember { mutableStateOf<ImageBitmap?>(null) }
 
     // Auto-focus rich editor only when opening a brand-new empty note
@@ -220,8 +238,15 @@ fun NoteScreen(
     LaunchedEffect(isReadView) {
         if (isReadView) {
             focusManager.clearFocus()
+            richEditorController.closePanel()
             blurRichEditorTrigger.value = true
             isSearching = false
+        }
+    }
+
+    LaunchedEffect(isTitleFocused) {
+        if (isTitleFocused) {
+            richEditorController.closePanel()
         }
     }
 
@@ -248,6 +273,18 @@ fun NoteScreen(
     val isAndroidRichText =
         currentPlatformInfo.operatingSystem == OS.ANDROID && editingState.noteType == NoteType.RICH_TEXT
 
+    BackHandler(enabled = isAndroidRichText && richEditorController.activePanel != null) {
+        richEditorController.closePanel()
+    }
+
+    val shouldShowRichToolbar = isAndroidRichText &&
+        editingState.isLoaded &&
+        !isReadView &&
+        !isTitleFocused &&
+        (richEditorController.isEditing ||
+            richEditorController.activePanel != null ||
+            richEditorController.toolbarState.hasContextSelection)
+
     EditorScaffold(
         modifier = Modifier.onPreviewKeyEvent { keyEvent ->
             if (keyEvent.type == KeyEventType.KeyDown && keyEvent.isCtrlPressed) {
@@ -264,6 +301,7 @@ fun NoteScreen(
             } else false
         },
         applyImePadding = !isAndroidRichText,
+        overlayBottomBar = isAndroidRichText,
         topBar = {
             SingleRowTopAppBar(
                 modifier = Modifier.pointerInput(editingState.noteType) {
@@ -294,6 +332,7 @@ fun NoteScreen(
                             icon = Icons.Default.Check,
                             onClick = {
                                 focusManager.clearFocus()
+                                richEditorController.closePanel()
                                 blurRichEditorTrigger.value = true
                                 viewModel.saveOrUpdateNote()
                             }
@@ -414,7 +453,12 @@ fun NoteScreen(
                                     },
                                     onClick = {
                                         showMoreMenu = false
-                                        openRichToolbarCustomizerTrigger.value = true
+                                        if (isAndroidRichText) {
+                                            richEditorController.closePanel()
+                                            showRichToolbarCustomizer = true
+                                        } else {
+                                            openRichToolbarCustomizerTrigger.value = true
+                                        }
                                     }
                                 )
                             }
@@ -492,14 +536,21 @@ fun NoteScreen(
             )
         },
         bottomBar = {
-            if (editingState.isLoaded && editingState.noteType != NoteType.RICH_TEXT) {
+            if (isAndroidRichText) {
+                RichTextToolbarDock(
+                    visible = shouldShowRichToolbar,
+                    readOnly = isReadView,
+                    config = localRichToolbarConfig,
+                    controller = richEditorController,
+                    onOpenCustomizer = { showRichToolbarCustomizer = true }
+                )
+            } else if (editingState.isLoaded && editingState.noteType != NoteType.RICH_TEXT) {
                 AdaptiveActionRow(
                     visible = !isReadView && !isSearching,
                     noteType = editingState.noteType,
                     noteId = editingState.id,
                     scrollState = scrollState,
                     contentState = viewModel.contentState,
-                    showAIAssistPlaceholder = false,
                     isTemplate = true,
                     onTemplatesAction = {}
                 )
@@ -624,6 +675,7 @@ fun NoteScreen(
                         isLoaded = editingState.isLoaded,
                         toolbarConfigJson = richEditorToolbarConfig,
                         onToolbarConfigChanged = { viewModel.saveRichEditorToolbarConfig(it) },
+                        controller = richEditorController,
                         printTrigger = printTrigger,
                         focusTrigger = focusRichEditorTrigger,
                         blurTrigger = blurRichEditorTrigger,
@@ -718,6 +770,17 @@ fun NoteScreen(
                 updatedAt = editingState.updatedAt
             ),
             onDismissRequest = { showExportDialog = false }
+        )
+    }
+
+    if (showRichToolbarCustomizer) {
+        RichToolbarCustomizerSheet(
+            config = localRichToolbarConfig,
+            onConfigChanged = { next ->
+                localRichToolbarConfig = next
+                viewModel.saveRichEditorToolbarConfig(next.toJson())
+            },
+            onDismissRequest = { showRichToolbarCustomizer = false }
         )
     }
 

@@ -45,6 +45,8 @@ interface AndroidBridge {
   onFirstPaintReady?: () => void
   onContentChanged?: (html: string) => void
   onToolbarConfigChanged?: (configJson: string) => void
+  onEditorStateChanged?: (stateJson: string) => void
+  onEditorContentTapped?: () => void
   onPickImage?: () => void
   onPickAttachment?: () => void
   onImageClick?: (url: string) => void
@@ -78,6 +80,27 @@ interface EditorBootstrapPayload {
   loading?: boolean
 }
 
+interface RichEditorCommandPayload {
+  type:
+    | 'tool'
+    | 'heading'
+    | 'textColor'
+    | 'highlight'
+    | 'align'
+    | 'link'
+    | 'imageScale'
+    | 'deleteSelection'
+    | 'table'
+  tool?: ToolId
+  level?: number
+  color?: string | null
+  align?: 'left' | 'center' | 'right'
+  action?: string
+  url?: string
+  text?: string
+  scale?: ImageScale
+}
+
 declare global {
   interface Window {
     __KORI_BOOTSTRAP__?: EditorBootstrapPayload
@@ -91,6 +114,7 @@ declare global {
       setReadOnly: (readOnly: boolean) => void
       setTheme: (theme: EditorTheme) => void
       setToolbarConfig: (configJson: string) => void
+      execCommand: (command: RichEditorCommandPayload | string) => void
       insertImage: (url: string, alt?: string) => void
       insertImages: (urls: string[]) => void
       insertAttachments: (files: AttachmentItem[]) => void
@@ -163,22 +187,22 @@ const isAndroidHost = Boolean(window.AndroidBridge)
 let currentBottomInset = 0
 let currentNavInset = 0
 let insetSettleTimer: number | null = null
-let needsCaretCheckOnSettle = false
 let paintSeq = 0
+let lastEmittedToolbarStateJson = ''
 
 // DOM refs
 const appEl = document.getElementById('app')!
 let previewBarEl: HTMLDivElement | null = null
 let editorScrollEl!: HTMLDivElement
 let editorMountEl!: HTMLDivElement
-let toolbarDockEl!: HTMLDivElement
-let contextBarSlotEl!: HTMLDivElement
-let subPanelSlotEl!: HTMLDivElement
-let toolbarScrollEl!: HTMLDivElement
-let moreBtnEl!: HTMLButtonElement
-let modalSlotEl!: HTMLDivElement
-let fileInputEl!: HTMLInputElement
-let attachmentInputEl!: HTMLInputElement
+let toolbarDockEl: HTMLDivElement | null = null
+let contextBarSlotEl: HTMLDivElement | null = null
+let subPanelSlotEl: HTMLDivElement | null = null
+let toolbarScrollEl: HTMLDivElement | null = null
+let moreBtnEl: HTMLButtonElement | null = null
+let modalSlotEl: HTMLDivElement | null = null
+let fileInputEl: HTMLInputElement | null = null
+let attachmentInputEl: HTMLInputElement | null = null
 let toastEl: HTMLDivElement | null = null
 
 function showToast(msg: string) {
@@ -347,6 +371,20 @@ function buildLayout() {
   })
   appEl.appendChild(editorScrollEl)
 
+  // On Android, the entire toolbar, context bars, sub-panels, and customizer are rendered
+  // natively in Jetpack Compose (EditorScaffold.bottomBar) for 60/120fps IME-locked smoothness.
+  if (isAndroidHost) {
+    toolbarDockEl = null
+    contextBarSlotEl = null
+    subPanelSlotEl = null
+    toolbarScrollEl = null
+    moreBtnEl = null
+    modalSlotEl = null
+    fileInputEl = null
+    attachmentInputEl = null
+    return
+  }
+
   toolbarDockEl = document.createElement('div')
   toolbarDockEl.className = 'toolbar-dock'
 
@@ -384,12 +422,12 @@ function buildLayout() {
   modalSlotEl = document.createElement('div')
   appEl.appendChild(modalSlotEl)
 
-  fileInputEl = document.createElement('input')
-  fileInputEl.type = 'file'
-  fileInputEl.accept = 'image/*'
-  fileInputEl.className = 'hidden-file-input'
-  fileInputEl.addEventListener('change', () => {
-    const file = fileInputEl.files?.[0]
+  const imgInput = document.createElement('input')
+  imgInput.type = 'file'
+  imgInput.accept = 'image/*'
+  imgInput.className = 'hidden-file-input'
+  imgInput.addEventListener('change', () => {
+    const file = imgInput.files?.[0]
     if (!file) return
     const reader = new FileReader()
     reader.onload = () => {
@@ -398,16 +436,17 @@ function buildLayout() {
       }
     }
     reader.readAsDataURL(file)
-    fileInputEl.value = ''
+    imgInput.value = ''
   })
-  appEl.appendChild(fileInputEl)
+  fileInputEl = imgInput
+  appEl.appendChild(imgInput)
 
-  attachmentInputEl = document.createElement('input')
-  attachmentInputEl.type = 'file'
-  attachmentInputEl.multiple = true
-  attachmentInputEl.className = 'hidden-file-input'
-  attachmentInputEl.addEventListener('change', () => {
-    const files = Array.from(attachmentInputEl.files || [])
+  const attInput = document.createElement('input')
+  attInput.type = 'file'
+  attInput.multiple = true
+  attInput.className = 'hidden-file-input'
+  attInput.addEventListener('change', () => {
+    const files = Array.from(attInput.files || [])
     if (files.length > 0) {
       insertAttachments(
         files.map((f) => ({
@@ -418,9 +457,10 @@ function buildLayout() {
         }))
       )
     }
-    attachmentInputEl.value = ''
+    attInput.value = ''
   })
-  appEl.appendChild(attachmentInputEl)
+  attachmentInputEl = attInput
+  appEl.appendChild(attInput)
 }
 
 function renderPreviewBar() {
@@ -574,7 +614,7 @@ function executeTool(id: ToolId, fromSecondary = false) {
       if (window.AndroidBridge?.onPickImage) {
         window.AndroidBridge.onPickImage()
       } else {
-        fileInputEl.click()
+        fileInputEl?.click()
       }
       renderAllToolbarUI()
       return
@@ -583,7 +623,7 @@ function executeTool(id: ToolId, fromSecondary = false) {
       if (window.AndroidBridge?.onPickAttachment) {
         window.AndroidBridge.onPickAttachment()
       } else {
-        attachmentInputEl.click()
+        attachmentInputEl?.click()
       }
       renderAllToolbarUI()
       return
@@ -639,6 +679,10 @@ function renderToolIconHtml(id: ToolId): string {
 let lastRenderedPinnedKey = ''
 
 function renderMainToolbar(forceRebuild = false) {
+  if (isAndroidHost || !toolbarScrollEl || !moreBtnEl) {
+    emitEditorState(false)
+    return
+  }
   const pinnedKey = toolbarConfig.pinned.join(',')
   const prevScroll = toolbarScrollEl.scrollLeft
 
@@ -748,6 +792,7 @@ function syncNodeSelectionState() {
 }
 
 function renderContextBar() {
+  if (!contextBarSlotEl) return
   contextBarSlotEl.innerHTML = ''
   if (isReadOnly || !editor) return
 
@@ -985,6 +1030,7 @@ function renderContextBar() {
 }
 
 function renderSubPanel() {
+  if (!subPanelSlotEl) return
   subPanelSlotEl.innerHTML = ''
   if (!activePanel || isReadOnly) return
 
@@ -1288,6 +1334,7 @@ function renderSubPanel() {
 }
 
 function renderCustomizerModal() {
+  if (!modalSlotEl) return
   modalSlotEl.innerHTML = ''
   if (!isCustomizerOpen) return
 
@@ -1493,17 +1540,272 @@ function shouldShowToolbar(): boolean {
   )
 }
 
+function buildEditorToolbarStateJson(): string {
+  if (!editor) {
+    return JSON.stringify({
+      canUndo: false,
+      canRedo: false,
+      headingLevel: 0,
+      bold: false,
+      italic: false,
+      underline: false,
+      strike: false,
+      textColor: null,
+      highlightColor: null,
+      textAlign: 'left',
+      blockquote: false,
+      taskList: false,
+      bulletList: false,
+      orderedList: false,
+      codeBlock: false,
+      inTable: false,
+      inLink: false,
+      linkHref: '',
+      selectedText: '',
+      selectedImage: null,
+      selectedAttachment: null,
+      isHrSelected: false,
+    })
+  }
+
+  let headingLevel = 0
+  if (editor.isActive('heading', { level: 1 })) headingLevel = 1
+  else if (editor.isActive('heading', { level: 2 })) headingLevel = 2
+  else if (editor.isActive('heading', { level: 3 })) headingLevel = 3
+
+  let textAlign: 'left' | 'center' | 'right' = 'left'
+  if (editor.isActive({ textAlign: 'center' })) textAlign = 'center'
+  else if (editor.isActive({ textAlign: 'right' })) textAlign = 'right'
+
+  const { from, to } = editor.state.selection
+  const selectedText = from !== to ? editor.state.doc.textBetween(from, to, ' ').slice(0, 200) : ''
+  const inLink = editor.isActive('link')
+  const linkHref = inLink ? String(editor.getAttributes('link').href || '') : ''
+
+  return JSON.stringify({
+    canUndo: !isReadOnly && editor.can().undo(),
+    canRedo: !isReadOnly && editor.can().redo(),
+    headingLevel,
+    bold: editor.isActive('bold'),
+    italic: editor.isActive('italic'),
+    underline: editor.isActive('underline'),
+    strike: editor.isActive('strike'),
+    textColor: editor.getAttributes('textStyle').color || null,
+    highlightColor: editor.getAttributes('highlight').color || null,
+    textAlign,
+    blockquote: editor.isActive('blockquote'),
+    taskList: editor.isActive('taskList'),
+    bulletList: editor.isActive('bulletList'),
+    orderedList: editor.isActive('orderedList'),
+    codeBlock: editor.isActive('codeBlock'),
+    inTable: editor.isActive('table'),
+    inLink,
+    linkHref,
+    selectedText,
+    selectedImage: selectedImageInfo,
+    selectedAttachment: selectedAttachmentInfo,
+    isHrSelected,
+  })
+}
+
+function emitEditorState(force = false) {
+  if (!isAndroidHost || !window.AndroidBridge?.onEditorStateChanged) return
+  const json = buildEditorToolbarStateJson()
+  if (!force && json === lastEmittedToolbarStateJson) return
+  lastEmittedToolbarStateJson = json
+  window.AndroidBridge.onEditorStateChanged(json)
+}
+
+function execNativeCommand(raw: RichEditorCommandPayload | string) {
+  if (!editor || isReadOnly) return
+  let cmd: RichEditorCommandPayload | null = null
+  if (typeof raw === 'string') {
+    try {
+      cmd = JSON.parse(raw) as RichEditorCommandPayload
+    } catch {
+      return
+    }
+  } else if (raw && typeof raw === 'object') {
+    cmd = raw
+  }
+  if (!cmd) return
+
+  switch (cmd.type) {
+    case 'tool': {
+      switch (cmd.tool) {
+        case 'undo':
+          editor.chain().focus().undo().run()
+          break
+        case 'redo':
+          editor.chain().focus().redo().run()
+          break
+        case 'bold':
+          editor.chain().focus().toggleBold().run()
+          break
+        case 'italic':
+          editor.chain().focus().toggleItalic().run()
+          break
+        case 'underline':
+          editor.chain().focus().toggleUnderline().run()
+          break
+        case 'strike':
+          editor.chain().focus().toggleStrike().run()
+          break
+        case 'blockquote':
+          editor.chain().focus().toggleBlockquote().run()
+          break
+        case 'horizontalRule':
+          editor.chain().focus().setHorizontalRule().run()
+          break
+        case 'taskList':
+          editor.chain().focus().toggleTaskList().run()
+          break
+        case 'bulletList':
+          editor.chain().focus().toggleBulletList().run()
+          break
+        case 'orderedList':
+          editor.chain().focus().toggleOrderedList().run()
+          break
+        case 'codeBlock':
+          editor.chain().focus().toggleCodeBlock().run()
+          break
+        case 'table':
+          if (editor.isActive('table')) {
+            showToast('已在表格内，可使用上方快捷条增删行列')
+          } else {
+            editor
+              .chain()
+              .focus()
+              .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+              .run()
+          }
+          break
+      }
+      break
+    }
+    case 'heading': {
+      const level = Number(cmd.level) || 0
+      if (level === 1 || level === 2 || level === 3) {
+        editor.chain().focus().toggleHeading({ level }).run()
+      } else {
+        editor.chain().focus().setParagraph().run()
+      }
+      break
+    }
+    case 'textColor': {
+      if (!cmd.color) {
+        editor.chain().focus().unsetColor().run()
+      } else {
+        editor.chain().focus().setColor(cmd.color).run()
+      }
+      break
+    }
+    case 'highlight': {
+      if (!cmd.color) {
+        editor.chain().focus().unsetHighlight().run()
+      } else {
+        editor.chain().focus().setHighlight({ color: cmd.color }).run()
+      }
+      break
+    }
+    case 'align': {
+      const align = cmd.align === 'center' || cmd.align === 'right' ? cmd.align : 'left'
+      editor.chain().focus().setTextAlign(align).run()
+      break
+    }
+    case 'link': {
+      if (cmd.action === 'unset') {
+        editor.chain().focus().extendMarkRange('link').unsetLink().run()
+      } else if (cmd.action === 'apply') {
+        let url = (cmd.url || '').trim()
+        if (!url) return
+        if (!/^https?:\/\//i.test(url) && !/^mailto:/i.test(url)) {
+          url = `https://${url}`
+        }
+        const label = (cmd.text || '').trim()
+        const existingHref: string = editor.getAttributes('link').href || ''
+        const { from, to } = editor.state.selection
+        const selectedText = editor.state.doc.textBetween(from, to, ' ')
+        if (existingHref) {
+          editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run()
+        } else if (from !== to) {
+          if (label && label !== selectedText) {
+            editor
+              .chain()
+              .focus()
+              .insertContent(`<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>`)
+              .run()
+          } else {
+            editor.chain().focus().setLink({ href: url }).run()
+          }
+        } else {
+          editor
+            .chain()
+            .focus()
+            .insertContent(`<a href="${escapeHtml(url)}">${escapeHtml(label || url)}</a> `)
+            .run()
+        }
+      }
+      break
+    }
+    case 'imageScale': {
+      const s = cmd.scale
+      if (s !== 50 && s !== 75 && s !== 100 && s !== 125) break
+      const sel = editor.state.selection
+      if (sel instanceof NodeSelection && sel.node.type.name === 'image') {
+        const tr = editor.state.tr.setNodeMarkup(sel.from, undefined, {
+          ...sel.node.attrs,
+          scale: s,
+        })
+        tr.setSelection(NodeSelection.create(tr.doc, sel.from))
+        editor.view.dispatch(tr)
+      } else {
+        editor.chain().updateAttributes('image', { scale: s }).run()
+      }
+      break
+    }
+    case 'deleteSelection': {
+      editor.chain().focus().deleteSelection().run()
+      break
+    }
+    case 'table': {
+      switch (cmd.action) {
+        case 'addRowAfter':
+          editor.chain().focus().addRowAfter().run()
+          break
+        case 'deleteRow':
+          editor.chain().focus().deleteRow().run()
+          break
+        case 'addColumnAfter':
+          editor.chain().focus().addColumnAfter().run()
+          break
+        case 'deleteColumn':
+          editor.chain().focus().deleteColumn().run()
+          break
+        case 'toggleHeaderRow':
+          editor.chain().focus().toggleHeaderRow().run()
+          break
+        case 'deleteTable':
+          editor.chain().focus().deleteTable().run()
+          break
+      }
+      break
+    }
+  }
+
+  syncNodeSelectionState()
+  emitEditorState(true)
+}
+
 function renderAllToolbarUI() {
-  toolbarDockEl.classList.toggle('hidden', !shouldShowToolbar())
+  if (isAndroidHost) {
+    emitEditorState(false)
+    return
+  }
+  toolbarDockEl?.classList.toggle('hidden', !shouldShowToolbar())
   renderContextBar()
   renderSubPanel()
   renderMainToolbar()
-  if (isAndroidHost) {
-    syncEditorBottomPadding()
-    if (activePanel !== null) {
-      requestAnimationFrame(() => ensureCaretVisible(true))
-    }
-  }
 }
 
 function setReadOnlyMode(readOnly: boolean) {
@@ -1579,8 +1881,7 @@ function scheduleNotifyContentChanged() {
 
 function syncEditorBottomPadding() {
   if (!isAndroidHost || !editorScrollEl) return
-  const toolbarHeight = shouldShowToolbar() ? toolbarDockEl.getBoundingClientRect().height : 0
-  const pad = Math.max(24, Math.ceil(currentBottomInset + toolbarHeight + 24))
+  const pad = Math.max(24, Math.ceil(currentBottomInset + 24))
   editorScrollEl.style.paddingBottom = `${pad}px`
 }
 
@@ -1591,8 +1892,7 @@ function ensureCaretVisible(smooth = false) {
     const head = editor.state.selection.head
     const coords = editor.view.coordsAtPos(head)
     const scrollRect = editorScrollEl.getBoundingClientRect()
-    const toolbarHeight = shouldShowToolbar() ? toolbarDockEl.getBoundingClientRect().height : 0
-    const visibleBottom = scrollRect.bottom - currentBottomInset - toolbarHeight - 20
+    const visibleBottom = scrollRect.bottom - currentBottomInset - 20
     const visibleTop = scrollRect.top + 16
     if (coords.bottom > visibleBottom) {
       editorScrollEl.scrollBy({
@@ -1617,12 +1917,7 @@ function applyNativeBottomInset(bottomInsetPx: number, navInsetPx?: number) {
       ? Math.max(0, navInsetPx)
       : currentNavInset
 
-  if (safeBottom > currentBottomInset + 0.5) {
-    needsCaretCheckOnSettle = true
-  } else if (safeBottom <= safeNav + 16) {
-    needsCaretCheckOnSettle = false
-  }
-
+  const grew = safeBottom > currentBottomInset + 0.5
   currentBottomInset = safeBottom
   currentNavInset = safeNav
 
@@ -1630,17 +1925,10 @@ function applyNativeBottomInset(bottomInsetPx: number, navInsetPx?: number) {
   rootStyle.setProperty('--bottom-inset', `${safeBottom}px`)
   rootStyle.setProperty('--nav-inset', `${safeNav}px`)
 
-  if (insetSettleTimer !== null) {
-    window.clearTimeout(insetSettleTimer)
+  syncEditorBottomPadding()
+  if (grew && safeBottom > safeNav + 16) {
+    requestAnimationFrame(() => ensureCaretVisible(true))
   }
-  insetSettleTimer = window.setTimeout(() => {
-    insetSettleTimer = null
-    syncEditorBottomPadding()
-    if (needsCaretCheckOnSettle) {
-      needsCaretCheckOnSettle = false
-      ensureCaretVisible(true)
-    }
-  }, 90)
 }
 
 function setupVisualViewportSync() {
@@ -1792,6 +2080,7 @@ function prepareForNote(raw: EditorBootstrapPayload | string) {
   selectedAttachmentInfo = null
   isHrSelected = false
   isEditingActive = __PREVIEW_MODE__ ? true : false
+  lastEmittedToolbarStateJson = ''
 
   if (editorScrollEl) {
     editorScrollEl.scrollTop = 0
@@ -1820,6 +2109,7 @@ function prepareForNote(raw: EditorBootstrapPayload | string) {
   }
 
   renderAllToolbarUI()
+  emitEditorState(true)
 
   if (!loading) {
     notifyFirstPaintReady()
@@ -1867,7 +2157,7 @@ function resetForPool() {
 
   currentBottomInset = 0
   currentNavInset = 0
-  needsCaretCheckOnSettle = false
+  lastEmittedToolbarStateJson = ''
   document.documentElement.style.setProperty('--bottom-inset', '0px')
   document.documentElement.style.setProperty('--nav-inset', '0px')
   if (editorScrollEl) {
@@ -2029,7 +2319,9 @@ function initEditor() {
         },
       },
       handleClick(_view, _pos, event) {
-        if (activePanel && activePanel !== 'link') {
+        if (isAndroidHost) {
+          window.AndroidBridge?.onEditorContentTapped?.()
+        } else if (activePanel && activePanel !== 'link') {
           activePanel = null
           renderSubPanel()
           renderMainToolbar()
@@ -2088,7 +2380,7 @@ function initEditor() {
         blurHideTimer = window.setTimeout(() => {
           blurHideTimer = null
           const activeEl = document.activeElement
-          const insideToolbar = Boolean(activeEl && toolbarDockEl.contains(activeEl))
+          const insideToolbar = Boolean(activeEl && toolbarDockEl?.contains(activeEl))
           if (
             !editor.isFocused &&
             !insideToolbar &&
@@ -2161,6 +2453,9 @@ function initEditor() {
         // ignore invalid json
       }
     },
+    execCommand(command: RichEditorCommandPayload | string) {
+      execNativeCommand(command)
+    },
     insertImage(url: string, alt?: string) {
       insertImageUrl(url, alt || '')
     },
@@ -2209,6 +2504,7 @@ function initEditor() {
   }
 
   renderAllToolbarUI()
+  emitEditorState(true)
   window.AndroidBridge?.onReady?.(bootstrap?.bootstrapId || '')
   if (!initialLoading) {
     notifyFirstPaintReady()

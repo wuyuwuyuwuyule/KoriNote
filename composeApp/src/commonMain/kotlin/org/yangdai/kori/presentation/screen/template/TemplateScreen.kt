@@ -1,8 +1,6 @@
 package org.yangdai.kori.presentation.screen.template
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -31,7 +29,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -67,7 +67,6 @@ import org.yangdai.kori.presentation.component.TooltipIconButton
 import org.yangdai.kori.presentation.component.dialog.ExportDialog
 import org.yangdai.kori.presentation.component.dialog.NoteTypeDialog
 import org.yangdai.kori.presentation.component.dialog.ShareDialog
-import org.yangdai.kori.presentation.component.note.AIAssist
 import org.yangdai.kori.presentation.component.note.AdaptiveActionRow
 import org.yangdai.kori.presentation.component.note.AdaptiveEditor
 import org.yangdai.kori.presentation.component.note.AdaptiveEditorViewer
@@ -80,13 +79,18 @@ import org.yangdai.kori.presentation.component.note.TitleText
 import org.yangdai.kori.presentation.component.note.TitleTextField
 import org.yangdai.kori.presentation.component.note.rememberFindAndReplaceState
 import org.yangdai.kori.presentation.component.note.richtext.RichTextEditor
+import org.yangdai.kori.presentation.component.note.richtext.RichTextToolbarDock
+import org.yangdai.kori.presentation.component.note.richtext.RichToolbarConfig
+import org.yangdai.kori.presentation.component.note.richtext.RichToolbarCustomizerSheet
 import org.yangdai.kori.presentation.component.note.richtext.htmlToPlainText
+import org.yangdai.kori.presentation.component.note.richtext.rememberRichTextEditorController
 import org.yangdai.kori.presentation.navigation.Screen
 import org.yangdai.kori.presentation.navigation.UiEvent
 import org.yangdai.kori.presentation.util.formatInstant
 import org.yangdai.kori.presentation.util.rememberIsScreenWidthExpanded
 import kotlin.time.Instant
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TemplateScreen(
     viewModel: TemplateViewModel = koinViewModel(),
@@ -95,8 +99,6 @@ fun TemplateScreen(
 ) {
     val editingState by viewModel.editingState.collectAsStateWithLifecycle()
     val editorState by viewModel.editorState.collectAsStateWithLifecycle()
-    val showAI by viewModel.showAI.collectAsStateWithLifecycle()
-    val isGenerating by viewModel.isGenerating.collectAsStateWithLifecycle()
     val richEditorToolbarConfig by viewModel.richEditorToolbarConfig.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -136,15 +138,38 @@ fun TemplateScreen(
     var showShareDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     val printTrigger = remember { mutableStateOf(false) }
+    val richEditorController = rememberRichTextEditorController()
+    var showRichToolbarCustomizer by remember { mutableStateOf(false) }
+    var localRichToolbarConfig by remember {
+        mutableStateOf(RichToolbarConfig.parse(richEditorToolbarConfig))
+    }
+    LaunchedEffect(richEditorToolbarConfig) {
+        val parsed = RichToolbarConfig.parse(richEditorToolbarConfig)
+        if (parsed != localRichToolbarConfig) {
+            localRichToolbarConfig = parsed
+        }
+    }
 
     val focusManager = LocalFocusManager.current
     LaunchedEffect(isReadView) {
         focusManager.clearFocus()
+        richEditorController.closePanel()
         isSearching = false
     }
 
     val isAndroidRichText =
         currentPlatformInfo.operatingSystem == OS.ANDROID && editingState.noteType == NoteType.RICH_TEXT
+
+    BackHandler(enabled = isAndroidRichText && richEditorController.activePanel != null) {
+        richEditorController.closePanel()
+    }
+
+    val shouldShowRichToolbar = isAndroidRichText &&
+        !isReadView &&
+        !editingTitle &&
+        (richEditorController.isEditing ||
+            richEditorController.activePanel != null ||
+            richEditorController.toolbarState.hasContextSelection)
 
     EditorScaffold(
         modifier = Modifier.onPreviewKeyEvent { keyEvent ->
@@ -165,6 +190,7 @@ fun TemplateScreen(
             } else false
         },
         applyImePadding = !isAndroidRichText,
+        overlayBottomBar = isAndroidRichText,
         topBar = {
             SingleRowTopAppBar(
                 modifier = Modifier.pointerInput(Unit) {
@@ -210,14 +236,21 @@ fun TemplateScreen(
             )
         },
         bottomBar = {
-            if (editingState.noteType != NoteType.RICH_TEXT) {
+            if (isAndroidRichText) {
+                RichTextToolbarDock(
+                    visible = shouldShowRichToolbar,
+                    readOnly = isReadView,
+                    config = localRichToolbarConfig,
+                    controller = richEditorController,
+                    onOpenCustomizer = { showRichToolbarCustomizer = true }
+                )
+            } else if (editingState.noteType != NoteType.RICH_TEXT) {
                 AdaptiveActionRow(
                     visible = !isReadView && !isSearching,
                     noteType = editingState.noteType,
                     noteId = editingState.id,
                     scrollState = scrollState,
                     contentState = viewModel.contentState,
-                    showAIAssistPlaceholder = showAI,
                     isTemplate = true
                 )
             }
@@ -247,6 +280,7 @@ fun TemplateScreen(
                 readOnly = isReadView,
                 toolbarConfigJson = richEditorToolbarConfig,
                 onToolbarConfigChanged = { viewModel.saveRichEditorToolbarConfig(it) },
+                controller = richEditorController,
                 printTrigger = printTrigger
             )
         } else if (editingState.noteType != NoteType.Drawing) {
@@ -283,17 +317,6 @@ fun TemplateScreen(
                 } else null
             )
         }
-    }
-
-    AnimatedVisibility(
-        visible = showAI && !isReadView && !isSearching,
-        enter = fadeIn(),
-        exit = fadeOut()
-    ) {
-        AIAssist(
-            isGenerating = isGenerating,
-            isTextSelectionCollapsed = viewModel.contentState.selection.collapsed,
-        ) { viewModel.onAIAssistEvent(it) }
     }
 
     NoteSideSheet(
@@ -388,6 +411,17 @@ fun TemplateScreen(
                 updatedAt = editingState.updatedAt
             ),
             onDismissRequest = { showShareDialog = false }
+        )
+    }
+
+    if (showRichToolbarCustomizer) {
+        RichToolbarCustomizerSheet(
+            config = localRichToolbarConfig,
+            onConfigChanged = { next ->
+                localRichToolbarConfig = next
+                viewModel.saveRichEditorToolbarConfig(next.toJson())
+            },
+            onDismissRequest = { showRichToolbarCustomizer = false }
         )
     }
 

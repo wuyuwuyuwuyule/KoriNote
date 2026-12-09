@@ -1,16 +1,8 @@
 package org.yangdai.kori.presentation.util
 
-import ai.koog.prompt.llm.LLMProvider
-import knet.ai.AI
-import knet.ai.providers.LMStudio
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
-import kotlinx.coroutines.withContext
-import org.yangdai.kori.domain.repository.DataStoreRepository
-
 object Constants {
     const val DEEP_LINK = "korinote://screen"
-    const val APP_VERSION = "1.1.0"
+    const val APP_VERSION = "1.2.1"
 
     object Preferences {
         const val FOLDER_SORT_TYPE = "folder_sort_type"
@@ -45,108 +37,6 @@ object Constants {
 
         const val CARD_SIZE = "card_size"
         const val CLIP_OVERFLOW_TEXT = "clip_overflow_text"
-
-        const val IS_AI_ENABLED = "is_ai_enabled"
-        const val AI_PROVIDER = "ai_provider"
-    }
-
-    object LLMConfig {
-        const val GEMINI_API_KEY = "gemini_api_key"
-        const val GEMINI_BASE_URL = "gemini_base_url"
-        const val GEMINI_MODEL = "gemini_model"
-
-        const val OPENAI_API_KEY = "openai_api_key"
-        const val OPENAI_BASE_URL = "openai_base_url"
-        const val OPENAI_MODEL = "openai_model"
-
-        const val ANTHROPIC_API_KEY = "anthropic_api_key"
-        const val ANTHROPIC_BASE_URL = "anthropic_base_url"
-        const val ANTHROPIC_MODEL = "anthropic_model"
-
-        const val DEEPSEEK_API_KEY = "deepseek_api_key"
-        const val DEEPSEEK_BASE_URL = "deepseek_base_url"
-        const val DEEPSEEK_MODEL = "deepseek_model"
-
-        const val OLLAMA_BASE_URL = "ollama_base_url"
-        const val OLLAMA_MODEL = "ollama_model"
-
-        const val LM_STUDIO_BASE_URL = "lm_studio_base_url"
-        const val LM_STUDIO_MODEL = "lm_studio_model"
-
-        const val ALIBABA_API_KEY = "alibaba_api_key"
-        const val ALIBABA_BASE_URL = "alibaba_base_url"
-        const val ALIBABA_MODEL = "alibaba_model"
-
-        const val MISTRAL_API_KEY = "mistral_api_key"
-        const val MISTRAL_BASE_URL = "mistral_base_url"
-        const val MISTRAL_MODEL = "mistral_model"
-
-        data class LLMConfig(
-            val baseUrl: String,
-            val model: String,
-            val apiKey: String,
-            val provider: LLMProvider
-        )
-
-        suspend fun DataStoreRepository.getLLMConfig(): LLMConfig {
-            return withContext(Dispatchers.IO) {
-                val defaultProviderId =
-                    getString(Preferences.AI_PROVIDER, AI.providers.keys.first())
-                val provider = AI.providers[defaultProviderId] ?: AI.providers.values.first()
-                val (baseUrl, model, apiKey) = when (provider) {
-                    LLMProvider.Google -> Triple(
-                        getString(GEMINI_BASE_URL),
-                        getString(GEMINI_MODEL),
-                        getString(GEMINI_API_KEY)
-                    )
-
-                    LLMProvider.OpenAI -> Triple(
-                        getString(OPENAI_BASE_URL),
-                        getString(OPENAI_MODEL),
-                        getString(OPENAI_API_KEY)
-                    )
-
-                    LLMProvider.Anthropic -> Triple(
-                        getString(ANTHROPIC_BASE_URL),
-                        getString(ANTHROPIC_MODEL),
-                        getString(ANTHROPIC_API_KEY)
-                    )
-
-                    LLMProvider.DeepSeek -> Triple(
-                        getString(DEEPSEEK_BASE_URL),
-                        getString(DEEPSEEK_MODEL),
-                        getString(DEEPSEEK_API_KEY)
-                    )
-
-                    LLMProvider.Alibaba -> Triple(
-                        getString(ALIBABA_BASE_URL),
-                        getString(ALIBABA_MODEL),
-                        getString(ALIBABA_API_KEY)
-                    )
-
-                    LLMProvider.MistralAI -> Triple(
-                        getString(MISTRAL_BASE_URL),
-                        getString(MISTRAL_MODEL),
-                        getString(MISTRAL_API_KEY)
-                    )
-
-                    LLMProvider.Ollama -> Triple(
-                        getString(OLLAMA_BASE_URL),
-                        getString(OLLAMA_MODEL),
-                        ""
-                    )
-
-                    LMStudio -> Triple(
-                        getString(LM_STUDIO_BASE_URL),
-                        getString(LM_STUDIO_MODEL),
-                        ""
-                    )
-
-                    else -> Triple("", "", "")
-                }
-                LLMConfig(baseUrl, model, apiKey, provider)
-            }
-        }
     }
 }
 

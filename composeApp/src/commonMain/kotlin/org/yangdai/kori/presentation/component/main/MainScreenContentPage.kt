@@ -43,13 +43,13 @@ import kori.composeapp.generated.resources.no_notes
 import kori.composeapp.generated.resources.no_search_results
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
-import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.presentation.component.main.card.NoteCardUiModel
 import org.yangdai.kori.presentation.component.main.card.NoteItem
 import org.yangdai.kori.presentation.component.main.card.NoteItemProperties
 
 @Composable
 fun Page(
-    notes: List<NoteEntity>,
+    notes: List<NoteCardUiModel>,
     noteItemProperties: NoteItemProperties,
     isSelectionMode: Boolean,
     selectedNotes: MutableSet<String>,

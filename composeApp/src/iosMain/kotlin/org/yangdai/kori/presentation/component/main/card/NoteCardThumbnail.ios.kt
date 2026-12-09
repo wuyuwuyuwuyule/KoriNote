@@ -15,23 +15,25 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.addLastModifiedToFileCacheKey
-import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSURL
 
 @Composable
 actual fun NoteCardThumbnail(
-    note: NoteEntity,
+    noteId: String,
+    noteType: NoteType,
+    updatedAt: String,
+    firstImageUrl: String?,
     size: Dp,
     modifier: Modifier
 ) {
-    if (note.noteType != NoteType.Drawing) return
+    if (noteType != NoteType.Drawing) return
     val documentDirectory = NSFileManager.defaultManager.URLsForDirectory(
         platform.Foundation.NSDocumentDirectory,
         platform.Foundation.NSUserDomainMask
     ).firstOrNull() as? NSURL ?: return
-    val imagePath = documentDirectory.URLByAppendingPathComponent("${note.id}/ink.png")?.path ?: return
+    val imagePath = documentDirectory.URLByAppendingPathComponent("$noteId/ink.png")?.path ?: return
     if (!NSFileManager.defaultManager.fileExistsAtPath(imagePath)) return
 
     val shape = RoundedCornerShape(10.dp)
