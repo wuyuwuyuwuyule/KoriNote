@@ -295,12 +295,12 @@ fun FoldersScreen(
 
                 LazyListCapsuleScrollbar(
                     state = listState,
-                    totalItemCount = displayedFolders.size,
+                    totalItemCount = localFolders.size,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .padding(top = 12.dp, bottom = innerPadding.calculateBottomPadding() + 16.dp),
                     bubbleLabelForIndex = { idx ->
-                        displayedFolders.getOrNull(idx)?.folder?.name?.take(10)
+                        localFolders.getOrNull(idx)?.folder?.name?.take(10)
                     }
                 )
             }
