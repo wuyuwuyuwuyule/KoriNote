@@ -53,6 +53,18 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun getNoteById(id: String): NoteEntity?
 
+    @Query("SELECT * FROM notes")
+    suspend fun getAllNotesRaw(): List<NoteEntity>
+
+    @Query("SELECT id FROM notes")
+    suspend fun getAllNoteIds(): List<String>
+
+    @Query("SELECT id FROM notes WHERE is_deleted = 1")
+    suspend fun getTrashNoteIds(): List<String>
+
+    @Query("SELECT id FROM notes WHERE folder_id = :folderId")
+    suspend fun getNoteIdsByFolderId(folderId: String): List<String>
+
     // 回收站中的笔记 - 按修改时间降序（默认）
     @Query("SELECT * FROM notes WHERE is_deleted = 1 ORDER BY updated_at DESC")
     fun getNotesInTrashOrderByUpdatedDesc(): Flow<List<NoteEntity>>

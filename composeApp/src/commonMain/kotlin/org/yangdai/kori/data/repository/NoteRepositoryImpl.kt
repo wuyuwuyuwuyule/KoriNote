@@ -2,37 +2,104 @@ package org.yangdai.kori.data.repository
 
 import kotlinx.coroutines.flow.Flow
 import org.yangdai.kori.data.local.dao.NoteDao
+import org.yangdai.kori.data.local.dao.SyncRecordDao
 import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.SyncRecordEntity
+import org.yangdai.kori.data.sync.SyncChangeNotifier
 import org.yangdai.kori.domain.repository.NoteRepository
 import org.yangdai.kori.domain.sort.NoteSortType
+import kotlin.time.Clock
 
-class NoteRepositoryImpl(private val dao: NoteDao) : NoteRepository {
+class NoteRepositoryImpl(
+    private val dao: NoteDao,
+    private val syncRecordDao: SyncRecordDao,
+    private val syncChangeNotifier: SyncChangeNotifier
+) : NoteRepository {
     override suspend fun insertNote(note: NoteEntity): Long {
-        return dao.insertNote(note)
+        val result = dao.insertNote(note)
+        syncRecordDao.clearLocalTombstoneIfPresent(SyncRecordEntity.noteKey(note.id))
+        syncChangeNotifier.onLocalDataMutated()
+        return result
     }
 
-    override suspend fun insertNotes(notes: List<NoteEntity>) = dao.insertNotes(notes)
+    override suspend fun insertNotes(notes: List<NoteEntity>) {
+        dao.insertNotes(notes)
+        notes.forEach { syncRecordDao.clearLocalTombstoneIfPresent(SyncRecordEntity.noteKey(it.id)) }
+        if (notes.isNotEmpty()) {
+            syncChangeNotifier.onLocalDataMutated()
+        }
+    }
 
-    override suspend fun updateNote(note: NoteEntity) = dao.updateNote(note)
+    override suspend fun updateNote(note: NoteEntity) {
+        dao.updateNote(note)
+        syncRecordDao.clearLocalTombstoneIfPresent(SyncRecordEntity.noteKey(note.id))
+        syncChangeNotifier.onLocalDataMutated()
+    }
 
-    override suspend fun deleteNote(note: NoteEntity) = dao.deleteNote(note)
+    override suspend fun deleteNote(note: NoteEntity) {
+        syncRecordDao.markDeletedLocallyIfSynced(
+            entityType = SyncRecordEntity.TYPE_NOTE,
+            entityIds = listOf(note.id),
+            deletedAt = Clock.System.now().toString()
+        )
+        dao.deleteNote(note)
+        syncChangeNotifier.onLocalDataMutated()
+    }
 
-    override suspend fun deleteNoteById(id: String) = dao.deleteNoteById(id)
+    override suspend fun deleteNoteById(id: String) {
+        syncRecordDao.markDeletedLocallyIfSynced(
+            entityType = SyncRecordEntity.TYPE_NOTE,
+            entityIds = listOf(id),
+            deletedAt = Clock.System.now().toString()
+        )
+        dao.deleteNoteById(id)
+        syncChangeNotifier.onLocalDataMutated()
+    }
 
-    override suspend fun deleteNoteByIds(ids: List<String>) = dao.deleteNotesByIds(ids)
+    override suspend fun deleteNoteByIds(ids: List<String>) {
+        if (ids.isEmpty()) return
+        syncRecordDao.markDeletedLocallyIfSynced(
+            entityType = SyncRecordEntity.TYPE_NOTE,
+            entityIds = ids,
+            deletedAt = Clock.System.now().toString()
+        )
+        dao.deleteNotesByIds(ids)
+        syncChangeNotifier.onLocalDataMutated()
+    }
 
-    override suspend fun deleteAllNotes() = dao.deleteAllNotes()
+    override suspend fun deleteAllNotes() {
+        // Local database reset: clear local sync baselines instead of propagating destructive tombstones to cloud
+        dao.deleteAllNotes()
+        syncRecordDao.deleteAllRecords()
+    }
 
-    override suspend fun emptyTrash() = dao.emptyTrash()
+    override suspend fun emptyTrash() {
+        val trashIds = dao.getTrashNoteIds()
+        if (trashIds.isNotEmpty()) {
+            syncRecordDao.markDeletedLocallyIfSynced(
+                entityType = SyncRecordEntity.TYPE_NOTE,
+                entityIds = trashIds,
+                deletedAt = Clock.System.now().toString()
+            )
+        }
+        dao.emptyTrash()
+        if (trashIds.isNotEmpty()) {
+            syncChangeNotifier.onLocalDataMutated()
+        }
+    }
 
-    override suspend fun restoreAllFromTrash() = dao.restoreAllFromTrash()
-
+    override suspend fun restoreAllFromTrash() {
+        val trashIds = dao.getTrashNoteIds()
+        dao.restoreAllFromTrash()
+        if (trashIds.isNotEmpty()) {
+            syncChangeNotifier.onLocalDataMutated()
+        }
+    }
 
     override fun getTrashNotesCount(): Flow<Int> = dao.getTrashNotesCount()
     override fun getActiveNotesCount(): Flow<Int> = dao.getActiveNotesCount()
     override fun getUncategorizedNotesCount(): Flow<Int> = dao.getUncategorizedNotesCount()
     override fun getTemplatesCount(): Flow<Int> = dao.getTemplatesCount()
-
 
     override suspend fun getNoteById(id: String): NoteEntity? {
         return dao.getNoteById(id)

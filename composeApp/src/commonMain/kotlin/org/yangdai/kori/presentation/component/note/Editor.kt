@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
@@ -30,7 +29,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
@@ -61,8 +59,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
-import org.yangdai.kori.presentation.component.VerticalScrollbar
-import org.yangdai.kori.presentation.util.rememberIsScreenWidthExpanded
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
@@ -298,12 +294,6 @@ fun Editor(
                     }
                 }
             )
-            if (!rememberIsScreenWidthExpanded()) {
-                VerticalScrollbar(
-                    modifier = Modifier.align(Alignment.TopEnd).fillMaxHeight(),
-                    state = scrollState
-                )
-            }
         }
     }
 }

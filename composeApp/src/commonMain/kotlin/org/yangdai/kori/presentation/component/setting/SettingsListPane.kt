@@ -38,6 +38,7 @@ import kori.composeapp.generated.resources.restore_from_backup
 import kori.composeapp.generated.resources.security
 import kori.composeapp.generated.resources.style
 import kori.composeapp.generated.resources.text_overflow
+import kori.composeapp.generated.resources.webdav_sync_short
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.presentation.util.clickToLanguageSetting
 import org.yangdai.kori.presentation.util.showLanguageSetting
@@ -104,7 +105,8 @@ fun SettingsListPane(
             {
                 ListPaneItem(
                     title = stringResource(Res.string.data),
-                    description = stringResource(Res.string.backup)
+                    description = stringResource(Res.string.webdav_sync_short)
+                            + "  •  " + stringResource(Res.string.backup)
                             + "  •  " + stringResource(Res.string.restore_from_backup),
                     icon = Icons.Outlined.SdStorage,
                     isSelected = selectedItem == 4,

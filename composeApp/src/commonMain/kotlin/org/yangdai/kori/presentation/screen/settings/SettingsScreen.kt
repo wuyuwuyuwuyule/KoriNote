@@ -80,7 +80,12 @@ fun SettingsScreen(mainViewModel: MainViewModel, navigateUp: () -> Unit) {
 
     var isVisible by rememberSaveable { mutableStateOf(false) }
     val visibilityProgress = remember { Animatable(if (isVisible) 1f else 0f) }
-    LaunchedEffect(Unit) { isVisible = true }
+    LaunchedEffect(Unit) {
+        isVisible = true
+        mainViewModel.consumePendingSettingsSection()?.let { sectionId ->
+            navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, sectionId)
+        }
+    }
     LaunchedEffect(isVisible) {
         if (isVisible) {
             visibilityProgress.animateTo(1f, tween(easing = LinearOutSlowInEasing))

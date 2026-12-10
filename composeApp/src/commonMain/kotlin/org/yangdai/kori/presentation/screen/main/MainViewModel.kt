@@ -40,6 +40,9 @@ import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.data.local.entity.defaultFolderColor
+import org.yangdai.kori.data.sync.SyncUiState
+import org.yangdai.kori.data.sync.WebDavConfig
+import org.yangdai.kori.data.sync.WebDavSyncManager
 import org.yangdai.kori.domain.repository.DataStoreRepository
 import org.yangdai.kori.domain.repository.FolderRepository
 import org.yangdai.kori.domain.repository.NoteRepository
@@ -78,8 +81,72 @@ class MainViewModel(
     private val folderRepository: FolderRepository,
     private val noteRepository: NoteRepository,
     private val snapshotRepository: SnapshotRepository,
-    private val dataStoreRepository: DataStoreRepository
+    private val dataStoreRepository: DataStoreRepository,
+    private val webDavSyncManager: WebDavSyncManager
 ) : ViewModel() {
+
+    val isWebDavSupported: Boolean
+        get() = webDavSyncManager.isSupported
+
+    val webDavConfig: StateFlow<WebDavConfig> = webDavSyncManager.configFlow
+    val webDavSyncState: StateFlow<SyncUiState> = webDavSyncManager.uiState
+
+    fun saveWebDavConfig(config: WebDavConfig, onSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            webDavSyncManager.saveConfig(config)
+            onSaved()
+        }
+    }
+
+    fun setWebDavEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            webDavSyncManager.setEnabled(enabled)
+        }
+    }
+
+    fun setWebDavAutoSync(enabled: Boolean) {
+        viewModelScope.launch {
+            webDavSyncManager.setAutoSyncEnabled(enabled)
+        }
+    }
+
+    fun setWebDavWifiOnly(wifiOnly: Boolean) {
+        viewModelScope.launch {
+            webDavSyncManager.setWifiOnly(wifiOnly)
+        }
+    }
+
+    fun testWebDavConnection(candidate: WebDavConfig) {
+        webDavSyncManager.testConnection(candidate)
+    }
+
+    fun clearWebDavTestResult() {
+        webDavSyncManager.clearTestConnectionResult()
+    }
+
+    fun syncWebDavNow() {
+        webDavSyncManager.syncNow()
+    }
+
+    fun resetWebDavBaselinesAndSync() {
+        webDavSyncManager.resetSyncBaselinesAndSync()
+    }
+
+    fun triggerAutoSyncOnLaunch(force: Boolean = false) {
+        webDavSyncManager.triggerAutoSyncOnLaunch(force)
+    }
+
+    private var _pendingSettingsSection: Int? = null
+
+    fun openSettingsSection(sectionId: Int) {
+        _pendingSettingsSection = sectionId
+    }
+
+    fun consumePendingSettingsSection(): Int? {
+        val next = _pendingSettingsSection
+        _pendingSettingsSection = null
+        return next
+    }
 
     val isAppProtected: StateFlow<Boolean> = dataStoreRepository
         .stringFlow(Constants.Preferences.PASSWORD)
@@ -435,11 +502,12 @@ class MainViewModel(
 
     fun setNotesPinned(noteIds: Set<String>, pinned: Boolean) {
         viewModelScope.launch {
+            val now = Clock.System.now().toString()
             noteIds.forEach { noteId ->
                 val note = noteRepository.getNoteById(noteId)
                 note?.let {
                     if (it.isPinned != pinned) {
-                        noteRepository.updateNote(it.copy(isPinned = pinned))
+                        noteRepository.updateNote(it.copy(isPinned = pinned, updatedAt = now))
                     }
                 }
             }
@@ -465,10 +533,11 @@ class MainViewModel(
 
     fun moveNotesToFolder(noteIds: Set<String>, folderId: String?) {
         viewModelScope.launch {
+            val now = Clock.System.now().toString()
             noteIds.forEach { noteId ->
                 val note = noteRepository.getNoteById(noteId)
                 note?.let {
-                    val updatedNote = it.copy(folderId = folderId)
+                    val updatedNote = it.copy(folderId = folderId, updatedAt = now)
                     noteRepository.updateNote(updatedNote)
                 }
             }
@@ -477,10 +546,11 @@ class MainViewModel(
 
     fun moveNotesToTrash(noteIds: Set<String>) {
         viewModelScope.launch {
+            val now = Clock.System.now().toString()
             noteIds.forEach { noteId ->
                 val note = noteRepository.getNoteById(noteId)
                 note?.let {
-                    val trashNote = it.copy(isDeleted = true, isPinned = false)
+                    val trashNote = it.copy(isDeleted = true, isPinned = false, updatedAt = now)
                     noteRepository.updateNote(trashNote)
                 }
             }
@@ -489,10 +559,11 @@ class MainViewModel(
 
     fun restoreNotesFromTrash(noteIds: Set<String>) {
         viewModelScope.launch {
+            val now = Clock.System.now().toString()
             noteIds.forEach { noteId ->
                 val note = noteRepository.getNoteById(noteId)
                 note?.let {
-                    val restoredNote = it.copy(isDeleted = false)
+                    val restoredNote = it.copy(isDeleted = false, updatedAt = now)
                     noteRepository.updateNote(restoredNote)
                 }
             }

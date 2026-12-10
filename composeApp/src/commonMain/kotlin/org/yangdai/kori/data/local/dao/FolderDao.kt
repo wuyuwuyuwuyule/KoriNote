@@ -31,6 +31,12 @@ interface FolderDao {
     @Query("DELETE FROM folders")
     suspend fun deleteAllFolders()
 
+    @Query("SELECT * FROM folders")
+    suspend fun getAllFoldersRaw(): List<FolderEntity>
+
+    @Query("SELECT id FROM folders")
+    suspend fun getAllFolderIds(): List<String>
+
     @Query("UPDATE folders SET sort_order = :sortOrder WHERE id = :id")
     suspend fun updateFolderSortOrder(id: String, sortOrder: Int)
 

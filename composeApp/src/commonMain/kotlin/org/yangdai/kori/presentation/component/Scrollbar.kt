@@ -125,26 +125,33 @@ fun MinimalistCapsuleScrollbar(
     val latestBubbleLabelProvider by rememberUpdatedState(bubbleLabelProvider)
 
     // Keep visibility alive during active scrolling or dragging, then fade out gracefully.
-    LaunchedEffect(isScrolling, isDragging, scrollActivityKey) {
-        val keyChanged = scrollActivityKey != lastActivityKey
+    // Avoid cancelling/restarting the coroutine on every pixel while isScrolling is already true.
+    val activeScrollKey = if (isScrolling || isDragging) 0 else scrollActivityKey
+    LaunchedEffect(isScrolling, isDragging, activeScrollKey) {
+        val keyChanged = !isScrolling && !isDragging && scrollActivityKey != lastActivityKey
         lastActivityKey = scrollActivityKey
         if (!hasSeenFirstActivity) {
             hasSeenFirstActivity = true
             if (!isScrolling && !isDragging) return@LaunchedEffect
         }
-        if (isScrolling || isDragging || keyChanged) {
+        if (isScrolling || isDragging) {
             isVisible = true
-            if (!isScrolling && !isDragging) {
-                delay(hideDelayMillis.milliseconds)
-                isVisible = false
-            }
-        } else {
+        } else if (keyChanged) {
+            isVisible = true
+            delay(hideDelayMillis.milliseconds)
+            isVisible = false
+        } else if (isVisible) {
             delay(hideDelayMillis.milliseconds)
             isVisible = false
         }
     }
 
     val clampedFraction = (if (isDragging) dragFraction else scrollFraction).coerceIn(0f, 1f)
+    val smoothThumbSizeFraction by animateFloatAsState(
+        targetValue = thumbSizeFraction.coerceIn(0.06f, 0.45f),
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "capsuleScrollbarThumbSize"
+    )
     val alpha by animateFloatAsState(
         targetValue = if (isVisible || isDragging) 1f else 0f,
         animationSpec = tween(
@@ -195,7 +202,7 @@ fun MinimalistCapsuleScrollbar(
         val trackHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val thumbMinHeightPx = with(density) { thumbMinHeight.toPx() }
         val maxThumbHeightPx = (trackHeightPx * 0.42f).coerceAtLeast(thumbMinHeightPx)
-        val thumbHeightPx = (trackHeightPx * thumbSizeFraction.coerceIn(0.06f, 0.45f))
+        val thumbHeightPx = (trackHeightPx * smoothThumbSizeFraction)
             .coerceIn(thumbMinHeightPx, maxThumbHeightPx)
         val travelPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
         val thumbTopPx = clampedFraction * travelPx
@@ -355,7 +362,109 @@ fun Scrollbar(
 }
 
 /**
+ * 缓存列表每项实测像素高度的轻量估算器，消除不等高卡片滑动时因可见个数跳变引起的滚动条闪动/回跳。
+ */
+private class ItemHeightEstimator {
+    private var heights = IntArray(0)
+    private var measuredSum = 0L
+    private var measuredCount = 0
+    private var maxObservedLaneCount = 1
+
+    fun ensureCapacity(totalCount: Int) {
+        if (totalCount <= 0) {
+            if (heights.isNotEmpty()) {
+                heights = IntArray(0)
+                measuredSum = 0L
+                measuredCount = 0
+            }
+            return
+        }
+        if (heights.size != totalCount) {
+            val next = IntArray(totalCount)
+            val copyLen = minOf(heights.size, totalCount)
+            for (i in 0 until copyLen) {
+                next[i] = heights[i]
+            }
+            heights = next
+            var sum = 0L
+            var count = 0
+            for (h in next) {
+                if (h > 0) {
+                    sum += h
+                    count++
+                }
+            }
+            measuredSum = sum
+            measuredCount = count
+        }
+    }
+
+    fun record(index: Int, pitchPx: Int) {
+        if (index < 0 || index >= heights.size || pitchPx <= 0) return
+        val prev = heights[index]
+        if (prev == pitchPx) return
+        if (prev == 0) {
+            measuredCount++
+            measuredSum += pitchPx
+        } else {
+            measuredSum += (pitchPx - prev)
+        }
+        heights[index] = pitchPx
+    }
+
+    fun updateLaneCount(laneCount: Int): Int {
+        if (laneCount > maxObservedLaneCount) {
+            maxObservedLaneCount = laneCount
+        }
+        return maxObservedLaneCount.coerceAtLeast(1)
+    }
+
+    fun averagePitch(): Float =
+        if (measuredCount > 0) (measuredSum.toFloat() / measuredCount.toFloat()).coerceAtLeast(1f)
+        else 220f
+
+    fun estimatedTotalItemsHeight(totalCount: Int, lanes: Int): Float {
+        val avg = averagePitch()
+        val unmeasured = (totalCount - measuredCount).coerceAtLeast(0)
+        val sumAll = measuredSum.toFloat() + unmeasured * avg
+        return sumAll / lanes.coerceAtLeast(1).toFloat()
+    }
+
+    fun estimatedOffsetBefore(firstIndex: Int, lanes: Int): Float {
+        val avg = averagePitch()
+        val limit = firstIndex.coerceIn(0, heights.size)
+        var sum = 0f
+        for (i in 0 until limit) {
+            val h = heights[i]
+            sum += if (h > 0) h.toFloat() else avg
+        }
+        return sum / lanes.coerceAtLeast(1).toFloat()
+    }
+
+    fun findTargetIndexAndOffset(
+        targetScrollPx: Float,
+        totalCount: Int,
+        lanes: Int
+    ): Pair<Int, Int> {
+        if (totalCount <= 0) return 0 to 0
+        val avg = averagePitch()
+        val laneFactor = lanes.coerceAtLeast(1).toFloat()
+        var acc = 0f
+        for (i in 0 until totalCount) {
+            val itemPitch = (if (i < heights.size && heights[i] > 0) heights[i].toFloat() else avg) / laneFactor
+            if (acc + itemPitch >= targetScrollPx || i == totalCount - 1) {
+                val offset = ((targetScrollPx - acc) * laneFactor).roundToInt().coerceAtLeast(0)
+                return i to offset
+            }
+            acc += itemPitch
+        }
+        return (totalCount - 1) to 0
+    }
+}
+
+/**
  * 适用于首页 LazyVerticalStaggeredGrid 的极简隐形细胶囊垂直滚动条（带年月/置顶浮标）。
+ * 使用缓存像素高度估算模型，避免变高卡片滚动时滑块长度伸缩或位置闪动。
  */
 @Composable
 fun StaggeredGridScrollbar(
@@ -367,42 +476,63 @@ fun StaggeredGridScrollbar(
     if (totalItemCount <= 0) return
 
     val scope = rememberCoroutineScope()
+    val estimator = remember { ItemHeightEstimator() }
     var lastScrolledIndex by remember { mutableIntStateOf(-1) }
+    var lastScrolledOffset by remember { mutableIntStateOf(-1) }
 
     val scrollInfo by remember(state, totalItemCount) {
         derivedStateOf {
+            estimator.ensureCapacity(totalItemCount)
             val layoutInfo = state.layoutInfo
             val visible = layoutInfo.visibleItemsInfo
             val canScroll = state.canScrollForward || state.canScrollBackward
-            val visibleCount = visible.size.coerceAtLeast(1)
-            val scrollableItems = (totalItemCount - visibleCount).coerceAtLeast(1)
+            val spacing = layoutInfo.mainAxisItemSpacing.coerceAtLeast(0)
+            val viewportHeight = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset)
+                .coerceAtLeast(1)
+
+            var maxLane = 0
+            for (item in visible) {
+                if (item.lane > maxLane) maxLane = item.lane
+                estimator.record(item.index, item.size.height + spacing)
+            }
+            val lanes = estimator.updateLaneCount(maxLane + 1)
+
+            val contentHeight = (
+                estimator.estimatedTotalItemsHeight(totalItemCount, lanes) +
+                    layoutInfo.beforeContentPadding +
+                    layoutInfo.afterContentPadding -
+                    spacing
+                ).coerceAtLeast(viewportHeight.toFloat())
+            val scrollablePx = (contentHeight - viewportHeight).coerceAtLeast(1f)
+
             val fraction = when {
-                !canScroll -> 0f
-                !state.canScrollBackward -> 0f
+                !canScroll || !state.canScrollBackward -> 0f
                 !state.canScrollForward -> 1f
                 else -> {
-                    val firstItem = visible.minByOrNull { it.index }
-                    val itemHeight = firstItem?.size?.height?.coerceAtLeast(1) ?: 1
-                    val partial = (state.firstVisibleItemScrollOffset.toFloat() / itemHeight.toFloat())
-                        .coerceIn(0f, 1f)
-                    ((state.firstVisibleItemIndex + partial) / scrollableItems.toFloat())
-                        .coerceIn(0f, 1f)
+                    val rawOffset = estimator.estimatedOffsetBefore(state.firstVisibleItemIndex, lanes) +
+                        state.firstVisibleItemScrollOffset.toFloat()
+                    (rawOffset / scrollablePx).coerceIn(0f, 1f)
                 }
             }
-            val thumbFrac = (visibleCount.toFloat() / totalItemCount.toFloat()).coerceIn(0.08f, 0.45f)
-            Triple(canScroll, fraction, thumbFrac)
+            val thumbFrac = (viewportHeight.toFloat() / contentHeight).coerceIn(0.08f, 0.45f)
+            QuadrupleScrollMetrics(
+                canScroll = canScroll,
+                fraction = fraction,
+                thumbFrac = thumbFrac,
+                scrollablePx = scrollablePx,
+                lanes = lanes
+            )
         }
     }
 
-    val (canScroll, fraction, thumbFrac) = scrollInfo
-    if (!canScroll) return
+    if (!scrollInfo.canScroll) return
 
     val activityKey = (state.firstVisibleItemIndex * 1000) + (state.firstVisibleItemScrollOffset / 16)
 
     MinimalistCapsuleScrollbar(
         modifier = modifier,
-        scrollFraction = fraction,
-        thumbSizeFraction = thumbFrac,
+        scrollFraction = scrollInfo.fraction,
+        thumbSizeFraction = scrollInfo.thumbFrac,
         canScroll = true,
         isScrolling = state.isScrollInProgress,
         scrollActivityKey = activityKey,
@@ -412,25 +542,39 @@ fun StaggeredGridScrollbar(
             bubbleLabelForIndex(targetIdx)
         },
         onDragFraction = { dragFrac ->
-            val maxIndex = (totalItemCount - 1).coerceAtLeast(0)
-            val targetIdx = (dragFrac * maxIndex).roundToInt().coerceIn(0, maxIndex)
-            if (targetIdx != lastScrolledIndex) {
+            val targetScrollPx = dragFrac * scrollInfo.scrollablePx
+            val (targetIdx, targetOffset) = estimator.findTargetIndexAndOffset(
+                targetScrollPx = targetScrollPx,
+                totalCount = totalItemCount,
+                lanes = scrollInfo.lanes
+            )
+            if (targetIdx != lastScrolledIndex || abs(targetOffset - lastScrolledOffset) >= 12) {
                 lastScrolledIndex = targetIdx
+                lastScrolledOffset = targetOffset
                 scope.launch {
-                    state.scrollToItem(targetIdx)
+                    state.scrollToItem(targetIdx, targetOffset)
                 }
             }
         },
         onDragStateChanged = { dragging ->
             if (!dragging) {
                 lastScrolledIndex = -1
+                lastScrolledOffset = -1
             }
         }
     )
 }
 
+private data class QuadrupleScrollMetrics(
+    val canScroll: Boolean,
+    val fraction: Float,
+    val thumbFrac: Float,
+    val scrollablePx: Float,
+    val lanes: Int
+)
+
 /**
- * 适用于 LazyColumn（如文件夹管理页）的极简隐形细胶囊垂直滚动条。
+ * 适用于 LazyColumn（如文件夹管理页、目录抽屉）的极简隐形细胶囊垂直滚动条。
  */
 @Composable
 fun LazyListCapsuleScrollbar(
@@ -442,42 +586,60 @@ fun LazyListCapsuleScrollbar(
     if (totalItemCount <= 0) return
 
     val scope = rememberCoroutineScope()
+    val estimator = remember { ItemHeightEstimator() }
     var lastScrolledIndex by remember { mutableIntStateOf(-1) }
+    var lastScrolledOffset by remember { mutableIntStateOf(-1) }
 
     val scrollInfo by remember(state, totalItemCount) {
         derivedStateOf {
+            estimator.ensureCapacity(totalItemCount)
             val layoutInfo = state.layoutInfo
             val visible = layoutInfo.visibleItemsInfo
             val canScroll = state.canScrollForward || state.canScrollBackward
-            val visibleCount = visible.size.coerceAtLeast(1)
-            val scrollableItems = (totalItemCount - visibleCount).coerceAtLeast(1)
+            val spacing = layoutInfo.mainAxisItemSpacing.coerceAtLeast(0)
+            val viewportHeight = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset)
+                .coerceAtLeast(1)
+
+            for (item in visible) {
+                estimator.record(item.index, item.size + spacing)
+            }
+
+            val contentHeight = (
+                estimator.estimatedTotalItemsHeight(totalItemCount, lanes = 1) +
+                    layoutInfo.beforeContentPadding +
+                    layoutInfo.afterContentPadding -
+                    spacing
+                ).coerceAtLeast(viewportHeight.toFloat())
+            val scrollablePx = (contentHeight - viewportHeight).coerceAtLeast(1f)
+
             val fraction = when {
-                !canScroll -> 0f
-                !state.canScrollBackward -> 0f
+                !canScroll || !state.canScrollBackward -> 0f
                 !state.canScrollForward -> 1f
                 else -> {
-                    val firstItem = visible.firstOrNull()
-                    val itemHeight = firstItem?.size?.coerceAtLeast(1) ?: 1
-                    val partial = (state.firstVisibleItemScrollOffset.toFloat() / itemHeight.toFloat())
-                        .coerceIn(0f, 1f)
-                    ((state.firstVisibleItemIndex + partial) / scrollableItems.toFloat())
-                        .coerceIn(0f, 1f)
+                    val rawOffset = estimator.estimatedOffsetBefore(state.firstVisibleItemIndex, lanes = 1) +
+                        state.firstVisibleItemScrollOffset.toFloat()
+                    (rawOffset / scrollablePx).coerceIn(0f, 1f)
                 }
             }
-            val thumbFrac = (visibleCount.toFloat() / totalItemCount.toFloat()).coerceIn(0.08f, 0.45f)
-            Triple(canScroll, fraction, thumbFrac)
+            val thumbFrac = (viewportHeight.toFloat() / contentHeight).coerceIn(0.08f, 0.45f)
+            QuadrupleScrollMetrics(
+                canScroll = canScroll,
+                fraction = fraction,
+                thumbFrac = thumbFrac,
+                scrollablePx = scrollablePx,
+                lanes = 1
+            )
         }
     }
 
-    val (canScroll, fraction, thumbFrac) = scrollInfo
-    if (!canScroll) return
+    if (!scrollInfo.canScroll) return
 
     val activityKey = (state.firstVisibleItemIndex * 1000) + (state.firstVisibleItemScrollOffset / 16)
 
     MinimalistCapsuleScrollbar(
         modifier = modifier,
-        scrollFraction = fraction,
-        thumbSizeFraction = thumbFrac,
+        scrollFraction = scrollInfo.fraction,
+        thumbSizeFraction = scrollInfo.thumbFrac,
         canScroll = true,
         isScrolling = state.isScrollInProgress,
         scrollActivityKey = activityKey,
@@ -487,18 +649,24 @@ fun LazyListCapsuleScrollbar(
             bubbleLabelForIndex(targetIdx)
         },
         onDragFraction = { dragFrac ->
-            val maxIndex = (totalItemCount - 1).coerceAtLeast(0)
-            val targetIdx = (dragFrac * maxIndex).roundToInt().coerceIn(0, maxIndex)
-            if (targetIdx != lastScrolledIndex) {
+            val targetScrollPx = dragFrac * scrollInfo.scrollablePx
+            val (targetIdx, targetOffset) = estimator.findTargetIndexAndOffset(
+                targetScrollPx = targetScrollPx,
+                totalCount = totalItemCount,
+                lanes = 1
+            )
+            if (targetIdx != lastScrolledIndex || abs(targetOffset - lastScrolledOffset) >= 12) {
                 lastScrolledIndex = targetIdx
+                lastScrolledOffset = targetOffset
                 scope.launch {
-                    state.scrollToItem(targetIdx)
+                    state.scrollToItem(targetIdx, targetOffset)
                 }
             }
         },
         onDragStateChanged = { dragging ->
             if (!dragging) {
                 lastScrolledIndex = -1
+                lastScrolledOffset = -1
             }
         }
     )

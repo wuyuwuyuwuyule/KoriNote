@@ -1,6 +1,13 @@
 package org.yangdai.kori.presentation.component.main
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,23 +28,30 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,11 +87,21 @@ import kori.composeapp.generated.resources.rename
 import kori.composeapp.generated.resources.settings
 import kori.composeapp.generated.resources.uncategorized
 import kori.composeapp.generated.resources.unpin_folder
+import kori.composeapp.generated.resources.webdav_never_synced
+import kori.composeapp.generated.resources.webdav_not_configured
+import kori.composeapp.generated.resources.webdav_sync_now
+import kori.composeapp.generated.resources.webdav_sync_short
+import kori.composeapp.generated.resources.webdav_syncing
+import kori.composeapp.generated.resources.webdav_waiting_wifi
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.dao.FolderDao.FolderWithNoteCount
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.defaultFolderColor
+import org.yangdai.kori.data.sync.SyncStatus
+import org.yangdai.kori.data.sync.SyncUiState
+import org.yangdai.kori.data.sync.WebDavConfig
 import org.yangdai.kori.presentation.component.TooltipIconButton
+import org.yangdai.kori.presentation.component.setting.detail.formatSyncRelativeTime
 import org.yangdai.kori.presentation.navigation.Screen
 
 private val PinYellowColor = Color(0xFFF5A623)
@@ -92,7 +116,10 @@ data class DrawerState(
     val trashNotesCount: Int = 0,
     val foldersWithNoteCounts: List<FolderWithNoteCount> = emptyList(),
     val selectedItem: DrawerItem = DrawerItem.AllNotes,
-    val isAppProtected: Boolean = false
+    val isAppProtected: Boolean = false,
+    val isWebDavSupported: Boolean = false,
+    val webDavConfig: WebDavConfig = WebDavConfig(),
+    val webDavSyncState: SyncUiState = SyncUiState()
 )
 
 sealed class DrawerItem(val id: String) {
@@ -223,6 +250,8 @@ fun NavigationDrawerContent(
     onTogglePinFolder: (FolderEntity) -> Unit = {},
     onRenameFolder: (FolderEntity) -> Unit = {},
     onDeleteFolder: (FolderEntity) -> Unit = {},
+    onSyncNowClick: () -> Unit = {},
+    onOpenSyncSettings: () -> Unit = {},
     onLockClick: () -> Unit,
     navigateToScreen: (Screen) -> Unit,
     onItemClick: (DrawerItem) -> Unit
@@ -432,7 +461,132 @@ fun NavigationDrawerContent(
             }
         }
 
+        if (drawerState.isWebDavSupported) {
+            DrawerWebDavSyncBar(
+                config = drawerState.webDavConfig,
+                syncState = drawerState.webDavSyncState,
+                onSyncNowClick = onSyncNowClick,
+                onOpenSyncSettings = onOpenSyncSettings
+            )
+        }
+
         Spacer(Modifier.height(8.dp))
         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+    }
+}
+
+@Composable
+private fun DrawerWebDavSyncBar(
+    config: WebDavConfig,
+    syncState: SyncUiState,
+    onSyncNowClick: () -> Unit,
+    onOpenSyncSettings: () -> Unit
+) {
+    val isSyncing = syncState.status == SyncStatus.SYNCING
+    val infiniteTransition = rememberInfiniteTransition(label = "drawerSyncSpin")
+    val spinDegrees by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "drawerSyncAngle"
+    )
+
+    val statusIcon = when {
+        !config.isConfigured -> Icons.Outlined.CloudOff
+        syncState.status == SyncStatus.ERROR -> Icons.Outlined.ErrorOutline
+        syncState.status == SyncStatus.WAITING_WIFI -> Icons.Outlined.Wifi
+        syncState.status == SyncStatus.SUCCESS -> Icons.Outlined.CloudDone
+        else -> Icons.Outlined.CloudSync
+    }
+    val statusTint = when {
+        syncState.status == SyncStatus.ERROR -> MaterialTheme.colorScheme.error
+        config.isReadyToSync -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val subtitleText = when {
+        !config.isConfigured -> stringResource(Res.string.webdav_not_configured)
+        isSyncing -> syncState.stageMessage.ifBlank { stringResource(Res.string.webdav_syncing) }
+        !syncState.lastError.isNullOrBlank() -> syncState.lastError.orEmpty()
+        syncState.status == SyncStatus.WAITING_WIFI -> stringResource(Res.string.webdav_waiting_wifi)
+        else -> {
+            val timeText = formatSyncRelativeTime(syncState.lastSyncTimeIso)
+            if (timeText.isBlank()) {
+                stringResource(Res.string.webdav_never_synced)
+            } else if (syncState.lastSummary.isNotBlank()) {
+                "$timeText · ${syncState.lastSummary}"
+            } else {
+                timeText
+            }
+        }
+    }
+
+    Spacer(Modifier.height(6.dp))
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onOpenSyncSettings() }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = statusIcon,
+                contentDescription = null,
+                tint = statusTint,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(Res.string.webdav_sync_short),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (syncState.status == SyncStatus.ERROR && !isSyncing) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (config.isConfigured) {
+                IconButton(
+                    enabled = !isSyncing,
+                    onClick = onSyncNowClick
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Sync,
+                        contentDescription = stringResource(Res.string.webdav_sync_now),
+                        tint = if (isSyncing) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier
+                            .size(20.dp)
+                            .rotate(if (isSyncing) spinDegrees else 0f)
+                    )
+                }
+            }
+        }
     }
 }

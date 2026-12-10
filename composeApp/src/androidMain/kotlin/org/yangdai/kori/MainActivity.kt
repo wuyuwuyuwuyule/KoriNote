@@ -6,10 +6,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.compose.viewmodel.koinViewModel
 import org.yangdai.kori.presentation.component.note.richtext.RichTextWebViewPool
@@ -76,6 +80,23 @@ class MainActivity : AppCompatActivity() {
                     derivedStateOf {
                         (securityPaneState.password.isNotEmpty() && !isUnlocked) ||
                                 securityPaneState.isCreatingPass
+                    }
+                }
+                LaunchedEffect(showPassScreen) {
+                    if (!showPassScreen) {
+                        mainViewModel.triggerAutoSyncOnLaunch()
+                    }
+                }
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner, showPassScreen) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME && !showPassScreen) {
+                            mainViewModel.triggerAutoSyncOnLaunch()
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
                     }
                 }
                 AppNavHost(

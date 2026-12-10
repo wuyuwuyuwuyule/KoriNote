@@ -2,7 +2,7 @@ package org.yangdai.kori.presentation.util
 
 object Constants {
     const val DEEP_LINK = "korinote://screen"
-    const val APP_VERSION = "1.2.2"
+    const val APP_VERSION = "1.3.0"
 
     object Preferences {
         const val FOLDER_SORT_TYPE = "folder_sort_type"
@@ -38,6 +38,18 @@ object Constants {
 
         const val CARD_SIZE = "card_size"
         const val CLIP_OVERFLOW_TEXT = "clip_overflow_text"
+
+        // WebDAV cloud sync preferences
+        const val WEBDAV_ENABLED = "webdav_enabled"
+        const val WEBDAV_SERVER_URL = "webdav_server_url"
+        const val WEBDAV_REMOTE_DIR = "webdav_remote_dir"
+        const val WEBDAV_USERNAME = "webdav_username"
+        const val WEBDAV_PASSWORD_ENC = "webdav_password_enc"
+        const val WEBDAV_AUTO_SYNC = "webdav_auto_sync"
+        const val WEBDAV_WIFI_ONLY = "webdav_wifi_only"
+        const val WEBDAV_DEVICE_ID = "webdav_device_id"
+        const val WEBDAV_LAST_SYNC_TIME = "webdav_last_sync_time"
+        const val WEBDAV_LAST_SYNC_SUMMARY = "webdav_last_sync_summary"
     }
 }
 

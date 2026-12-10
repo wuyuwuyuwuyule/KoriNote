@@ -10,6 +10,8 @@ import org.yangdai.kori.data.repository.DataStoreRepositoryImpl
 import org.yangdai.kori.data.repository.FolderRepositoryImpl
 import org.yangdai.kori.data.repository.NoteRepositoryImpl
 import org.yangdai.kori.data.repository.SnapshotRepositoryImpl
+import org.yangdai.kori.data.sync.SyncChangeNotifier
+import org.yangdai.kori.data.sync.WebDavSyncManager
 import org.yangdai.kori.domain.repository.DataStoreRepository
 import org.yangdai.kori.domain.repository.FolderRepository
 import org.yangdai.kori.domain.repository.NoteRepository
@@ -25,8 +27,16 @@ expect fun platformModule(): Module
 val appModule = module {
     includes(platformModule())
     single<DataStoreRepository> { DataStoreRepositoryImpl(get()) }
-    single<FolderRepository> { FolderRepositoryImpl(get<AppDatabase>().folderDao()) }
-    single<NoteRepository> { NoteRepositoryImpl(get<AppDatabase>().noteDao()) }
+    single { WebDavSyncManager(get(), get(), get(), get()) }
+    single<SyncChangeNotifier> { get<WebDavSyncManager>() }
+    single<FolderRepository> {
+        val db = get<AppDatabase>()
+        FolderRepositoryImpl(db.folderDao(), db.noteDao(), db.syncRecordDao(), get())
+    }
+    single<NoteRepository> {
+        val db = get<AppDatabase>()
+        NoteRepositoryImpl(db.noteDao(), db.syncRecordDao(), get())
+    }
     single<SnapshotRepository> { SnapshotRepositoryImpl(get<AppDatabase>().snapshotDao()) }
     viewModelOf(::MainViewModel)
     viewModelOf(::FoldersViewModel)

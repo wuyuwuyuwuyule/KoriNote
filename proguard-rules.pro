@@ -34,6 +34,23 @@
 
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
 
+# Keep kotlinx.serialization models for WebDAV sync & backup payloads
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keep,includedescriptorclasses class org.yangdai.kori.data.sync.**$$serializer { *; }
+-keepclassmembers class org.yangdai.kori.data.sync.** {
+    *** Companion;
+}
+-keepclasseswithmembers class org.yangdai.kori.data.sync.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# OkHttp optional platform integrations
+-dontwarn org.bouncycastle.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-dontwarn okhttp3.internal.platform.**
+
 # Strip verbose/debug Android Log calls in release builds
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);

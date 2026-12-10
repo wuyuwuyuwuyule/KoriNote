@@ -62,6 +62,7 @@ kotlin {
             implementation(libs.androidx.glance.appwidget)
             implementation(libs.androidx.webkit)
             implementation(libs.androidx.profileinstaller)
+            implementation(libs.okhttp)
         }
         commonMain.dependencies {
             implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
@@ -126,8 +127,8 @@ android {
         applicationId = "io.korinote.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 122
-        versionName = "1.2.2"
+        versionCode = 130
+        versionName = "1.3.0"
     }
     splits {
         abi {
@@ -275,7 +276,7 @@ compose.desktop {
                 TargetFormat.Rpm
             )
             packageName = "KoriNote"
-            packageVersion = "1.2.1"
+            packageVersion = "1.3.0"
             description = "KoriNote - Offline Rich-Text Note-Taking App"
             licenseFile.set(rootProject.file("LICENSE.txt"))
         }

@@ -67,6 +67,10 @@ fun DataPane(mainViewModel: MainViewModel) {
             .verticalScroll(rememberScrollState())
     ) {
 
+        WebDavSyncSection(mainViewModel = mainViewModel)
+
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
         DetailPaneItem(
             modifier = Modifier.padding(bottom = 8.dp),
             title = stringResource(Res.string.import_files),
