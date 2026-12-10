@@ -315,7 +315,7 @@
     <string name="weekday_thu">T</string>
     <string name="weekday_fri">F</string>
     <string name="weekday_sat">S</string>
-    <string name="outline">Outline</string>
+    <string name="note_toc">Contents</string>
     <string name="outline_headings_count">%1$d headings</string>
     <string name="scrollbar_haptic">Scrollbar haptic feedback</string>
     <string name="scrollbar_haptic_desc">Gentle vibration when dragging the vertical scrollbar</string>

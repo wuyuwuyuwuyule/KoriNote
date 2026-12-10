@@ -312,7 +312,7 @@
     <string name="weekday_thu">四</string>
     <string name="weekday_fri">五</string>
     <string name="weekday_sat">六</string>
-    <string name="outline">目录</string>
+    <string name="note_toc">目录</string>
     <string name="outline_headings_count">共 %1$d 个标题</string>
     <string name="scrollbar_haptic">滚动条震动反馈</string>
     <string name="scrollbar_haptic_desc">拖动侧边滚动条时提供轻柔震动反馈</string>

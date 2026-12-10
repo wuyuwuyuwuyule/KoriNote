@@ -66,7 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kori.composeapp.generated.resources.Res
-import kori.composeapp.generated.resources.outline
+import kori.composeapp.generated.resources.note_toc
 import kori.composeapp.generated.resources.outline_headings_count
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.presentation.component.LazyListCapsuleScrollbar
@@ -110,12 +110,12 @@ fun OutlineFloatingButton(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
-                    contentDescription = stringResource(Res.string.outline),
+                    contentDescription = stringResource(Res.string.note_toc),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = stringResource(Res.string.outline),
+                    text = stringResource(Res.string.note_toc),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
@@ -218,7 +218,7 @@ fun NoteOutlineDrawerOverlay(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(Res.string.outline),
+                                text = stringResource(Res.string.note_toc),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
