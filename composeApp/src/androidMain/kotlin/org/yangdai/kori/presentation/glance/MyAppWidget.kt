@@ -74,6 +74,7 @@ import org.yangdai.kori.presentation.component.note.richtext.htmlToPlainText
 import org.yangdai.kori.data.local.getRoomDatabase
 import org.yangdai.kori.data.repository.DataStoreRepositoryImpl
 import org.yangdai.kori.data.repository.NoteRepositoryImpl
+import org.yangdai.kori.data.sync.SyncChangeNotifier
 import org.yangdai.kori.presentation.component.note.markdown.Properties.splitPropertiesAndContent
 import java.io.File
 
@@ -93,7 +94,13 @@ class MyAppWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val database = getRoomDatabase(getDatabaseBuilder(context.applicationContext))
-        val noteRepository = NoteRepositoryImpl(database.noteDao())
+        val noteRepository = NoteRepositoryImpl(
+            dao = database.noteDao(),
+            syncRecordDao = database.syncRecordDao(),
+            syncChangeNotifier = object : SyncChangeNotifier {
+                override fun onLocalDataMutated() = Unit
+            }
+        )
         val dataStoreRepository = DataStoreRepositoryImpl(context.dataStore)
 
         provideContent {
