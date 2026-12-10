@@ -32,10 +32,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.FolderDelete
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -80,6 +80,8 @@ import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.color_picker
 import kori.composeapp.generated.resources.modify
 import kori.composeapp.generated.resources.name
+import kori.composeapp.generated.resources.pin_folder
+import kori.composeapp.generated.resources.unpin_folder
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.FolderEntity
@@ -173,13 +175,15 @@ fun SharedTransitionScope.ModifyFolderDialog(
                         },
                         shapes = IconButtonDefaults.toggleableShapes(),
                         colors = IconButtonDefaults.filledIconToggleButtonColors(
-                            checkedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            checkedContentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                            checkedContainerColor = Color(0xFFF5A623).copy(alpha = 0.22f),
+                            checkedContentColor = Color(0xFFD98A00)
                         )
                     ) {
                         Icon(
-                            imageVector = if (isStarred) Icons.Outlined.Star else Icons.Outlined.StarOutline,
-                            contentDescription = null
+                            imageVector = if (isStarred) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = stringResource(
+                                if (isStarred) Res.string.unpin_folder else Res.string.pin_folder
+                            )
                         )
                     }
                 }

@@ -41,8 +41,10 @@ import androidx.compose.ui.unit.dp
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.no_notes
 import kori.composeapp.generated.resources.no_search_results
+import kori.composeapp.generated.resources.pinned
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import org.yangdai.kori.presentation.component.StaggeredGridScrollbar
 import org.yangdai.kori.presentation.component.main.card.NoteCardUiModel
 import org.yangdai.kori.presentation.component.main.card.NoteItem
 import org.yangdai.kori.presentation.component.main.card.NoteItemProperties
@@ -138,6 +140,25 @@ fun Page(
                 )
             }
         }
+
+        val pinnedLabel = stringResource(Res.string.pinned)
+        StaggeredGridScrollbar(
+            state = state,
+            totalItemCount = notes.size,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(top = topPadding, bottom = 16.dp + bottomPadding),
+            bubbleLabelForIndex = { index ->
+                val item = notes.getOrNull(index) ?: return@StaggeredGridScrollbar null
+                if (item.isPinned) {
+                    pinnedLabel
+                } else if (noteItemProperties.showCreatedTime) {
+                    item.createdYearMonthLabel
+                } else {
+                    item.updatedYearMonthLabel
+                }
+            }
+        )
     }
 
     AnimatedVisibility(

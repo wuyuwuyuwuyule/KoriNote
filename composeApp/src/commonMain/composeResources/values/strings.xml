@@ -166,8 +166,8 @@
     <string name="data">Data</string>
     <string name="import_files">Import text files</string>
     <string name="import_files_description">Batch import text files. The file name will be used as the title, and the note type will be automatically detected.</string>
-    <string name="backup_description">Back up all folders and notes as a JSON file.</string>
-    <string name="restore_description">Restore the data in the selected JSON type backup file to the database.</string>
+    <string name="backup_description">Back up all folders, notes, images, and attachments as a ZIP archive.</string>
+    <string name="restore_description">Restore from a ZIP backup package (also compatible with legacy JSON backups).</string>
     <string name="reset_database_description">Clear all data in the database (including all notes and folders).</string>
     <string name="reset">Reset</string>
     <string name="reset_database">Reset database</string>
@@ -315,4 +315,9 @@
     <string name="weekday_thu">T</string>
     <string name="weekday_fri">F</string>
     <string name="weekday_sat">S</string>
+    <string name="outline">Outline</string>
+    <string name="outline_headings_count">%1$d headings</string>
+    <string name="scrollbar_haptic">Scrollbar haptic feedback</string>
+    <string name="scrollbar_haptic_desc">Gentle vibration when dragging the vertical scrollbar</string>
+    <string name="interaction">Interaction</string>
 </resources>

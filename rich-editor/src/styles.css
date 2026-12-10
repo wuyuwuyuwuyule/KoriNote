@@ -146,6 +146,28 @@ html[data-theme-ready="true"] #app {
   padding: 14px 18px 24px;
 }
 
+html.android-host .editor-scroll {
+  scrollbar-width: none;
+}
+
+html.android-host .editor-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes koriHeadingFlash {
+  0% {
+    background-color: var(--primary-soft);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.ProseMirror .kori-heading-flash {
+  border-radius: 6px;
+  animation: koriHeadingFlash 0.95s ease-out;
+}
+
 /* ProseMirror content styling */
 .ProseMirror {
   outline: none;

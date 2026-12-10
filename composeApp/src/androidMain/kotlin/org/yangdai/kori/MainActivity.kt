@@ -69,7 +69,8 @@ class MainActivity : AppCompatActivity() {
                 amoledMode = stylePaneState.isAppInAmoledMode,
                 fontScale = stylePaneState.fontSize,
                 fontFamily = stylePaneState.fontFamily,
-                customFontPath = stylePaneState.customFontPath
+                customFontPath = stylePaneState.customFontPath,
+                scrollbarHapticEnabled = stylePaneState.scrollbarHapticEnabled
             ) {
                 val showPassScreen by remember {
                     derivedStateOf {

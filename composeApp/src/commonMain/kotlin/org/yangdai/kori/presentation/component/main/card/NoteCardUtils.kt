@@ -40,7 +40,9 @@ data class NoteCardUiModel(
     val firstImageUrl: String?,
     val hasImage: Boolean,
     val createdTimeLabel: String,
-    val updatedTimeLabel: String
+    val updatedTimeLabel: String,
+    val createdYearMonthLabel: String = "",
+    val updatedYearMonthLabel: String = ""
 )
 
 /**
@@ -112,11 +114,19 @@ fun NoteEntity.toCardUiModel(
     } else {
         ""
     }
-    val createdTimeLabel = parseInstantOrNull(createdAt)
+    val createdInstant = parseInstantOrNull(createdAt)
+    val updatedInstant = parseInstantOrNull(updatedAt)
+    val createdTimeLabel = createdInstant
         ?.let { formatRelativeInstant(it, tz, today) }
         .orEmpty()
-    val updatedTimeLabel = parseInstantOrNull(updatedAt)
+    val updatedTimeLabel = updatedInstant
         ?.let { formatRelativeInstant(it, tz, today) }
+        .orEmpty()
+    val createdYearMonthLabel = createdInstant
+        ?.let { formatYearMonthLabel(it, tz) }
+        .orEmpty()
+    val updatedYearMonthLabel = updatedInstant
+        ?.let { formatYearMonthLabel(it, tz) }
         .orEmpty()
 
     return NoteCardUiModel(
@@ -132,7 +142,9 @@ fun NoteEntity.toCardUiModel(
         firstImageUrl = firstImageUrl,
         hasImage = firstImageUrl != null,
         createdTimeLabel = createdTimeLabel,
-        updatedTimeLabel = updatedTimeLabel
+        updatedTimeLabel = updatedTimeLabel,
+        createdYearMonthLabel = createdYearMonthLabel,
+        updatedYearMonthLabel = updatedYearMonthLabel
     )
 }
 
@@ -265,6 +277,21 @@ fun formatNoteMetadataDateTime(instant: Instant): String {
         }
     }
     return "${dt.date} $hh:$mm"
+}
+
+fun formatYearMonthLabel(
+    instant: Instant,
+    tz: TimeZone = TimeZone.currentSystemDefault()
+): String {
+    val isoParts = instant.toLocalDateTime(tz).date.toString().split("-")
+    if (isoParts.size >= 2) {
+        val year = isoParts[0].toIntOrNull()
+        val month = isoParts[1].toIntOrNull()
+        if (year != null && month != null) {
+            return "${year}年${month}月"
+        }
+    }
+    return ""
 }
 
 fun parseInstantOrNull(isoString: String): Instant? = runCatching { Instant.parse(isoString) }.getOrNull()

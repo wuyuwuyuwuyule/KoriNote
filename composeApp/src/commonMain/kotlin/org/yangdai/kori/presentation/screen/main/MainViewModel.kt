@@ -53,6 +53,7 @@ import org.yangdai.kori.presentation.screen.settings.AppColor
 import org.yangdai.kori.presentation.screen.settings.AppFontFamily
 import org.yangdai.kori.presentation.screen.settings.AppTheme
 import org.yangdai.kori.presentation.screen.settings.BackupData
+import org.yangdai.kori.presentation.screen.settings.BackupPackagePayload
 import org.yangdai.kori.presentation.screen.settings.CardPaneState
 import org.yangdai.kori.presentation.screen.settings.CardSize
 import org.yangdai.kori.presentation.screen.settings.DataActionState
@@ -62,6 +63,7 @@ import org.yangdai.kori.presentation.screen.settings.SecurityPaneState
 import org.yangdai.kori.presentation.screen.settings.StylePaneState
 import org.yangdai.kori.presentation.screen.settings.TemplatePaneState
 import org.yangdai.kori.presentation.screen.settings.decryptBackupDataWithCompatibility
+import org.yangdai.kori.presentation.screen.settings.extractBackupMediaRelativePaths
 import org.yangdai.kori.presentation.util.Constants
 import org.yangdai.kori.presentation.util.SampleMarkdownNote
 import org.yangdai.kori.presentation.util.SampleTodoNote
@@ -550,7 +552,8 @@ class MainViewModel(
         fontSize = dataStoreRepository.getFloat(Constants.Preferences.FONT_SIZE, 1f).coerceIn(0.85f, 1.50f),
         fontFamily = AppFontFamily.fromInt(dataStoreRepository.getInt(Constants.Preferences.FONT_FAMILY, 0)),
         customFontPath = dataStoreRepository.getString(Constants.Preferences.CUSTOM_FONT_PATH, ""),
-        customFontName = dataStoreRepository.getString(Constants.Preferences.CUSTOM_FONT_NAME, "")
+        customFontName = dataStoreRepository.getString(Constants.Preferences.CUSTOM_FONT_NAME, ""),
+        scrollbarHapticEnabled = dataStoreRepository.getBoolean(Constants.Preferences.SCROLLBAR_HAPTIC_ENABLED, true)
     )
 
     val stylePaneState = combine(
@@ -570,15 +573,21 @@ class MainViewModel(
         combine(
             dataStoreRepository.intFlow(Constants.Preferences.FONT_FAMILY, 0),
             dataStoreRepository.stringFlow(Constants.Preferences.CUSTOM_FONT_PATH),
-            dataStoreRepository.stringFlow(Constants.Preferences.CUSTOM_FONT_NAME)
-        ) { fontFamily, customFontPath, customFontName ->
-            Triple(AppFontFamily.fromInt(fontFamily), customFontPath, customFontName)
+            dataStoreRepository.stringFlow(Constants.Preferences.CUSTOM_FONT_NAME),
+            dataStoreRepository.booleanFlow(Constants.Preferences.SCROLLBAR_HAPTIC_ENABLED, true)
+        ) { fontFamily, customFontPath, customFontName, scrollbarHapticEnabled ->
+            Pair(
+                Triple(AppFontFamily.fromInt(fontFamily), customFontPath, customFontName),
+                scrollbarHapticEnabled
+            )
         }
-    ) { base, (fontFamily, customFontPath, customFontName) ->
+    ) { base, (fontTriple, scrollbarHapticEnabled) ->
+        val (fontFamily, customFontPath, customFontName) = fontTriple
         base.copy(
             fontFamily = fontFamily,
             customFontPath = customFontPath,
-            customFontName = customFontName
+            customFontName = customFontName,
+            scrollbarHapticEnabled = scrollbarHapticEnabled
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, initialStylePaneState)
 
@@ -708,6 +717,58 @@ class MainViewModel(
             }.onSuccess {
                 delay(3000L.milliseconds)
                 _dataActionState.value = DataActionState()
+            }.onFailure { throwable ->
+                _dataActionState.update { it.copy(message = throwable.message ?: "Error :(") }
+            }
+        }
+    }
+
+    fun setBackupIoBusy(busy: Boolean) {
+        if (busy) {
+            _dataActionState.value = DataActionState(infinite = true, progress = 0f)
+        } else if (_dataActionState.value.progress < 1f && _dataActionState.value.message.isEmpty()) {
+            _dataActionState.value = DataActionState()
+        }
+    }
+
+    fun finishBackupExport(success: Boolean) {
+        dataActionJob?.cancel()
+        dataActionJob = viewModelScope.launch {
+            if (success) {
+                _dataActionState.value = DataActionState(infinite = false, progress = 1f)
+                delay(1200L.milliseconds)
+            }
+            _dataActionState.value = DataActionState()
+        }
+    }
+
+    fun createBackupPackage(onCreated: (BackupPackagePayload) -> Unit) {
+        dataActionJob?.cancel()
+        dataActionJob = viewModelScope.launch(Dispatchers.IO) {
+            _dataActionState.value = DataActionState(infinite = true, progress = 0f)
+            runCatching {
+                val rawNotes = noteRepository.getAllNotes().firstOrNull() ?: emptyList()
+                val mediaPaths = extractBackupMediaRelativePaths(rawNotes)
+                val encodedNotes = rawNotes.map {
+                    it.copy(
+                        title = Base64.encode(it.title.encodeToByteArray()),
+                        content = Base64.encode(it.content.encodeToByteArray())
+                    )
+                }
+                val encodedFolders = (folderRepository.getFoldersWithNoteCounts().firstOrNull() ?: emptyList())
+                    .map {
+                        it.folder.copy(name = Base64.encode(it.folder.name.encodeToByteArray()))
+                    }
+                val backupData = BackupData(encodedNotes, encodedFolders)
+                val jsonString = Json.encodeToString(backupData)
+                val payload = BackupPackagePayload(
+                    json = jsonString,
+                    mediaRelativePaths = mediaPaths
+                )
+                withContext(Dispatchers.Main) {
+                    _dataActionState.value = DataActionState()
+                    onCreated(payload)
+                }
             }.onFailure { throwable ->
                 _dataActionState.update { it.copy(message = throwable.message ?: "Error :(") }
             }

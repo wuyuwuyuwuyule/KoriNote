@@ -9,9 +9,17 @@ import org.yangdai.kori.koriDirPath
 import org.yangdai.kori.presentation.component.dialog.ExportType
 import java.awt.FileDialog
 import java.awt.Frame
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import kotlin.time.Clock
 
 private val allowedExtensions = listOf("txt", "md", "markdown", "html", "htm")
@@ -131,6 +139,139 @@ actual fun JsonPicker(launch: Boolean, onJsonPicked: (String?) -> Unit) {
         }
     }
     onJsonPicked(null)
+}
+
+@Composable
+actual fun BackupPackageExporter(
+    launch: Boolean,
+    backupJson: String?,
+    mediaRelativePaths: List<String>,
+    onSavingStateChanged: (Boolean) -> Unit,
+    onBackupSaved: (Boolean) -> Unit
+) {
+    if (!launch || backupJson == null) return
+    val fileDialog = FileDialog(
+        null as Frame?,
+        stringResource(Res.string.app_name),
+        FileDialog.SAVE
+    ).apply {
+        file = "korinote_backup_${Clock.System.now().toEpochMilliseconds()}.zip"
+        isVisible = true
+    }
+
+    if (fileDialog.file != null && fileDialog.directory != null) {
+        onSavingStateChanged(true)
+        val outFile = File(fileDialog.directory, fileDialog.file)
+        val ok = runCatching {
+            val baseDir = koriDirPath.toFile()
+            val baseCanonical = baseDir.canonicalPath
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { zos ->
+                zos.putNextEntry(ZipEntry("backup.json"))
+                zos.write(backupJson.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+
+                val buffer = ByteArray(8192)
+                for (rawRel in mediaRelativePaths.distinct()) {
+                    val rel = rawRel.replace('\\', '/').trimStart('/')
+                    if (rel.isEmpty() || rel.contains("..")) continue
+                    val src = File(baseDir, rel)
+                    if (!src.exists() || !src.isFile) continue
+                    if (!src.canonicalPath.startsWith(baseCanonical)) continue
+                    zos.putNextEntry(ZipEntry("media/$rel"))
+                    src.inputStream().use { input ->
+                        while (true) {
+                            val r = input.read(buffer)
+                            if (r <= 0) break
+                            zos.write(buffer, 0, r)
+                        }
+                    }
+                    zos.closeEntry()
+                }
+            }
+            outFile.exists()
+        }.getOrDefault(false)
+        onSavingStateChanged(false)
+        onBackupSaved(ok)
+    } else {
+        onBackupSaved(false)
+    }
+}
+
+@Composable
+actual fun BackupPackagePicker(
+    launch: Boolean,
+    onLoadingStateChanged: (Boolean) -> Unit,
+    onBackupPicked: (String?) -> Unit
+) {
+    if (!launch) return
+    val fileDialog = FileDialog(
+        null as Frame?,
+        stringResource(Res.string.app_name),
+        FileDialog.LOAD
+    ).apply {
+        file = "*.zip;*.json"
+        isVisible = true
+    }
+
+    if (fileDialog.file != null && fileDialog.directory != null) {
+        val file = File(fileDialog.directory, fileDialog.file)
+        if (file.exists()) {
+            onLoadingStateChanged(true)
+            val json = runCatching {
+                val baseDir = koriDirPath.toFile()
+                val baseCanonical = baseDir.canonicalPath
+                BufferedInputStream(FileInputStream(file)).use { bis ->
+                    bis.mark(4)
+                    val header = ByteArray(4)
+                    val n = bis.read(header)
+                    bis.reset()
+                    val isZip = n >= 2 && header[0] == 0x50.toByte() && header[1] == 0x4B.toByte()
+                    if (isZip) {
+                        var backupJson: String? = null
+                        val buffer = ByteArray(8192)
+                        ZipInputStream(bis).use { zis ->
+                            while (true) {
+                                val entry = zis.nextEntry ?: break
+                                val name = entry.name.replace('\\', '/').trimStart('/')
+                                if (!entry.isDirectory && !name.contains("..")) {
+                                    if (name == "backup.json") {
+                                        val baos = ByteArrayOutputStream()
+                                        while (true) {
+                                            val r = zis.read(buffer)
+                                            if (r <= 0) break
+                                            baos.write(buffer, 0, r)
+                                        }
+                                        backupJson = baos.toString(Charsets.UTF_8.name())
+                                    } else if (name.startsWith("media/")) {
+                                        val rel = name.removePrefix("media/").trimStart('/')
+                                        val dest = File(baseDir, rel)
+                                        if (dest.canonicalPath.startsWith(baseCanonical)) {
+                                            dest.parentFile?.mkdirs()
+                                            FileOutputStream(dest).use { fos ->
+                                                while (true) {
+                                                    val r = zis.read(buffer)
+                                                    if (r <= 0) break
+                                                    fos.write(buffer, 0, r)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                zis.closeEntry()
+                            }
+                        }
+                        backupJson
+                    } else {
+                        bis.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    }
+                }
+            }.getOrNull()
+            onLoadingStateChanged(false)
+            onBackupPicked(json)
+            return
+        }
+    }
+    onBackupPicked(null)
 }
 
 @Composable

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
@@ -36,10 +37,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
@@ -53,6 +56,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.yangdai.kori.presentation.component.MinimalistCapsuleScrollbar
 import org.yangdai.kori.presentation.component.dialog.ImageViewerDialog
 import org.yangdai.kori.presentation.theme.AppConfig
 import java.io.File
@@ -331,6 +335,14 @@ actual fun RichTextEditor(
                 latestOnEditingStateChanged(editing)
             }
 
+            override fun onOutlineChanged(outlineJson: String) {
+                latestController.updateOutlineFromJson(outlineJson)
+            }
+
+            override fun onScrollMetricsChanged(metricsJson: String) {
+                latestController.updateScrollMetricsFromJson(metricsJson)
+            }
+
             override fun onExternalLinkClick(url: String) {
                 openExternalLink(latestContext, url)
             }
@@ -403,6 +415,43 @@ actual fun RichTextEditor(
                 }
             }
         )
+
+        val metrics = controller.scrollMetrics
+        val canScrollWeb = isWebViewVisible && metrics.maxScroll > 24f
+        if (canScrollWeb) {
+            val density = LocalDensity.current
+            val imePx = WindowInsets.ime.getBottom(density)
+            val navPx = WindowInsets.navigationBars.getBottom(density)
+            val bottomClearanceDp = with(density) {
+                maxOf(controller.bottomBarOcclusionPx, imePx, navPx).toDp()
+            } + 8.dp
+            val scrollFraction = (metrics.scrollTop / metrics.maxScroll.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            val thumbFraction = (metrics.viewportHeight / metrics.scrollHeight.coerceAtLeast(1f))
+                .coerceIn(0.08f, 0.45f)
+
+            MinimalistCapsuleScrollbar(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(top = 6.dp, bottom = bottomClearanceDp),
+                scrollFraction = scrollFraction,
+                thumbSizeFraction = thumbFraction,
+                canScroll = true,
+                isScrolling = false,
+                scrollActivityKey = metrics.scrollTop.roundToInt(),
+                bubbleLabelProvider = { dragFrac ->
+                    val headings = controller.outlineHeadings
+                    if (headings.isNotEmpty()) {
+                        val matched = headings.lastOrNull { it.scrollRatio <= dragFrac + 0.015f }
+                        matched?.text ?: "${(dragFrac * 100f).roundToInt()}%"
+                    } else {
+                        "${(dragFrac * 100f).roundToInt()}%"
+                    }
+                },
+                onDragFraction = { dragFrac ->
+                    controller.dispatch(RichEditorCommand.ScrollToFraction(dragFrac))
+                }
+            )
+        }
     }
 
     // Safety reveal fallback in case an unexpected WebView quirk delays onFirstPaintReady
@@ -599,6 +648,25 @@ actual fun RichTextEditor(
                     if (isEditorReady) {
                         pooledEntry?.webView?.evaluateJavascript(
                             "window.KoriEditor && window.KoriEditor.scrollToTop();",
+                            null
+                        )
+                    }
+                }
+
+                is RichEditorCommand.ScrollToHeading -> {
+                    if (isEditorReady) {
+                        pooledEntry?.webView?.evaluateJavascript(
+                            "window.KoriEditor && window.KoriEditor.scrollToHeading(${command.index});",
+                            null
+                        )
+                    }
+                }
+
+                is RichEditorCommand.ScrollToFraction -> {
+                    if (isEditorReady) {
+                        val clamped = command.fraction.coerceIn(0f, 1f)
+                        pooledEntry?.webView?.evaluateJavascript(
+                            "window.KoriEditor && window.KoriEditor.scrollToFraction($clamped);",
                             null
                         )
                     }

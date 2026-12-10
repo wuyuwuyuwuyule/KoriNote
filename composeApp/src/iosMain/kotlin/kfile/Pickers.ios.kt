@@ -289,6 +289,26 @@ actual fun JsonPicker(launch: Boolean, onJsonPicked: (String?) -> Unit) {
 }
 
 @Composable
+actual fun BackupPackageExporter(
+    launch: Boolean,
+    backupJson: String?,
+    mediaRelativePaths: List<String>,
+    onSavingStateChanged: (Boolean) -> Unit,
+    onBackupSaved: (Boolean) -> Unit
+) {
+    JsonExporter(launch = launch, json = backupJson, onJsonSaved = onBackupSaved)
+}
+
+@Composable
+actual fun BackupPackagePicker(
+    launch: Boolean,
+    onLoadingStateChanged: (Boolean) -> Unit,
+    onBackupPicked: (String?) -> Unit
+) {
+    JsonPicker(launch = launch, onJsonPicked = onBackupPicked)
+}
+
+@Composable
 actual fun ImagesPicker(
     noteId: String,
     onImagesSelected: (List<Pair<String, String>>) -> Unit

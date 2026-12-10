@@ -46,6 +46,8 @@ internal interface RichEditorBridgeCallbacks {
     fun onAttachmentOpen(src: String, name: String, mime: String)
     fun onAttachmentSaveAs(src: String, name: String, mime: String)
     fun onEditingStateChanged(editing: Boolean)
+    fun onOutlineChanged(outlineJson: String)
+    fun onScrollMetricsChanged(metricsJson: String)
     fun onExternalLinkClick(url: String)
     fun onRenderProcessCrash()
 }
@@ -225,6 +227,28 @@ internal class DelegatingRichEditorJsBridge(
         mainHandler.post {
             if (activeSessionId == capturedSession) {
                 host?.onEditingStateChanged(editing)
+            }
+        }
+    }
+
+    @Suppress("unused")
+    @JavascriptInterface
+    fun onOutlineChanged(outlineJson: String) {
+        val capturedSession = activeSessionId
+        mainHandler.post {
+            if (activeSessionId == capturedSession) {
+                host?.onOutlineChanged(outlineJson)
+            }
+        }
+    }
+
+    @Suppress("unused")
+    @JavascriptInterface
+    fun onScrollMetricsChanged(metricsJson: String) {
+        val capturedSession = activeSessionId
+        mainHandler.post {
+            if (activeSessionId == capturedSession) {
+                host?.onScrollMetricsChanged(metricsJson)
             }
         }
     }

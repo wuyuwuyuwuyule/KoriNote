@@ -17,6 +17,22 @@ expect fun JsonExporter(launch: Boolean, json: String?, onJsonSaved: (Boolean) -
 expect fun JsonPicker(launch: Boolean, onJsonPicked: (String?) -> Unit)
 
 @Composable
+expect fun BackupPackageExporter(
+    launch: Boolean,
+    backupJson: String?,
+    mediaRelativePaths: List<String>,
+    onSavingStateChanged: (Boolean) -> Unit = {},
+    onBackupSaved: (Boolean) -> Unit
+)
+
+@Composable
+expect fun BackupPackagePicker(
+    launch: Boolean,
+    onLoadingStateChanged: (Boolean) -> Unit = {},
+    onBackupPicked: (String?) -> Unit
+)
+
+@Composable
 expect fun NoteExporter(
     exportType: ExportType,
     noteEntity: NoteEntity,

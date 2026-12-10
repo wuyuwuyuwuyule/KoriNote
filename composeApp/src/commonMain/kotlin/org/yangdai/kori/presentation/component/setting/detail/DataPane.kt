@@ -22,7 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kfile.JsonExporter
+import kfile.BackupPackageExporter
+import kfile.BackupPackagePicker
 import kfile.JsonPicker
 import kfile.PlatformFilesPicker
 import kori.composeapp.generated.resources.Res
@@ -52,11 +53,12 @@ fun DataPane(mainViewModel: MainViewModel) {
     var showWarningDialog by remember { mutableStateOf(false) }
     var showFolderDialog by remember { mutableStateOf(false) }
     var launchFilesPicker by remember { mutableStateOf(false) }
-    var launchJsonExporter by remember { mutableStateOf(false) }
-    var launchJsonPicker by remember { mutableStateOf(false) }
+    var launchBackupExporter by remember { mutableStateOf(false) }
+    var launchBackupPicker by remember { mutableStateOf(false) }
     var launchOpenNoteJsonPicker by remember { mutableStateOf(false) }
     var selectFolderId by rememberSaveable { mutableStateOf<String?>(null) }
-    var json by rememberSaveable { mutableStateOf<String?>(null) }
+    var backupJson by remember { mutableStateOf<String?>(null) }
+    var backupMediaPaths by remember { mutableStateOf<List<String>>(emptyList()) }
 
     Column(
         Modifier
@@ -79,9 +81,10 @@ fun DataPane(mainViewModel: MainViewModel) {
             description = stringResource(Res.string.backup_description),
             icon = painterResource(Res.drawable.backup_json_24px),
             onClick = {
-                mainViewModel.createBackupJson {
-                    json = it
-                    launchJsonExporter = true
+                mainViewModel.createBackupPackage { payload ->
+                    backupJson = payload.json
+                    backupMediaPaths = payload.mediaRelativePaths
+                    launchBackupExporter = true
                 }
             }
         )
@@ -91,7 +94,7 @@ fun DataPane(mainViewModel: MainViewModel) {
             title = stringResource(Res.string.restore_from_backup),
             description = stringResource(Res.string.restore_description),
             icon = Icons.Outlined.Restore,
-            onClick = { launchJsonPicker = true }
+            onClick = { launchBackupPicker = true }
         )
 
         DetailPaneItem(
@@ -134,14 +137,29 @@ fun DataPane(mainViewModel: MainViewModel) {
         launchFilesPicker = false
     }
 
-    JsonExporter(launchJsonExporter, json) {
-        launchJsonExporter = false
-    }
+    BackupPackageExporter(
+        launch = launchBackupExporter,
+        backupJson = backupJson,
+        mediaRelativePaths = backupMediaPaths,
+        onSavingStateChanged = { busy -> mainViewModel.setBackupIoBusy(busy) },
+        onBackupSaved = { saved ->
+            launchBackupExporter = false
+            backupJson = null
+            backupMediaPaths = emptyList()
+            mainViewModel.finishBackupExport(saved)
+        }
+    )
 
-    JsonPicker(launchJsonPicker) { json ->
-        if (json != null) mainViewModel.restoreFromJson(json)
-        launchJsonPicker = false
-    }
+    BackupPackagePicker(
+        launch = launchBackupPicker,
+        onLoadingStateChanged = { busy -> mainViewModel.setBackupIoBusy(busy) },
+        onBackupPicked = { restoredJson ->
+            launchBackupPicker = false
+            if (restoredJson != null) {
+                mainViewModel.restoreFromJson(restoredJson)
+            }
+        }
+    )
 
     JsonPicker(launchOpenNoteJsonPicker) { json ->
         if (json != null) mainViewModel.restoreFromOpenNoteJson(json)

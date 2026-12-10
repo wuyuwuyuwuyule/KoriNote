@@ -163,8 +163,8 @@
     <string name="data">資料</string>
     <string name="import_files">匯入檔案</string>
     <string name="import_files_description">批次匯入文字類型的檔案。檔案名稱會作為標題，並自動判斷筆記類型。</string>
-    <string name="backup_description">將所有資料夾和筆記備份為一個 JSON 檔案。</string>
-    <string name="restore_description">將所選的 JSON 備份檔案中的資料寫入至資料庫中。</string>
+    <string name="backup_description">將所有資料夾、筆記及其中的圖片與附件打包為 ZIP 備份檔案。</string>
+    <string name="restore_description">從 ZIP 完整備份包還原資料（同時相容舊版 JSON 備份檔案）。</string>
     <string name="reset_database_description">清空資料庫中的所有內容（包括所有筆記和資料夾）。</string>
     <string name="reset">重置</string>
     <string name="reset_database">重置資料庫</string>
@@ -312,4 +312,9 @@
     <string name="weekday_thu">四</string>
     <string name="weekday_fri">五</string>
     <string name="weekday_sat">六</string>
+    <string name="outline">目錄</string>
+    <string name="outline_headings_count">共 %1$d 個標題</string>
+    <string name="scrollbar_haptic">捲軸震動回饋</string>
+    <string name="scrollbar_haptic_desc">拖曳側邊捲軸時提供輕柔震動回饋</string>
+    <string name="interaction">互動體驗</string>
 </resources>

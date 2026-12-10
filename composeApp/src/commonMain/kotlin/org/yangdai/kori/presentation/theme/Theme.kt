@@ -31,7 +31,8 @@ data class AppConfig(
     val amoledMode: Boolean = false,
     val fontScale: Float = 1f,
     val fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
-    val customFontPath: String = ""
+    val customFontPath: String = "",
+    val scrollbarHapticEnabled: Boolean = true
 )
 
 val LocalAppConfig = staticCompositionLocalOf { AppConfig() }
@@ -169,6 +170,7 @@ expect fun KoriTheme(
     fontScale: Float = 1f,
     fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     customFontPath: String = "",
+    scrollbarHapticEnabled: Boolean = true,
     content: @Composable () -> Unit
 )
 
@@ -181,6 +183,7 @@ fun ExpressiveTheme(
     fontScale: Float,
     fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     customFontPath: String = "",
+    scrollbarHapticEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     // 首帧零动画直接渲染目标颜色方案；后续切换主题时通过单 Animatable 平滑过渡
@@ -240,7 +243,8 @@ fun ExpressiveTheme(
             amoledMode = amoledMode,
             fontScale = fontScale,
             fontFamily = fontFamily,
-            customFontPath = customFontPath
+            customFontPath = customFontPath,
+            scrollbarHapticEnabled = scrollbarHapticEnabled
         )
     ) {
         MaterialExpressiveTheme(

@@ -23,7 +23,8 @@ data class StylePaneState(
     val fontSize: Float = 1f,
     val fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     val customFontPath: String = "",
-    val customFontName: String = ""
+    val customFontName: String = "",
+    val scrollbarHapticEnabled: Boolean = true
 )
 
 @Immutable

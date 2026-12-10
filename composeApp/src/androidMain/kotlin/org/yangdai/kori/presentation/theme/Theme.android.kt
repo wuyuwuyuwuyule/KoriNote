@@ -24,6 +24,7 @@ actual fun KoriTheme(
     fontScale: Float,
     fontFamily: AppFontFamily,
     customFontPath: String,
+    scrollbarHapticEnabled: Boolean,
     content: @Composable (() -> Unit)
 ) {
     val targetColorScheme = when (color) {
@@ -60,6 +61,7 @@ actual fun KoriTheme(
         fontScale = fontScale,
         fontFamily = fontFamily,
         customFontPath = customFontPath,
+        scrollbarHapticEnabled = scrollbarHapticEnabled,
         content = content
     )
 }

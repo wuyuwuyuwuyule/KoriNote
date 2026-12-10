@@ -54,6 +54,8 @@ interface AndroidBridge {
   onAttachmentOpen?: (src: string, name: string, mime: string) => void
   onAttachmentSaveAs?: (src: string, name: string, mime: string) => void
   onEditingStateChanged?: (editing: boolean) => void
+  onOutlineChanged?: (outlineJson: string) => void
+  onScrollMetricsChanged?: (metricsJson: string) => void
 }
 
 interface EditorTheme {
@@ -121,6 +123,8 @@ declare global {
       focusEditor: () => void
       blurEditor: () => void
       scrollToTop: () => void
+      scrollToHeading: (index: number) => void
+      scrollToFraction: (fraction: number) => void
       flush: () => void
       openToolbarCustomizer: () => void
       setBottomInset: (bottomInsetPx: number, navInsetPx?: number) => void
@@ -189,6 +193,11 @@ let currentNavInset = 0
 let insetSettleTimer: number | null = null
 let paintSeq = 0
 let lastEmittedToolbarStateJson = ''
+let lastEmittedOutlineJson = ''
+let lastEmittedScrollMetricsKey = ''
+let scrollMetricsRafId: number | null = null
+let outlineSyncTimer: number | null = null
+let headingFlashTimer: number | null = null
 
 // DOM refs
 const appEl = document.getElementById('app')!
@@ -2053,6 +2062,168 @@ function replaceDocWithFreshHistory(html: string) {
   }
 }
 
+interface OutlineHeadingPayload {
+  index: number
+  level: number
+  text: string
+  scrollRatio: number
+}
+
+function collectHeadingElements(): HTMLElement[] {
+  if (!editor) return []
+  const root = editor.view.dom as HTMLElement | null
+  if (!root) return []
+  const nodes = Array.from(root.querySelectorAll('h1, h2, h3')) as HTMLElement[]
+  return nodes.filter((el) => (el.textContent || '').trim().length > 0)
+}
+
+function getHeadingOffsetInScroll(el: HTMLElement): number {
+  if (!editorScrollEl) return 0
+  const scrollRect = editorScrollEl.getBoundingClientRect()
+  const elRect = el.getBoundingClientRect()
+  return Math.max(0, elRect.top - scrollRect.top + editorScrollEl.scrollTop)
+}
+
+function emitOutline(force = false) {
+  if (!isAndroidHost || !window.AndroidBridge?.onOutlineChanged) return
+  const headings = collectHeadingElements()
+  const maxScroll = editorScrollEl
+    ? Math.max(0, editorScrollEl.scrollHeight - editorScrollEl.clientHeight)
+    : 0
+  const items: OutlineHeadingPayload[] = headings.map((el, index) => {
+    const tag = el.tagName.toUpperCase()
+    const level = tag === 'H1' ? 1 : tag === 'H2' ? 2 : 3
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim()
+    const offsetTop = getHeadingOffsetInScroll(el)
+    const ratio = maxScroll > 1 ? Math.max(0, Math.min(1, offsetTop / maxScroll)) : 0
+    return {
+      index,
+      level,
+      text,
+      scrollRatio: Math.round(ratio * 1000) / 1000,
+    }
+  })
+  const json = JSON.stringify(items)
+  if (!force && json === lastEmittedOutlineJson) return
+  lastEmittedOutlineJson = json
+  window.AndroidBridge.onOutlineChanged(json)
+}
+
+function computeActiveHeadingIndex(headings: HTMLElement[], scrollTop: number): number {
+  if (headings.length === 0) return -1
+  const threshold = scrollTop + 64
+  let active = 0
+  for (let i = 0; i < headings.length; i++) {
+    const top = getHeadingOffsetInScroll(headings[i])
+    if (top <= threshold) {
+      active = i
+    } else {
+      break
+    }
+  }
+  return active
+}
+
+function emitScrollMetrics(force = false) {
+  if (!isAndroidHost || !editorScrollEl || !window.AndroidBridge?.onScrollMetricsChanged) return
+  const scrollTop = Math.max(0, editorScrollEl.scrollTop)
+  const viewportHeight = Math.max(0, editorScrollEl.clientHeight)
+  const scrollHeight = Math.max(viewportHeight, editorScrollEl.scrollHeight)
+  const maxScroll = Math.max(0, scrollHeight - viewportHeight)
+  const headings = collectHeadingElements()
+  const activeHeadingIndex = computeActiveHeadingIndex(headings, scrollTop)
+  const key = `${Math.round(scrollTop)}|${Math.round(maxScroll)}|${Math.round(viewportHeight)}|${activeHeadingIndex}`
+  if (!force && key === lastEmittedScrollMetricsKey) return
+  lastEmittedScrollMetricsKey = key
+  window.AndroidBridge.onScrollMetricsChanged(
+    JSON.stringify({
+      scrollTop: Math.round(scrollTop * 10) / 10,
+      maxScroll: Math.round(maxScroll * 10) / 10,
+      viewportHeight: Math.round(viewportHeight * 10) / 10,
+      scrollHeight: Math.round(scrollHeight * 10) / 10,
+      activeHeadingIndex,
+    })
+  )
+}
+
+function scheduleOutlineAndMetrics(force = false) {
+  if (!isAndroidHost) return
+  if (outlineSyncTimer !== null) {
+    window.clearTimeout(outlineSyncTimer)
+  }
+  outlineSyncTimer = window.setTimeout(
+    () => {
+      outlineSyncTimer = null
+      requestAnimationFrame(() => {
+        emitOutline(force)
+        emitScrollMetrics(force)
+      })
+    },
+    force ? 32 : 120
+  )
+}
+
+function scrollToHeadingByIndex(index: number) {
+  if (!editorScrollEl) return
+  const headings = collectHeadingElements()
+  const target = headings[index]
+  if (!target) return
+  const targetTop = Math.max(0, getHeadingOffsetInScroll(target) - 14)
+  editorScrollEl.scrollTo({ top: targetTop, behavior: 'smooth' })
+  target.classList.remove('kori-heading-flash')
+  void target.offsetWidth
+  target.classList.add('kori-heading-flash')
+  if (headingFlashTimer !== null) {
+    window.clearTimeout(headingFlashTimer)
+  }
+  headingFlashTimer = window.setTimeout(() => {
+    headingFlashTimer = null
+    target.classList.remove('kori-heading-flash')
+  }, 1000)
+  requestAnimationFrame(() => emitScrollMetrics(true))
+}
+
+function scrollToFractionImmediate(fraction: number) {
+  if (!editorScrollEl) return
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(fraction) ? fraction : 0))
+  const maxScroll = Math.max(0, editorScrollEl.scrollHeight - editorScrollEl.clientHeight)
+  editorScrollEl.scrollTop = clamped * maxScroll
+  emitScrollMetrics(true)
+}
+
+function attachScrollAndOutlineObservers() {
+  if (!isAndroidHost || !editorScrollEl) return
+  editorScrollEl.addEventListener(
+    'scroll',
+    () => {
+      if (scrollMetricsRafId !== null) return
+      scrollMetricsRafId = requestAnimationFrame(() => {
+        scrollMetricsRafId = null
+        emitScrollMetrics(false)
+      })
+    },
+    { passive: true }
+  )
+
+  editorScrollEl.addEventListener(
+    'load',
+    () => {
+      scheduleOutlineAndMetrics(false)
+    },
+    true
+  )
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => {
+      scheduleOutlineAndMetrics(false)
+    })
+    ro.observe(editorScrollEl)
+    if (editor?.view?.dom) {
+      ro.observe(editor.view.dom as HTMLElement)
+    }
+  }
+}
+
 function prepareForNote(raw: EditorBootstrapPayload | string) {
   const payload = parseBootstrapPayload(raw) || {}
   paintSeq++
@@ -2081,6 +2252,12 @@ function prepareForNote(raw: EditorBootstrapPayload | string) {
   isHrSelected = false
   isEditingActive = __PREVIEW_MODE__ ? true : false
   lastEmittedToolbarStateJson = ''
+  lastEmittedOutlineJson = ''
+  lastEmittedScrollMetricsKey = ''
+  if (outlineSyncTimer !== null) {
+    window.clearTimeout(outlineSyncTimer)
+    outlineSyncTimer = null
+  }
 
   if (editorScrollEl) {
     editorScrollEl.scrollTop = 0
@@ -2110,6 +2287,7 @@ function prepareForNote(raw: EditorBootstrapPayload | string) {
 
   renderAllToolbarUI()
   emitEditorState(true)
+  scheduleOutlineAndMetrics(true)
 
   if (!loading) {
     notifyFirstPaintReady()
@@ -2158,6 +2336,16 @@ function resetForPool() {
   currentBottomInset = 0
   currentNavInset = 0
   lastEmittedToolbarStateJson = ''
+  lastEmittedOutlineJson = ''
+  lastEmittedScrollMetricsKey = ''
+  if (outlineSyncTimer !== null) {
+    window.clearTimeout(outlineSyncTimer)
+    outlineSyncTimer = null
+  }
+  if (scrollMetricsRafId !== null) {
+    window.cancelAnimationFrame(scrollMetricsRafId)
+    scrollMetricsRafId = null
+  }
   document.documentElement.style.setProperty('--bottom-inset', '0px')
   document.documentElement.style.setProperty('--nav-inset', '0px')
   if (editorScrollEl) {
@@ -2360,6 +2548,7 @@ function initEditor() {
     },
     onUpdate() {
       scheduleNotifyContentChanged()
+      scheduleOutlineAndMetrics(false)
       if (isAndroidHost && currentBottomInset > currentNavInset + 16) {
         requestAnimationFrame(() => ensureCaretVisible(false))
       }
@@ -2409,6 +2598,7 @@ function initEditor() {
   })
 
   ensureTrailingParagraph()
+  attachScrollAndOutlineObservers()
 
   window.KoriEditor = {
     prepareForNote(bootstrapPayload: EditorBootstrapPayload | string) {
@@ -2430,6 +2620,7 @@ function initEditor() {
       }
       ensureTrailingParagraph()
       renderAllToolbarUI()
+      scheduleOutlineAndMetrics(true)
     },
     getContent() {
       return editor.getHTML()
@@ -2489,6 +2680,12 @@ function initEditor() {
     scrollToTop() {
       editorScrollEl?.scrollTo({ top: 0, behavior: 'smooth' })
     },
+    scrollToHeading(index: number) {
+      scrollToHeadingByIndex(index)
+    },
+    scrollToFraction(fraction: number) {
+      scrollToFractionImmediate(fraction)
+    },
     flush() {
       flushContentChanged()
     },
@@ -2505,6 +2702,7 @@ function initEditor() {
 
   renderAllToolbarUI()
   emitEditorState(true)
+  scheduleOutlineAndMetrics(true)
   window.AndroidBridge?.onReady?.(bootstrap?.bootstrapId || '')
   if (!initialLoading) {
     notifyFirstPaintReady()

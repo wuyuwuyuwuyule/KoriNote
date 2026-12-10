@@ -41,6 +41,10 @@ private val MissingThumbnailSentinel = Any()
 // so LazyVerticalStaggeredGrid scrolling never performs File.exists()/canonicalPath on the main thread.
 private val thumbnailModelCache = LruCache<String, Any>(256)
 
+internal fun clearNoteCardThumbnailCache() {
+    thumbnailModelCache.evictAll()
+}
+
 @Composable
 actual fun NoteCardThumbnail(
     noteId: String,

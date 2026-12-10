@@ -129,6 +129,9 @@ import org.yangdai.kori.presentation.component.note.drawing.DrawingViewer
 import org.yangdai.kori.presentation.component.note.drawing.InkScreen
 import org.yangdai.kori.presentation.component.note.drawing.rememberDrawState
 import org.yangdai.kori.presentation.component.note.rememberFindAndReplaceState
+import org.yangdai.kori.presentation.component.note.richtext.NoteOutlineDrawerOverlay
+import org.yangdai.kori.presentation.component.note.richtext.OutlineFloatingButton
+import org.yangdai.kori.presentation.component.note.richtext.RichEditorCommand
 import org.yangdai.kori.presentation.component.note.richtext.RichTextEditor
 import org.yangdai.kori.presentation.component.note.richtext.RichTextToolbarDock
 import org.yangdai.kori.presentation.component.note.richtext.RichToolbarConfig
@@ -207,6 +210,7 @@ fun NoteScreen(
     var showShareDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showSnapshots by remember { mutableStateOf(false) }
+    var showOutlineDrawer by remember { mutableStateOf(false) }
 
     val printTrigger = remember { mutableStateOf(false) }
     val focusRichEditorTrigger = remember { mutableStateOf(false) }
@@ -241,6 +245,8 @@ fun NoteScreen(
             richEditorController.closePanel()
             blurRichEditorTrigger.value = true
             isSearching = false
+        } else {
+            showOutlineDrawer = false
         }
     }
 
@@ -273,7 +279,11 @@ fun NoteScreen(
     val isAndroidRichText =
         currentPlatformInfo.operatingSystem == OS.ANDROID && editingState.noteType == NoteType.RICH_TEXT
 
-    BackHandler(enabled = isAndroidRichText && richEditorController.activePanel != null) {
+    BackHandler(enabled = showOutlineDrawer) {
+        showOutlineDrawer = false
+    }
+
+    BackHandler(enabled = !showOutlineDrawer && isAndroidRichText && richEditorController.activePanel != null) {
         richEditorController.closePanel()
     }
 
@@ -285,6 +295,7 @@ fun NoteScreen(
             richEditorController.activePanel != null ||
             richEditorController.toolbarState.hasContextSelection)
 
+    Box(modifier = Modifier.fillMaxSize()) {
     EditorScaffold(
         modifier = Modifier.onPreviewKeyEvent { keyEvent ->
             if (keyEvent.type == KeyEventType.KeyDown && keyEvent.isCtrlPressed) {
@@ -355,6 +366,15 @@ fun NoteScreen(
                         }
                     }
 
+                    // Read / Edit mode toggle placed between Share and More (⋮)
+                    TooltipIconButton(
+                        hint = stringResource(
+                            if (isReadView) Res.string.edit_mode else Res.string.read_mode
+                        ),
+                        icon = if (isReadView) Icons.Outlined.EditNote else Icons.AutoMirrored.Outlined.MenuBook,
+                        onClick = { isReadView = !isReadView }
+                    )
+
                     Box {
                         IconButton(onClick = { showMoreMenu = true }) {
                             Icon(
@@ -403,26 +423,6 @@ fun NoteScreen(
                                 onClick = {
                                     showMoreMenu = false
                                     showFolderDialog = true
-                                }
-                            )
-
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        stringResource(
-                                            if (isReadView) Res.string.edit_mode else Res.string.read_mode
-                                        )
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (isReadView) Icons.Outlined.EditNote else Icons.AutoMirrored.Outlined.MenuBook,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    isReadView = !isReadView
                                 }
                             )
 
@@ -721,6 +721,34 @@ fun NoteScreen(
                 }
             }
         }
+    }
+
+    OutlineFloatingButton(
+        visible = isAndroidRichText &&
+            editingState.isLoaded &&
+            isReadView &&
+            richEditorController.outlineHeadings.isNotEmpty() &&
+            !showOutlineDrawer,
+        onClick = { showOutlineDrawer = true },
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(end = 18.dp, bottom = 22.dp)
+    )
+
+    NoteOutlineDrawerOverlay(
+        visible = showOutlineDrawer &&
+            isAndroidRichText &&
+            isReadView &&
+            richEditorController.outlineHeadings.isNotEmpty(),
+        headings = richEditorController.outlineHeadings,
+        activeHeadingIndex = richEditorController.scrollMetrics.activeHeadingIndex,
+        onSelectHeading = { item ->
+            richEditorController.dispatch(RichEditorCommand.ScrollToHeading(item.index))
+            showOutlineDrawer = false
+        },
+        onDismiss = { showOutlineDrawer = false }
+    )
     }
 
     AnimatedVisibility(

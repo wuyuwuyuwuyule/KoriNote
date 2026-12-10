@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.UploadFile
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -53,6 +54,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
@@ -89,9 +91,13 @@ import kori.composeapp.generated.resources.font_size
 import kori.composeapp.generated.resources.font_size_description
 import kori.composeapp.generated.resources.font_system
 import kori.composeapp.generated.resources.import_local_font
+import kori.composeapp.generated.resources.interaction
 import kori.composeapp.generated.resources.light
+import kori.composeapp.generated.resources.scrollbar_haptic
+import kori.composeapp.generated.resources.scrollbar_haptic_desc
 import kori.composeapp.generated.resources.system_default
 import org.jetbrains.compose.resources.stringResource
+import org.yangdai.kori.presentation.component.setting.DetailPaneItem
 import org.yangdai.kori.presentation.component.setting.SettingsHeader
 import org.yangdai.kori.presentation.screen.main.MainViewModel
 import org.yangdai.kori.presentation.screen.settings.AppColor
@@ -451,6 +457,30 @@ fun ColumnScope.CommonStylePane(
             )
         }
     }
+
+    SettingsHeader(stringResource(Res.string.interaction))
+    DetailPaneItem(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        title = stringResource(Res.string.scrollbar_haptic),
+        description = stringResource(Res.string.scrollbar_haptic_desc),
+        icon = Icons.Outlined.Vibration,
+        trailingContent = {
+            Switch(
+                checked = stylePaneState.scrollbarHapticEnabled,
+                onCheckedChange = { checked ->
+                    if (checked) {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                    } else {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.ToggleOff)
+                    }
+                    mainViewModel.putPreferenceValue(
+                        Constants.Preferences.SCROLLBAR_HAPTIC_ENABLED,
+                        checked
+                    )
+                }
+            )
+        }
+    )
 
     Spacer(Modifier.height(16.dp))
 }

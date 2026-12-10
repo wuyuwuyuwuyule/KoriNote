@@ -89,6 +89,7 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.defaultFolderColor
+import org.yangdai.kori.presentation.component.LazyListCapsuleScrollbar
 import org.yangdai.kori.presentation.component.PlatformStyleTopAppBar
 import org.yangdai.kori.presentation.component.PlatformStyleTopAppBarNavigationIcon
 import org.yangdai.kori.presentation.component.PlatformStyleTopAppBarTitle
@@ -291,6 +292,17 @@ fun FoldersScreen(
                         )
                     }
                 }
+
+                LazyListCapsuleScrollbar(
+                    state = listState,
+                    totalItemCount = displayedFolders.size,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(top = 12.dp, bottom = innerPadding.calculateBottomPadding() + 16.dp),
+                    bubbleLabelForIndex = { idx ->
+                        displayedFolders.getOrNull(idx)?.folder?.name?.take(10)
+                    }
+                )
             }
         }
 

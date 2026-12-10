@@ -2,7 +2,7 @@ package org.yangdai.kori.presentation.util
 
 object Constants {
     const val DEEP_LINK = "korinote://screen"
-    const val APP_VERSION = "1.2.1"
+    const val APP_VERSION = "1.2.2"
 
     object Preferences {
         const val FOLDER_SORT_TYPE = "folder_sort_type"
@@ -17,6 +17,7 @@ object Constants {
         const val FONT_FAMILY = "font_family"
         const val CUSTOM_FONT_PATH = "custom_font_path"
         const val CUSTOM_FONT_NAME = "custom_font_name"
+        const val SCROLLBAR_HAPTIC_ENABLED = "scrollbar_haptic_enabled"
 
         const val IS_SCREEN_PROTECTED = "is_screen_protected"
         const val PASSWORD = "password"

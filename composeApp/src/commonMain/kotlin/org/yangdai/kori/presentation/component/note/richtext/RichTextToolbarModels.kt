@@ -277,6 +277,25 @@ enum class RichToolbarPanel {
     LINK
 }
 
+@Immutable
+@Serializable
+data class OutlineHeadingItem(
+    val index: Int = 0,
+    val level: Int = 1,
+    val text: String = "",
+    val scrollRatio: Float = 0f
+)
+
+@Immutable
+@Serializable
+data class RichEditorScrollMetrics(
+    val scrollTop: Float = 0f,
+    val maxScroll: Float = 0f,
+    val viewportHeight: Float = 0f,
+    val scrollHeight: Float = 0f,
+    val activeHeadingIndex: Int = -1
+)
+
 sealed interface RichEditorCommand {
     data class ExecTool(val tool: RichToolId) : RichEditorCommand
     data class SetHeading(val level: Int) : RichEditorCommand
@@ -297,6 +316,8 @@ sealed interface RichEditorCommand {
     data object FocusEditor : RichEditorCommand
     data object BlurEditor : RichEditorCommand
     data object ScrollToTop : RichEditorCommand
+    data class ScrollToHeading(val index: Int) : RichEditorCommand
+    data class ScrollToFraction(val fraction: Float) : RichEditorCommand
     data object PrintPdf : RichEditorCommand
 }
 
@@ -311,6 +332,12 @@ class RichTextEditorController {
     var activePanel by mutableStateOf<RichToolbarPanel?>(null)
 
     var bottomBarOcclusionPx by mutableIntStateOf(0)
+
+    var outlineHeadings by mutableStateOf<List<OutlineHeadingItem>>(emptyList())
+        internal set
+
+    var scrollMetrics by mutableStateOf(RichEditorScrollMetrics())
+        internal set
 
     internal var commandHandler: ((RichEditorCommand) -> Unit)? = null
 
@@ -330,11 +357,25 @@ class RichTextEditorController {
         toolbarState = RichEditorToolbarState()
         isEditing = false
         activePanel = null
+        outlineHeadings = emptyList()
+        scrollMetrics = RichEditorScrollMetrics()
     }
 
     internal fun updateStateFromJson(json: String) {
         runCatching {
             toolbarState = toolbarConfigJson.decodeFromString<RichEditorToolbarState>(json)
+        }
+    }
+
+    internal fun updateOutlineFromJson(json: String) {
+        runCatching {
+            outlineHeadings = toolbarConfigJson.decodeFromString<List<OutlineHeadingItem>>(json)
+        }
+    }
+
+    internal fun updateScrollMetricsFromJson(json: String) {
+        runCatching {
+            scrollMetrics = toolbarConfigJson.decodeFromString<RichEditorScrollMetrics>(json)
         }
     }
 
