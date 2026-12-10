@@ -59,6 +59,11 @@ class CloudSyncManager(
     val defaultOneDriveClientId: String
         get() = platformSupport.defaultOneDriveClientId
 
+    private fun resolveActiveProvider(providerId: String): CloudSyncProvider {
+        val parsed = CloudSyncProvider.fromId(providerId)
+        return if (parsed.isUiVisible) parsed else CloudSyncProvider.WEBDAV
+    }
+
     private val sharedFlow = combine(
         dataStoreRepository.stringFlow(Constants.Preferences.CLOUD_SYNC_PROVIDER, CloudSyncProvider.WEBDAV.id),
         dataStoreRepository.booleanFlow(Constants.Preferences.WEBDAV_ENABLED, false),
@@ -66,7 +71,7 @@ class CloudSyncManager(
         dataStoreRepository.booleanFlow(Constants.Preferences.WEBDAV_WIFI_ONLY, false)
     ) { providerId, enabled, autoSync, wifiOnly ->
         SharedSyncSettings(
-            activeProvider = CloudSyncProvider.fromId(providerId),
+            activeProvider = resolveActiveProvider(providerId),
             enabled = enabled,
             autoSyncEnabled = autoSync,
             wifiOnly = wifiOnly
@@ -158,7 +163,7 @@ class CloudSyncManager(
     val uiState: StateFlow<SyncUiState> = _uiState.asStateFlow()
 
     private fun readActiveProviderBlocking(): CloudSyncProvider =
-        CloudSyncProvider.fromId(
+        resolveActiveProvider(
             dataStoreRepository.getString(Constants.Preferences.CLOUD_SYNC_PROVIDER, CloudSyncProvider.WEBDAV.id)
         )
 

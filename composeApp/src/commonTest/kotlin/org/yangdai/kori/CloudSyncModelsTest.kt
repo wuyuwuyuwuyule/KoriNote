@@ -18,6 +18,10 @@ class CloudSyncModelsTest {
         assertEquals(CloudSyncProvider.WEBDAV, CloudSyncProvider.fromId("unknown"))
         assertEquals(CloudSyncProvider.GITHUB, CloudSyncProvider.fromId("GitHub"))
         assertEquals(CloudSyncProvider.ONEDRIVE, CloudSyncProvider.fromId(" onedrive "))
+        assertEquals(
+            listOf(CloudSyncProvider.WEBDAV, CloudSyncProvider.GITHUB),
+            CloudSyncProvider.visibleEntries
+        )
     }
 
     @Test

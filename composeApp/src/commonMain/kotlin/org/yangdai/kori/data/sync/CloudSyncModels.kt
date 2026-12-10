@@ -4,12 +4,19 @@ import kotlinx.serialization.Serializable
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.NoteEntity
 
-enum class CloudSyncProvider(val id: String, val displayName: String) {
-    WEBDAV("webdav", "WebDAV"),
-    GITHUB("github", "GitHub"),
-    ONEDRIVE("onedrive", "OneDrive");
+enum class CloudSyncProvider(
+    val id: String,
+    val displayName: String,
+    val isUiVisible: Boolean = true
+) {
+    WEBDAV("webdav", "WebDAV", isUiVisible = true),
+    GITHUB("github", "GitHub", isUiVisible = true),
+    ONEDRIVE("onedrive", "OneDrive", isUiVisible = false);
 
     companion object {
+        val visibleEntries: List<CloudSyncProvider>
+            get() = entries.filter { it.isUiVisible }
+
         fun fromId(id: String): CloudSyncProvider =
             entries.firstOrNull { it.id.equals(id.trim(), ignoreCase = true) } ?: WEBDAV
     }

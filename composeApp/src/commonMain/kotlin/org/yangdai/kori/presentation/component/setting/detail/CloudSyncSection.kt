@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +42,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -149,6 +153,7 @@ fun formatSyncRelativeTime(iso: String): String {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudSyncSection(mainViewModel: MainViewModel) {
     if (!mainViewModel.isCloudSyncSupported) return
@@ -263,35 +268,30 @@ fun CloudSyncSection(mainViewModel: MainViewModel) {
                 }
             }
 
-            // Single-active provider selector row (WebDAV / GitHub / OneDrive)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Single-active provider selector row (WebDAV / GitHub; OneDrive hidden in UI while kept dormant)
+            val visibleProviders = remember { CloudSyncProvider.visibleEntries }
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.fillMaxWidth()
             ) {
-                for (provider in CloudSyncProvider.entries) {
+                visibleProviders.forEachIndexed { index, provider ->
                     val selected = activeProvider == provider
-                    val configured = config.isProviderConfigured(provider)
-                    FilterChip(
+                    SegmentedButton(
                         selected = selected,
                         enabled = !isSyncing,
                         onClick = { mainViewModel.selectCloudSyncProvider(provider) },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = visibleProviders.size
+                        ),
+                        icon = { SegmentedButtonDefaults.Icon(active = selected) },
                         label = {
                             Text(
                                 text = provider.displayName,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
-                        },
-                        leadingIcon = if (configured) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Outlined.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        } else null,
-                        modifier = Modifier.weight(1f)
+                        }
                     )
                 }
             }
