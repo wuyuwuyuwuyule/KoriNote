@@ -30,6 +30,7 @@ class StubWebDavTransport : WebDavTransport {
         localMediaRelativePath: String
     ): Result<Boolean> = unsupported()
 
+    override suspend fun getRemoteFileSize(config: WebDavConfig, relativePath: String): Result<Long?> = unsupported()
     override suspend fun deleteRemote(config: WebDavConfig, relativePath: String): Result<Unit> = unsupported()
 }
 

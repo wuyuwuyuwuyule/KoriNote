@@ -1,12 +1,18 @@
 package kfile
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.app_name
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.koriDirPath
 import org.yangdai.kori.presentation.component.dialog.ExportType
+import org.yangdai.kori.presentation.screen.settings.BackupPackagePayload
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.BufferedInputStream
@@ -15,6 +21,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.OutputStreamWriter
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.zip.ZipEntry
@@ -144,91 +151,149 @@ actual fun JsonPicker(launch: Boolean, onJsonPicked: (String?) -> Unit) {
 @Composable
 actual fun BackupPackageExporter(
     launch: Boolean,
-    backupJson: String?,
-    mediaRelativePaths: List<String>,
+    onLaunchConsumed: () -> Unit,
+    buildPayload: suspend () -> BackupPackagePayload,
     onSavingStateChanged: (Boolean) -> Unit,
-    onBackupSaved: (Boolean) -> Unit
+    onBackupFinished: (BackupExportResult) -> Unit
 ) {
-    if (!launch || backupJson == null) return
-    val fileDialog = FileDialog(
-        null as Frame?,
-        stringResource(Res.string.app_name),
-        FileDialog.SAVE
-    ).apply {
-        file = "korinote_backup_${Clock.System.now().toEpochMilliseconds()}.zip"
-        isVisible = true
-    }
+    val appName = stringResource(Res.string.app_name)
+    val latestOnLaunchConsumed by rememberUpdatedState(onLaunchConsumed)
+    val latestBuildPayload by rememberUpdatedState(buildPayload)
+    val latestOnSavingStateChanged by rememberUpdatedState(onSavingStateChanged)
+    val latestOnBackupFinished by rememberUpdatedState(onBackupFinished)
 
-    if (fileDialog.file != null && fileDialog.directory != null) {
-        onSavingStateChanged(true)
+    LaunchedEffect(launch) {
+        if (!launch) return@LaunchedEffect
+        latestOnLaunchConsumed()
+        val fileDialog = FileDialog(
+            null as Frame?,
+            appName,
+            FileDialog.SAVE
+        ).apply {
+            file = "korinote_backup_${Clock.System.now().toEpochMilliseconds()}.zip"
+            isVisible = true
+        }
+
+        if (fileDialog.file == null || fileDialog.directory == null) {
+            latestOnBackupFinished(BackupExportResult(success = false, cancelled = true))
+            return@LaunchedEffect
+        }
+
+        latestOnSavingStateChanged(true)
         val outFile = File(fileDialog.directory, fileDialog.file)
-        val ok = runCatching {
-            val baseDir = koriDirPath.toFile()
-            val baseCanonical = baseDir.canonicalPath
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { zos ->
-                zos.putNextEntry(ZipEntry("backup.json"))
-                zos.write(backupJson.toByteArray(Charsets.UTF_8))
-                zos.closeEntry()
-
-                val buffer = ByteArray(8192)
-                for (rawRel in mediaRelativePaths.distinct()) {
-                    val rel = rawRel.replace('\\', '/').trimStart('/')
-                    if (rel.isEmpty() || rel.contains("..")) continue
-                    val src = File(baseDir, rel)
-                    if (!src.exists() || !src.isFile) continue
-                    if (!src.canonicalPath.startsWith(baseCanonical)) continue
-                    zos.putNextEntry(ZipEntry("media/$rel"))
-                    src.inputStream().use { input ->
-                        while (true) {
-                            val r = input.read(buffer)
-                            if (r <= 0) break
-                            zos.write(buffer, 0, r)
-                        }
-                    }
-                    zos.closeEntry()
+        val result = withContext(Dispatchers.IO) {
+            try {
+                val payload = latestBuildPayload()
+                val baseDir = koriDirPath.toFile()
+                val baseCanonical = baseDir.canonicalPath
+                val basePrefix = if (baseCanonical.endsWith(File.separator)) {
+                    baseCanonical
+                } else {
+                    baseCanonical + File.separator
                 }
+                ZipOutputStream(BufferedOutputStream(FileOutputStream(outFile))).use { zos ->
+                    zos.putNextEntry(ZipEntry("backup.json"))
+                    val writer = OutputStreamWriter(zos, Charsets.UTF_8)
+                    writer.write(payload.json)
+                    writer.flush()
+                    zos.closeEntry()
+
+                    val buffer = ByteArray(16384)
+                    for (rawRel in payload.mediaRelativePaths.distinct()) {
+                        val rel = rawRel.replace('\\', '/').trimStart('/')
+                        if (rel.isEmpty() || rel.contains("..")) continue
+                        val src = File(baseDir, rel)
+                        if (!src.exists() || !src.isFile || !src.canRead() || src.length() <= 0L) continue
+                        if (!src.canonicalPath.startsWith(basePrefix)) continue
+                        zos.putNextEntry(ZipEntry("media/$rel"))
+                        src.inputStream().use { input ->
+                            while (true) {
+                                val r = input.read(buffer)
+                                if (r <= 0) break
+                                zos.write(buffer, 0, r)
+                            }
+                        }
+                        zos.closeEntry()
+                    }
+                    zos.finish()
+                    zos.flush()
+                }
+                if (!outFile.exists() || outFile.length() <= 0L) {
+                    throw IllegalStateException("Backup ZIP wrote 0 bytes")
+                }
+                BackupExportResult(success = true)
+            } catch (t: Throwable) {
+                runCatching { if (outFile.exists()) outFile.delete() }
+                BackupExportResult(
+                    success = false,
+                    cancelled = false,
+                    errorMessage = "${t.javaClass.simpleName}: ${t.message ?: "Backup failed"}"
+                )
             }
-            outFile.exists()
-        }.getOrDefault(false)
-        onSavingStateChanged(false)
-        onBackupSaved(ok)
-    } else {
-        onBackupSaved(false)
+        }
+        latestOnSavingStateChanged(false)
+        latestOnBackupFinished(result)
     }
 }
 
 @Composable
 actual fun BackupPackagePicker(
     launch: Boolean,
+    onLaunchConsumed: () -> Unit,
     onLoadingStateChanged: (Boolean) -> Unit,
-    onBackupPicked: (String?) -> Unit
+    onBackupPicked: (String?) -> Unit,
+    onError: (String) -> Unit
 ) {
-    if (!launch) return
-    val fileDialog = FileDialog(
-        null as Frame?,
-        stringResource(Res.string.app_name),
-        FileDialog.LOAD
-    ).apply {
-        file = "*.zip;*.json"
-        isVisible = true
-    }
+    val appName = stringResource(Res.string.app_name)
+    val latestOnLaunchConsumed by rememberUpdatedState(onLaunchConsumed)
+    val latestOnLoadingStateChanged by rememberUpdatedState(onLoadingStateChanged)
+    val latestOnBackupPicked by rememberUpdatedState(onBackupPicked)
+    val latestOnError by rememberUpdatedState(onError)
 
-    if (fileDialog.file != null && fileDialog.directory != null) {
+    LaunchedEffect(launch) {
+        if (!launch) return@LaunchedEffect
+        latestOnLaunchConsumed()
+        val fileDialog = FileDialog(
+            null as Frame?,
+            appName,
+            FileDialog.LOAD
+        ).apply {
+            file = "*.zip;*.json"
+            isVisible = true
+        }
+
+        if (fileDialog.file == null || fileDialog.directory == null) {
+            latestOnBackupPicked(null)
+            return@LaunchedEffect
+        }
+
         val file = File(fileDialog.directory, fileDialog.file)
-        if (file.exists()) {
-            onLoadingStateChanged(true)
-            val json = runCatching {
+        if (!file.exists()) {
+            latestOnBackupPicked(null)
+            return@LaunchedEffect
+        }
+
+        latestOnLoadingStateChanged(true)
+        var errorMessage: String? = null
+        val json = withContext(Dispatchers.IO) {
+            try {
                 val baseDir = koriDirPath.toFile()
                 val baseCanonical = baseDir.canonicalPath
+                val basePrefix = if (baseCanonical.endsWith(File.separator)) {
+                    baseCanonical
+                } else {
+                    baseCanonical + File.separator
+                }
                 BufferedInputStream(FileInputStream(file)).use { bis ->
                     bis.mark(4)
                     val header = ByteArray(4)
                     val n = bis.read(header)
+                    if (n <= 0) throw IllegalStateException("Selected backup file is empty (0 B)")
                     bis.reset()
                     val isZip = n >= 2 && header[0] == 0x50.toByte() && header[1] == 0x4B.toByte()
                     if (isZip) {
                         var backupJson: String? = null
-                        val buffer = ByteArray(8192)
+                        val buffer = ByteArray(16384)
                         ZipInputStream(bis).use { zis ->
                             while (true) {
                                 val entry = zis.nextEntry ?: break
@@ -245,7 +310,7 @@ actual fun BackupPackagePicker(
                                     } else if (name.startsWith("media/")) {
                                         val rel = name.removePrefix("media/").trimStart('/')
                                         val dest = File(baseDir, rel)
-                                        if (dest.canonicalPath.startsWith(baseCanonical)) {
+                                        if (dest.canonicalPath.startsWith(basePrefix)) {
                                             dest.parentFile?.mkdirs()
                                             FileOutputStream(dest).use { fos ->
                                                 while (true) {
@@ -260,18 +325,22 @@ actual fun BackupPackagePicker(
                                 zis.closeEntry()
                             }
                         }
-                        backupJson
+                        backupJson ?: throw IllegalStateException("ZIP archive does not contain backup.json")
                     } else {
                         bis.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     }
                 }
-            }.getOrNull()
-            onLoadingStateChanged(false)
-            onBackupPicked(json)
-            return
+            } catch (t: Throwable) {
+                errorMessage = "${t.javaClass.simpleName}: ${t.message ?: "Restore failed"}"
+                null
+            }
+        }
+        latestOnLoadingStateChanged(false)
+        latestOnBackupPicked(json)
+        if (json == null) {
+            errorMessage?.let { latestOnError(it) }
         }
     }
-    onBackupPicked(null)
 }
 
 @Composable

@@ -1,5 +1,6 @@
 package org.yangdai.kori.data.sync
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
@@ -63,6 +64,24 @@ class WebDavSyncEngine(
             SyncIndexPayload()
         }
 
+        // Pre-seed remote directories already known to exist from remoteIndex to avoid redundant MKCOL calls.
+        // If any directory was externally deleted, transport PUT auto-recovers on HTTP 404/409.
+        if (remoteIndexExists) {
+            createdRemoteDirs.add("")
+            if (remoteIndex.notes.isNotEmpty()) {
+                createdRemoteDirs.add(NOTES_DIR)
+            }
+            if (remoteIndex.mediaManifest.isNotEmpty()) {
+                createdRemoteDirs.add(MEDIA_DIR)
+                for (relPath in remoteIndex.mediaManifest.keys) {
+                    val mediaSubDir = relPath.substringBeforeLast('/', "")
+                    if (mediaSubDir.isNotEmpty()) {
+                        createdRemoteDirs.add("$MEDIA_DIR/$mediaSubDir")
+                    }
+                }
+            }
+        }
+
         val nowIso = Clock.System.now().toString()
         val nextRemoteFolders = remoteIndex.folders.toMutableMap()
         val nextRemoteFolderTombstones = remoteIndex.folderTombstones.toMutableMap()
@@ -72,6 +91,12 @@ class WebDavSyncEngine(
 
         var remoteIndexDirty = !remoteIndexExists
         var pulledAnyLocal = false
+        var currentRevision = remoteIndex.revision
+        var pendingIndexNoteOps = 0
+        var pendingIndexMediaBytes = 0L
+        var hasFlushedCheckpoint = false
+        var lastCheckpointedReport: SyncReport? = null
+        var consecutiveEmptyMediaProbes = 0
 
         var pushedNotes = 0
         var pulledNotes = 0
@@ -83,7 +108,58 @@ class WebDavSyncEngine(
         var uploadedMedia = 0
         var downloadedMedia = 0
 
+        fun buildCurrentReport(): SyncReport = SyncReport(
+            pushedNotes = pushedNotes,
+            pulledNotes = pulledNotes,
+            deletedRemoteNotes = deletedRemoteNotes,
+            deletedLocalNotes = deletedLocalNotes,
+            conflictCopiesCreated = conflictCopiesCreated,
+            pushedFolders = pushedFolders,
+            pulledFolders = pulledFolders,
+            uploadedMedia = uploadedMedia,
+            downloadedMedia = downloadedMedia
+        )
+
+        suspend fun flushRemoteIndex(stageMessage: String?) {
+            if (!remoteIndexDirty) return
+            if (stageMessage != null) {
+                onStage(stageMessage)
+            }
+            ensureRemoteDirOnce("")
+            val nextRevision = currentRevision + 1L
+            val nextIndex = SyncIndexPayload(
+                schemaVersion = 1,
+                revision = nextRevision,
+                updatedAt = Clock.System.now().toString(),
+                deviceId = deviceId,
+                folders = nextRemoteFolders,
+                folderTombstones = pruneOldTombstones(nextRemoteFolderTombstones),
+                notes = nextRemoteNotes,
+                noteTombstones = pruneOldTombstones(nextRemoteNoteTombstones),
+                mediaManifest = nextMediaManifest
+            )
+            val indexBytes = json.encodeToString(nextIndex).encodeToByteArray()
+            transport.putBytes(config, INDEX_FILE, indexBytes).getOrThrow()
+            currentRevision = nextRevision
+            remoteIndexDirty = false
+            pendingIndexNoteOps = 0
+            pendingIndexMediaBytes = 0L
+            hasFlushedCheckpoint = true
+            lastCheckpointedReport = buildCurrentReport()
+        }
+
+        suspend fun maybeFlushCheckpoint(stageMessage: String) {
+            if (!remoteIndexDirty) return
+            if (pendingIndexNoteOps >= CHECKPOINT_NOTE_INTERVAL ||
+                pendingIndexMediaBytes >= CHECKPOINT_MEDIA_BYTES
+            ) {
+                flushRemoteIndex(stageMessage)
+            }
+        }
+
         val allRecords = syncRecordDao.getAllRecords().associateBy { it.entityKey }.toMutableMap()
+
+        try {
 
         // ============================================================
         // Phase A: Bidirectional Folder Merge (must run before Notes)
@@ -315,19 +391,45 @@ class WebDavSyncEngine(
         // Helper lambdas for media + single-note upload/download
         val validFolderIds = folderDao.getAllFolderIds().toHashSet()
 
-        suspend fun uploadNoteAndMedia(note: NoteEntity, noteHash: String): List<String> {
+        suspend fun uploadNoteAndMedia(
+            note: NoteEntity,
+            noteHash: String,
+            preferRemoteMediaCheck: Boolean = false,
+            checkpointStage: String = "正在保存同步进度…"
+        ): List<String> {
             val mediaPaths = extractBackupMediaRelativePaths(listOf(note))
             for (relPath in mediaPaths) {
                 val localSize = platformSupport.localMediaSize(relPath) ?: continue
                 val remoteSize = nextMediaManifest[relPath]
                 if (remoteSize == localSize) continue
 
+                // Zero-traffic existence check when recovering from a previous interrupted sync
+                // (avoids re-uploading multi-MB media files that already reached the cloud).
+                val shouldProbeRemote = preferRemoteMediaCheck ||
+                    (!remoteIndexExists && consecutiveEmptyMediaProbes < MAX_EMPTY_MEDIA_PROBES)
+                if (shouldProbeRemote) {
+                    val existingRemoteSize = transport.getRemoteFileSize(config, "$MEDIA_DIR/$relPath").getOrThrow()
+                    if (existingRemoteSize != null && existingRemoteSize == localSize) {
+                        nextMediaManifest[relPath] = localSize
+                        remoteIndexDirty = true
+                        consecutiveEmptyMediaProbes = 0
+                        val mediaSubDir = relPath.substringBeforeLast('/', "")
+                        createdRemoteDirs.add(if (mediaSubDir.isEmpty()) MEDIA_DIR else "$MEDIA_DIR/$mediaSubDir")
+                        continue
+                    } else if (!preferRemoteMediaCheck && existingRemoteSize == null) {
+                        consecutiveEmptyMediaProbes++
+                    }
+                }
+
                 val mediaSubDir = relPath.substringBeforeLast('/', "")
                 val remoteDir = if (mediaSubDir.isEmpty()) MEDIA_DIR else "$MEDIA_DIR/$mediaSubDir"
                 ensureRemoteDirOnce(remoteDir)
                 transport.uploadLocalMedia(config, "$MEDIA_DIR/$relPath", relPath).getOrThrow()
                 nextMediaManifest[relPath] = localSize
+                remoteIndexDirty = true
                 uploadedMedia++
+                pendingIndexMediaBytes += localSize
+                maybeFlushCheckpoint(checkpointStage)
             }
 
             ensureRemoteDirOnce(NOTES_DIR)
@@ -346,6 +448,7 @@ class WebDavSyncEngine(
             )
             nextRemoteNoteTombstones.remove(note.id)
             remoteIndexDirty = true
+            pendingIndexNoteOps++
             return mediaPaths
         }
 
@@ -458,9 +561,11 @@ class WebDavSyncEngine(
                             nextRemoteNotes.remove(noteId)
                             nextRemoteNoteTombstones[noteId] = base.deletedAt ?: nowIso
                             remoteIndexDirty = true
+                            pendingIndexNoteOps++
                             deletedRemoteNotes++
                             syncRecordDao.deleteRecord(key)
                             allRecords.remove(key)
+                            maybeFlushCheckpoint("正在保存同步进度 ($processedNotes/$totalNotesCount)…")
                         } else {
                             // Remote was edited while local deleted -> edit wins over delete
                             onStage("正在拉取云端更新 ($processedNotes/$totalNotesCount)…")
@@ -504,7 +609,13 @@ class WebDavSyncEngine(
                         // Locally modified or created -> keep local edit and push to cloud
                         onStage("正在上传笔记 ($processedNotes/$totalNotesCount)…")
                         val hash = localHash!!
-                        uploadNoteAndMedia(local, hash)
+                        val checkpointStage = "正在保存同步进度 ($processedNotes/$totalNotesCount)…"
+                        uploadNoteAndMedia(
+                            note = local,
+                            noteHash = hash,
+                            preferRemoteMediaCheck = baseHash != null && baseHash == hash,
+                            checkpointStage = checkpointStage
+                        )
                         pushedNotes++
                         val rec = SyncRecordEntity(
                             entityKey = key,
@@ -515,6 +626,7 @@ class WebDavSyncEngine(
                         )
                         syncRecordDao.upsertRecord(rec)
                         allRecords[key] = rec
+                        maybeFlushCheckpoint(checkpointStage)
                     }
                 }
 
@@ -522,7 +634,13 @@ class WebDavSyncEngine(
                 local != null && remoteEntry == null -> {
                     onStage("正在上传新笔记 ($processedNotes/$totalNotesCount)…")
                     val hash = localHash!!
-                    uploadNoteAndMedia(local, hash)
+                    val checkpointStage = "正在保存同步进度 ($processedNotes/$totalNotesCount)…"
+                    uploadNoteAndMedia(
+                        note = local,
+                        noteHash = hash,
+                        preferRemoteMediaCheck = baseHash != null && baseHash == hash,
+                        checkpointStage = checkpointStage
+                    )
                     pushedNotes++
                     val rec = SyncRecordEntity(
                         entityKey = key,
@@ -533,6 +651,7 @@ class WebDavSyncEngine(
                     )
                     syncRecordDao.upsertRecord(rec)
                     allRecords[key] = rec
+                    maybeFlushCheckpoint(checkpointStage)
                 }
 
                 // Case B4: Only exists remotely -> Pull
@@ -585,7 +704,13 @@ class WebDavSyncEngine(
                         when {
                             localChanged && !remoteChanged -> {
                                 onStage("正在上传更新 ($processedNotes/$totalNotesCount)…")
-                                uploadNoteAndMedia(local, hash)
+                                val checkpointStage = "正在保存同步进度 ($processedNotes/$totalNotesCount)…"
+                                uploadNoteAndMedia(
+                                    note = local,
+                                    noteHash = hash,
+                                    preferRemoteMediaCheck = false,
+                                    checkpointStage = checkpointStage
+                                )
                                 pushedNotes++
                                 val rec = SyncRecordEntity(
                                     entityKey = key,
@@ -596,6 +721,7 @@ class WebDavSyncEngine(
                                 )
                                 syncRecordDao.upsertRecord(rec)
                                 allRecords[key] = rec
+                                maybeFlushCheckpoint(checkpointStage)
                             }
 
                             !localChanged && remoteChanged -> {
@@ -638,10 +764,16 @@ class WebDavSyncEngine(
 
                                         if (localMs >= remoteMs) {
                                             // Local is newer -> keep local as main, save remote as conflict copy
+                                            val checkpointStage = "正在保存同步进度 ($processedNotes/$totalNotesCount)…"
                                             val conflictCopy = buildConflictCopy(remoteNote)
                                             val conflictHash = computeNoteHash(conflictCopy)
                                             noteDao.insertNote(conflictCopy)
-                                            uploadNoteAndMedia(conflictCopy, conflictHash)
+                                            uploadNoteAndMedia(
+                                                note = conflictCopy,
+                                                noteHash = conflictHash,
+                                                preferRemoteMediaCheck = false,
+                                                checkpointStage = checkpointStage
+                                            )
                                             syncRecordDao.upsertRecord(
                                                 SyncRecordEntity(
                                                     entityKey = SyncRecordEntity.noteKey(conflictCopy.id),
@@ -652,7 +784,12 @@ class WebDavSyncEngine(
                                                 )
                                             )
 
-                                            uploadNoteAndMedia(local, hash)
+                                            uploadNoteAndMedia(
+                                                note = local,
+                                                noteHash = hash,
+                                                preferRemoteMediaCheck = false,
+                                                checkpointStage = checkpointStage
+                                            )
                                             syncRecordDao.upsertRecord(
                                                 SyncRecordEntity(
                                                     entityKey = key,
@@ -665,12 +802,19 @@ class WebDavSyncEngine(
                                             pushedNotes++
                                             conflictCopiesCreated++
                                             pulledAnyLocal = true
+                                            maybeFlushCheckpoint(checkpointStage)
                                         } else {
                                             // Remote is newer -> save local as conflict copy, pull remote as main
+                                            val checkpointStage = "正在保存同步进度 ($processedNotes/$totalNotesCount)…"
                                             val conflictCopy = buildConflictCopy(local)
                                             val conflictHash = computeNoteHash(conflictCopy)
                                             noteDao.insertNote(conflictCopy)
-                                            uploadNoteAndMedia(conflictCopy, conflictHash)
+                                            uploadNoteAndMedia(
+                                                note = conflictCopy,
+                                                noteHash = conflictHash,
+                                                preferRemoteMediaCheck = false,
+                                                checkpointStage = checkpointStage
+                                            )
                                             syncRecordDao.upsertRecord(
                                                 SyncRecordEntity(
                                                     entityKey = SyncRecordEntity.noteKey(conflictCopy.id),
@@ -695,6 +839,7 @@ class WebDavSyncEngine(
                                             pulledNotes++
                                             conflictCopiesCreated++
                                             pulledAnyLocal = true
+                                            maybeFlushCheckpoint(checkpointStage)
                                         }
                                     }
                                 }
@@ -706,41 +851,74 @@ class WebDavSyncEngine(
         }
 
         // ============================================================
-        // Phase C: Commit sync_index.json atomically (last step)
+        // Phase C: Final commit of sync_index.json (if any changes remain since last checkpoint)
         // ============================================================
         if (remoteIndexDirty) {
-            onStage("正在更新云端同步索引…")
-            ensureRemoteDirOnce("")
-            val nextIndex = SyncIndexPayload(
-                schemaVersion = 1,
-                revision = remoteIndex.revision + 1L,
-                updatedAt = nowIso,
-                deviceId = deviceId,
-                folders = nextRemoteFolders,
-                folderTombstones = pruneOldTombstones(nextRemoteFolderTombstones),
-                notes = nextRemoteNotes,
-                noteTombstones = pruneOldTombstones(nextRemoteNoteTombstones),
-                mediaManifest = nextMediaManifest
-            )
-            val indexBytes = json.encodeToString(nextIndex).encodeToByteArray()
-            transport.putBytes(config, INDEX_FILE, indexBytes).getOrThrow()
+            flushRemoteIndex("正在更新云端同步索引…")
         }
 
         if (pulledAnyLocal || downloadedMedia > 0) {
             platformSupport.clearThumbnailCache()
         }
 
-        SyncReport(
-            pushedNotes = pushedNotes,
-            pulledNotes = pulledNotes,
-            deletedRemoteNotes = deletedRemoteNotes,
-            deletedLocalNotes = deletedLocalNotes,
-            conflictCopiesCreated = conflictCopiesCreated,
-            pushedFolders = pushedFolders,
-            pulledFolders = pulledFolders,
-            uploadedMedia = uploadedMedia,
-            downloadedMedia = downloadedMedia
-        )
+        buildCurrentReport()
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+
+            val httpErr = findWebDavHttpException(t)
+            val isRateLimited = httpErr?.isRateLimited == true
+            val isAuthError = httpErr?.statusCode == 401 || httpErr?.statusCode == 403
+
+            // Best-effort final checkpoint for non-rate-limit, non-auth interruptions when unsaved progress exists
+            if (remoteIndexDirty && !isRateLimited && !isAuthError &&
+                (pushedNotes > 0 || deletedRemoteNotes > 0 || uploadedMedia > 0 || pushedFolders > 0)
+            ) {
+                runCatching { flushRemoteIndex(stageMessage = null) }
+            }
+
+            if (pulledAnyLocal || downloadedMedia > 0) {
+                platformSupport.clearThumbnailCache()
+            }
+
+            val savedReport = lastCheckpointedReport ?: buildCurrentReport()
+            val hasSavedProgress = hasFlushedCheckpoint && savedReport.hasAnyChanges
+            val hasAnyPartialWork = buildCurrentReport().hasAnyChanges
+
+            if (isRateLimited || hasSavedProgress) {
+                val savedSummary = savedReport.toHumanSummary()
+                val msg = when {
+                    isRateLimited && hasSavedProgress ->
+                        "触发网盘请求频率限制，已保存同步断点（本轮已保存：$savedSummary），稍后将从断点继续同步"
+                    isRateLimited && hasAnyPartialWork ->
+                        "触发网盘请求频率限制（HTTP ${httpErr?.statusCode}），稍后重试时将自动跳过已传媒体并继续"
+                    isRateLimited ->
+                        httpErr?.message ?: "网盘触发请求频率限制，请稍后再试"
+                    else ->
+                        "${t.message ?: "同步中断"}（已保存断点：$savedSummary，下次将从断点继续）"
+                }
+                throw SyncInterruptedException(
+                    message = msg,
+                    causeError = t,
+                    isRateLimited = isRateLimited,
+                    retryAfterSeconds = httpErr?.retryAfterSeconds,
+                    partialReport = if (hasSavedProgress) savedReport else buildCurrentReport(),
+                    checkpointSaved = hasSavedProgress
+                )
+            }
+
+            throw t
+        }
+    }
+
+    private fun findWebDavHttpException(t: Throwable): WebDavHttpException? {
+        var cur: Throwable? = t
+        var depth = 0
+        while (cur != null && depth < 8) {
+            if (cur is WebDavHttpException) return cur
+            cur = cur.cause
+            depth++
+        }
+        return null
     }
 
     private fun computeNoteHash(note: NoteEntity): String {
@@ -784,5 +962,8 @@ class WebDavSyncEngine(
         private const val NOTES_DIR = "notes"
         private const val MEDIA_DIR = "media"
         private const val TOMBSTONE_RETENTION_MS = 90L * 24L * 60L * 60L * 1000L
+        private const val CHECKPOINT_NOTE_INTERVAL = 10
+        private const val CHECKPOINT_MEDIA_BYTES = 5L * 1024L * 1024L
+        private const val MAX_EMPTY_MEDIA_PROBES = 3
     }
 }

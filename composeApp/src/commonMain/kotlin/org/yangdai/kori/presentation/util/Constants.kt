@@ -2,7 +2,7 @@ package org.yangdai.kori.presentation.util
 
 object Constants {
     const val DEEP_LINK = "korinote://screen"
-    const val APP_VERSION = "1.3.0"
+    const val APP_VERSION = "1.3.1"
 
     object Preferences {
         const val FOLDER_SORT_TYPE = "folder_sort_type"

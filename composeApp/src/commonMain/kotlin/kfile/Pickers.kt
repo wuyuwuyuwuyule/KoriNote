@@ -3,6 +3,13 @@ package kfile
 import androidx.compose.runtime.Composable
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.presentation.component.dialog.ExportType
+import org.yangdai.kori.presentation.screen.settings.BackupPackagePayload
+
+data class BackupExportResult(
+    val success: Boolean,
+    val cancelled: Boolean = false,
+    val errorMessage: String? = null
+)
 
 @Composable
 expect fun PlatformFilePicker(onFileSelected: (PlatformFile?) -> Unit)
@@ -19,17 +26,19 @@ expect fun JsonPicker(launch: Boolean, onJsonPicked: (String?) -> Unit)
 @Composable
 expect fun BackupPackageExporter(
     launch: Boolean,
-    backupJson: String?,
-    mediaRelativePaths: List<String>,
+    onLaunchConsumed: () -> Unit = {},
+    buildPayload: suspend () -> BackupPackagePayload,
     onSavingStateChanged: (Boolean) -> Unit = {},
-    onBackupSaved: (Boolean) -> Unit
+    onBackupFinished: (BackupExportResult) -> Unit
 )
 
 @Composable
 expect fun BackupPackagePicker(
     launch: Boolean,
+    onLaunchConsumed: () -> Unit = {},
     onLoadingStateChanged: (Boolean) -> Unit = {},
-    onBackupPicked: (String?) -> Unit
+    onBackupPicked: (String?) -> Unit,
+    onError: (String) -> Unit = {}
 )
 
 @Composable

@@ -3,7 +3,10 @@ package kfile
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -11,25 +14,170 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.presentation.component.dialog.ExportType
 import org.yangdai.kori.presentation.component.main.card.clearNoteCardThumbnailCache
+import org.yangdai.kori.presentation.screen.settings.BackupPackagePayload
 import org.yangdai.kori.presentation.util.inlineLocalImagesInHtml
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.io.OutputStreamWriter
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.time.Clock
+
+private const val BACKUP_LOG_TAG = "KoriBackup"
+private val BackupIoScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+private class CountingOutputStream(
+    private val delegate: OutputStream,
+    private val onBeforeClose: () -> Unit = {}
+) : OutputStream() {
+    var bytesWritten: Long = 0L
+        private set
+    private var closed = false
+
+    override fun write(b: Int) {
+        delegate.write(b)
+        bytesWritten += 1L
+    }
+
+    override fun write(b: ByteArray, off: Int, len: Int) {
+        if (len <= 0) return
+        delegate.write(b, off, len)
+        bytesWritten += len.toLong()
+    }
+
+    override fun flush() {
+        delegate.flush()
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        try {
+            delegate.flush()
+            onBeforeClose()
+        } finally {
+            delegate.close()
+        }
+    }
+}
+
+private fun openBackupCountingStream(context: Context, uri: Uri): CountingOutputStream {
+    val resolver = context.contentResolver
+    var lastError: Throwable? = null
+
+    for (mode in listOf("wt", "w")) {
+        try {
+            val pfd = resolver.openFileDescriptor(uri, mode)
+            if (pfd != null) {
+                val autoOut = try {
+                    ParcelFileDescriptor.AutoCloseOutputStream(pfd)
+                } catch (t: Throwable) {
+                    runCatching { pfd.close() }
+                    throw t
+                }
+                return CountingOutputStream(autoOut) {
+                    runCatching { pfd.fileDescriptor.sync() }
+                }
+            }
+        } catch (t: Throwable) {
+            lastError = t
+        }
+    }
+
+    for (mode in listOf("wt", "w")) {
+        try {
+            val out = resolver.openOutputStream(uri, mode)
+            if (out != null) {
+                return CountingOutputStream(out)
+            }
+        } catch (t: Throwable) {
+            lastError = t
+        }
+    }
+
+    try {
+        val out = resolver.openOutputStream(uri)
+        if (out != null) {
+            return CountingOutputStream(out)
+        }
+    } catch (t: Throwable) {
+        lastError = t
+    }
+
+    throw IOException(
+        "Unable to open backup destination ($uri): ${lastError?.message ?: "ContentResolver returned null stream"}",
+        lastError
+    )
+}
+
+private fun writeBackupZip(
+    context: Context,
+    payload: BackupPackagePayload,
+    rawOut: OutputStream
+) {
+    val filesRootCanonical = context.filesDir.canonicalPath
+    val filesRootPrefix = if (filesRootCanonical.endsWith(File.separator)) {
+        filesRootCanonical
+    } else {
+        filesRootCanonical + File.separator
+    }
+
+    ZipOutputStream(BufferedOutputStream(rawOut, 65536)).use { zos ->
+        // 1. Stream backup.json directly into ZIP without allocating an extra full ByteArray copy
+        zos.putNextEntry(ZipEntry("backup.json"))
+        val writer = OutputStreamWriter(zos, Charsets.UTF_8)
+        writer.write(payload.json)
+        writer.flush()
+        zos.closeEntry()
+
+        // 2. Write all referenced local media files (images, attachments, drawings)
+        val buffer = ByteArray(16384)
+        val writtenEntries = HashSet<String>()
+        for (rawRel in payload.mediaRelativePaths) {
+            val normalizedRel = rawRel.replace('\\', '/').trimStart('/')
+            if (normalizedRel.isEmpty() || normalizedRel.contains("..")) continue
+            val sourceFile = File(context.filesDir, normalizedRel)
+            val canonical = runCatching { sourceFile.canonicalPath }.getOrNull() ?: continue
+            if (!canonical.startsWith(filesRootPrefix)) continue
+            if (!sourceFile.exists() || !sourceFile.isFile || !sourceFile.canRead() || sourceFile.length() <= 0L) {
+                continue
+            }
+
+            val entryName = "media/$normalizedRel"
+            if (!writtenEntries.add(entryName)) continue
+            zos.putNextEntry(ZipEntry(entryName))
+            sourceFile.inputStream().use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    zos.write(buffer, 0, read)
+                }
+            }
+            zos.closeEntry()
+        }
+
+        zos.finish()
+        zos.flush()
+    }
+}
 
 @Composable
 actual fun PlatformFilePicker(onFileSelected: (PlatformFile?) -> Unit) {
@@ -167,105 +315,136 @@ actual fun JsonPicker(launch: Boolean, onJsonPicked: (String?) -> Unit) {
 @Composable
 actual fun BackupPackageExporter(
     launch: Boolean,
-    backupJson: String?,
-    mediaRelativePaths: List<String>,
+    onLaunchConsumed: () -> Unit,
+    buildPayload: suspend () -> BackupPackagePayload,
     onSavingStateChanged: (Boolean) -> Unit,
-    onBackupSaved: (Boolean) -> Unit
+    onBackupFinished: (BackupExportResult) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
-    val latestJson by rememberUpdatedState(backupJson)
-    val latestMediaPaths by rememberUpdatedState(mediaRelativePaths)
+    val latestOnLaunchConsumed by rememberUpdatedState(onLaunchConsumed)
+    val latestBuildPayload by rememberUpdatedState(buildPayload)
     val latestOnSavingStateChanged by rememberUpdatedState(onSavingStateChanged)
-    val latestOnBackupSaved by rememberUpdatedState(onBackupSaved)
+    val latestOnBackupFinished by rememberUpdatedState(onBackupFinished)
 
-    val saveDocumentLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip")
-    ) { uri ->
-        val jsonContent = latestJson
-        if (uri == null || jsonContent == null) {
-            latestOnBackupSaved(false)
+    val createZipContract = remember {
+        object : ActivityResultContracts.CreateDocument("application/zip") {
+            override fun createIntent(context: Context, input: String): Intent {
+                return super.createIntent(context, input).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                }
+            }
+        }
+    }
+
+    val saveDocumentLauncher = rememberLauncherForActivityResult(createZipContract) { uri ->
+        if (uri == null) {
+            latestOnBackupFinished(BackupExportResult(success = false, cancelled = true))
             return@rememberLauncherForActivityResult
         }
-        scope.launch {
+        BackupIoScope.launch {
             latestOnSavingStateChanged(true)
-            val saved = withContext(Dispatchers.IO) {
-                runCatching {
-                    val filesRootCanonical = context.filesDir.canonicalPath
-                    context.contentResolver.openOutputStream(uri)?.use { rawOut ->
-                        ZipOutputStream(BufferedOutputStream(rawOut)).use { zos ->
-                            // 1. Write backup.json
-                            zos.putNextEntry(ZipEntry("backup.json"))
-                            zos.write(jsonContent.toByteArray(Charsets.UTF_8))
-                            zos.closeEntry()
-
-                            // 2. Write all referenced local media files (images, attachments, drawings)
-                            val buffer = ByteArray(8192)
-                            val writtenEntries = HashSet<String>()
-                            for (rawRel in latestMediaPaths) {
-                                val normalizedRel = rawRel.replace('\\', '/').trimStart('/')
-                                if (normalizedRel.isEmpty() || normalizedRel.contains("..")) continue
-                                val sourceFile = File(context.filesDir, normalizedRel)
-                                val canonical = runCatching { sourceFile.canonicalPath }.getOrNull() ?: continue
-                                if (!canonical.startsWith(filesRootCanonical)) continue
-                                if (!sourceFile.exists() || !sourceFile.isFile || sourceFile.length() <= 0L) continue
-
-                                val entryName = "media/$normalizedRel"
-                                if (!writtenEntries.add(entryName)) continue
-                                zos.putNextEntry(ZipEntry(entryName))
-                                sourceFile.inputStream().use { input ->
-                                    while (true) {
-                                        val read = input.read(buffer)
-                                        if (read <= 0) break
-                                        zos.write(buffer, 0, read)
-                                    }
-                                }
-                                zos.closeEntry()
-                            }
-                        }
-                    } != null
-                }.getOrDefault(false)
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    val payload = latestBuildPayload()
+                    val countingOut = openBackupCountingStream(context, uri)
+                    countingOut.use { rawOut ->
+                        writeBackupZip(context, payload, rawOut)
+                    }
+                    if (countingOut.bytesWritten <= 0L) {
+                        throw IOException("Backup ZIP wrote 0 bytes")
+                    }
+                    BackupExportResult(success = true)
+                } catch (t: Throwable) {
+                    Log.e(BACKUP_LOG_TAG, "Backup ZIP export failed for $uri", t)
+                    runCatching {
+                        DocumentsContract.deleteDocument(context.contentResolver, uri)
+                    }
+                    val detail = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+                    BackupExportResult(
+                        success = false,
+                        cancelled = false,
+                        errorMessage = "${t.javaClass.simpleName}: $detail"
+                    )
+                }
             }
             latestOnSavingStateChanged(false)
-            latestOnBackupSaved(saved)
+            latestOnBackupFinished(result)
         }
     }
 
     LaunchedEffect(launch) {
         if (!launch) return@LaunchedEffect
+        latestOnLaunchConsumed()
         val fileName = "korinote_backup_${Clock.System.now().toEpochMilliseconds()}.zip"
-        saveDocumentLauncher.launch(fileName)
+        runCatching {
+            saveDocumentLauncher.launch(fileName)
+        }.onFailure { error ->
+            Log.e(BACKUP_LOG_TAG, "Failed to launch SAF CreateDocument", error)
+            latestOnBackupFinished(
+                BackupExportResult(
+                    success = false,
+                    cancelled = false,
+                    errorMessage = "${error.javaClass.simpleName}: ${error.message ?: "无法打开系统文件选择器"}"
+                )
+            )
+        }
     }
 }
 
 @Composable
 actual fun BackupPackagePicker(
     launch: Boolean,
+    onLaunchConsumed: () -> Unit,
     onLoadingStateChanged: (Boolean) -> Unit,
-    onBackupPicked: (String?) -> Unit
+    onBackupPicked: (String?) -> Unit,
+    onError: (String) -> Unit
 ) {
     val context = LocalContext.current.applicationContext
-    val scope = rememberCoroutineScope()
+    val latestOnLaunchConsumed by rememberUpdatedState(onLaunchConsumed)
     val latestOnLoadingStateChanged by rememberUpdatedState(onLoadingStateChanged)
     val latestOnBackupPicked by rememberUpdatedState(onBackupPicked)
+    val latestOnError by rememberUpdatedState(onError)
 
-    val openDocumentLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
+    val openBackupContract = remember {
+        object : ActivityResultContracts.OpenDocument() {
+            override fun createIntent(context: Context, input: Array<String>): Intent {
+                return super.createIntent(context, input).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                }
+            }
+        }
+    }
+
+    val openDocumentLauncher = rememberLauncherForActivityResult(openBackupContract) { uri ->
         if (uri == null) {
             latestOnBackupPicked(null)
             return@rememberLauncherForActivityResult
         }
-        scope.launch {
+        BackupIoScope.launch {
             latestOnLoadingStateChanged(true)
+            var errorMessage: String? = null
             val json = withContext(Dispatchers.IO) {
-                runCatching {
+                try {
                     val filesRootCanonical = context.filesDir.canonicalPath
-                    context.contentResolver.openInputStream(uri)?.use { rawIn ->
-                        val bis = BufferedInputStream(rawIn)
+                    val filesRootPrefix = if (filesRootCanonical.endsWith(File.separator)) {
+                        filesRootCanonical
+                    } else {
+                        filesRootCanonical + File.separator
+                    }
+                    val rawIn = context.contentResolver.openInputStream(uri)
+                        ?: throw IOException("Unable to open selected backup file")
+                    rawIn.use { input ->
+                        val bis = BufferedInputStream(input)
                         bis.mark(4)
                         val header = ByteArray(4)
                         val headerRead = bis.read(header)
+                        if (headerRead <= 0) {
+                            throw IOException("Selected backup file is empty (0 B)")
+                        }
                         bis.reset()
 
                         val isZip = headerRead >= 2 &&
@@ -276,7 +455,7 @@ actual fun BackupPackagePicker(
                             var backupJson: String? = null
                             var fallbackJson: String? = null
                             var extractedAnyMedia = false
-                            val buffer = ByteArray(8192)
+                            val buffer = ByteArray(16384)
                             ZipInputStream(bis).use { zis ->
                                 while (true) {
                                     val entry = zis.nextEntry ?: break
@@ -309,7 +488,7 @@ actual fun BackupPackagePicker(
                                             if (relPath.isNotEmpty() && !relPath.contains("..")) {
                                                 val destFile = File(context.filesDir, relPath)
                                                 val destCanonical = runCatching { destFile.canonicalPath }.getOrNull()
-                                                if (destCanonical != null && destCanonical.startsWith(filesRootCanonical)) {
+                                                if (destCanonical != null && destCanonical.startsWith(filesRootPrefix)) {
                                                     destFile.parentFile?.mkdirs()
                                                     FileOutputStream(destFile).use { fos ->
                                                         while (true) {
@@ -329,22 +508,38 @@ actual fun BackupPackagePicker(
                             if (extractedAnyMedia) {
                                 clearNoteCardThumbnailCache()
                             }
-                            backupJson ?: fallbackJson
+                            (backupJson ?: fallbackJson)
+                                ?: throw IOException("ZIP archive does not contain backup.json")
                         } else {
                             // Legacy JSON backup compatibility
                             bis.bufferedReader(Charsets.UTF_8).use { it.readText() }
                         }
                     }
-                }.getOrNull()
+                } catch (t: Throwable) {
+                    Log.e(BACKUP_LOG_TAG, "Backup restore read failed for $uri", t)
+                    errorMessage = "${t.javaClass.simpleName}: ${t.message ?: "无法读取备份文件"}"
+                    null
+                }
             }
             latestOnLoadingStateChanged(false)
-            latestOnBackupPicked(json)
+            if (json != null) {
+                latestOnBackupPicked(json)
+            } else {
+                latestOnBackupPicked(null)
+                errorMessage?.let { latestOnError(it) }
+            }
         }
     }
 
     LaunchedEffect(launch) {
         if (!launch) return@LaunchedEffect
-        openDocumentLauncher.launch(arrayOf("*/*"))
+        latestOnLaunchConsumed()
+        runCatching {
+            openDocumentLauncher.launch(arrayOf("*/*"))
+        }.onFailure { error ->
+            Log.e(BACKUP_LOG_TAG, "Failed to launch SAF OpenDocument", error)
+            latestOnError("${error.javaClass.simpleName}: ${error.message ?: "无法打开系统文件选择器"}")
+        }
     }
 }
 

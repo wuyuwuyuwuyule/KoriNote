@@ -57,8 +57,6 @@ fun DataPane(mainViewModel: MainViewModel) {
     var launchBackupPicker by remember { mutableStateOf(false) }
     var launchOpenNoteJsonPicker by remember { mutableStateOf(false) }
     var selectFolderId by rememberSaveable { mutableStateOf<String?>(null) }
-    var backupJson by remember { mutableStateOf<String?>(null) }
-    var backupMediaPaths by remember { mutableStateOf<List<String>>(emptyList()) }
 
     Column(
         Modifier
@@ -84,13 +82,7 @@ fun DataPane(mainViewModel: MainViewModel) {
             title = stringResource(Res.string.backup),
             description = stringResource(Res.string.backup_description),
             icon = painterResource(Res.drawable.backup_json_24px),
-            onClick = {
-                mainViewModel.createBackupPackage { payload ->
-                    backupJson = payload.json
-                    backupMediaPaths = payload.mediaRelativePaths
-                    launchBackupExporter = true
-                }
-            }
+            onClick = { launchBackupExporter = true }
         )
 
         DetailPaneItem(
@@ -143,25 +135,25 @@ fun DataPane(mainViewModel: MainViewModel) {
 
     BackupPackageExporter(
         launch = launchBackupExporter,
-        backupJson = backupJson,
-        mediaRelativePaths = backupMediaPaths,
+        onLaunchConsumed = { launchBackupExporter = false },
+        buildPayload = { mainViewModel.buildBackupPackagePayload() },
         onSavingStateChanged = { busy -> mainViewModel.setBackupIoBusy(busy) },
-        onBackupSaved = { saved ->
-            launchBackupExporter = false
-            backupJson = null
-            backupMediaPaths = emptyList()
-            mainViewModel.finishBackupExport(saved)
+        onBackupFinished = { result ->
+            mainViewModel.finishBackupExport(result)
         }
     )
 
     BackupPackagePicker(
         launch = launchBackupPicker,
+        onLaunchConsumed = { launchBackupPicker = false },
         onLoadingStateChanged = { busy -> mainViewModel.setBackupIoBusy(busy) },
         onBackupPicked = { restoredJson ->
-            launchBackupPicker = false
             if (restoredJson != null) {
                 mainViewModel.restoreFromJson(restoredJson)
             }
+        },
+        onError = { error ->
+            mainViewModel.showBackupError(error)
         }
     )
 

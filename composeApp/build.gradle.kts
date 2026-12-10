@@ -127,8 +127,8 @@ android {
         applicationId = "io.korinote.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 130
-        versionName = "1.3.0"
+        versionCode = 131
+        versionName = "1.3.1"
     }
     splits {
         abi {
@@ -276,7 +276,7 @@ compose.desktop {
                 TargetFormat.Rpm
             )
             packageName = "KoriNote"
-            packageVersion = "1.3.0"
+            packageVersion = "1.3.1"
             description = "KoriNote - Offline Rich-Text Note-Taking App"
             licenseFile.set(rootProject.file("LICENSE.txt"))
         }

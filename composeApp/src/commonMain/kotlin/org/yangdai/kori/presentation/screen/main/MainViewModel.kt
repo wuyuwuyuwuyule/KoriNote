@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kfile.BackupExportResult
 import kfile.PlatformFile
 import kfile.fileName
 import kfile.lastModified
@@ -794,6 +795,11 @@ class MainViewModel(
         }
     }
 
+    private val backupJsonCodec = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
     fun setBackupIoBusy(busy: Boolean) {
         if (busy) {
             _dataActionState.value = DataActionState(infinite = true, progress = 0f)
@@ -802,48 +808,57 @@ class MainViewModel(
         }
     }
 
-    fun finishBackupExport(success: Boolean) {
+    fun showBackupError(message: String) {
+        dataActionJob?.cancel()
+        _dataActionState.value = DataActionState(
+            infinite = false,
+            progress = 0f,
+            message = message.ifBlank { "Error :(" }
+        )
+    }
+
+    fun finishBackupExport(result: BackupExportResult) {
         dataActionJob?.cancel()
         dataActionJob = viewModelScope.launch {
-            if (success) {
-                _dataActionState.value = DataActionState(infinite = false, progress = 1f)
-                delay(1200L.milliseconds)
+            when {
+                result.cancelled -> {
+                    _dataActionState.value = DataActionState()
+                }
+                result.success -> {
+                    _dataActionState.value = DataActionState(infinite = false, progress = 1f)
+                    delay(1200L.milliseconds)
+                    _dataActionState.value = DataActionState()
+                }
+                else -> {
+                    _dataActionState.value = DataActionState(
+                        infinite = false,
+                        progress = 0f,
+                        message = result.errorMessage?.takeIf { it.isNotBlank() } ?: "Backup failed"
+                    )
+                }
             }
-            _dataActionState.value = DataActionState()
         }
     }
 
-    fun createBackupPackage(onCreated: (BackupPackagePayload) -> Unit) {
-        dataActionJob?.cancel()
-        dataActionJob = viewModelScope.launch(Dispatchers.IO) {
-            _dataActionState.value = DataActionState(infinite = true, progress = 0f)
-            runCatching {
-                val rawNotes = noteRepository.getAllNotes().firstOrNull() ?: emptyList()
-                val mediaPaths = extractBackupMediaRelativePaths(rawNotes)
-                val encodedNotes = rawNotes.map {
-                    it.copy(
-                        title = Base64.encode(it.title.encodeToByteArray()),
-                        content = Base64.encode(it.content.encodeToByteArray())
-                    )
-                }
-                val encodedFolders = (folderRepository.getFoldersWithNoteCounts().firstOrNull() ?: emptyList())
-                    .map {
-                        it.folder.copy(name = Base64.encode(it.folder.name.encodeToByteArray()))
-                    }
-                val backupData = BackupData(encodedNotes, encodedFolders)
-                val jsonString = Json.encodeToString(backupData)
-                val payload = BackupPackagePayload(
-                    json = jsonString,
-                    mediaRelativePaths = mediaPaths
-                )
-                withContext(Dispatchers.Main) {
-                    _dataActionState.value = DataActionState()
-                    onCreated(payload)
-                }
-            }.onFailure { throwable ->
-                _dataActionState.update { it.copy(message = throwable.message ?: "Error :(") }
-            }
+    suspend fun buildBackupPackagePayload(): BackupPackagePayload = withContext(Dispatchers.IO) {
+        val rawNotes = noteRepository.getAllNotes().firstOrNull() ?: emptyList()
+        val mediaPaths = extractBackupMediaRelativePaths(rawNotes)
+        val encodedNotes = rawNotes.map {
+            it.copy(
+                title = Base64.encode(it.title.encodeToByteArray()),
+                content = Base64.encode(it.content.encodeToByteArray())
+            )
         }
+        val encodedFolders = (folderRepository.getFoldersWithNoteCounts().firstOrNull() ?: emptyList())
+            .map {
+                it.folder.copy(name = Base64.encode(it.folder.name.encodeToByteArray()))
+            }
+        val backupData = BackupData(encodedNotes, encodedFolders)
+        val jsonString = backupJsonCodec.encodeToString(backupData)
+        BackupPackagePayload(
+            json = jsonString,
+            mediaRelativePaths = mediaPaths
+        )
     }
 
     fun createBackupJson(onCreated: (String) -> Unit) {
@@ -889,7 +904,7 @@ class MainViewModel(
             _dataActionState.value = DataActionState(infinite = true, progress = 0f)
             delay(300L.milliseconds)
             runCatching {
-                val backupData = Json.decodeFromString<BackupData>(json)
+                val backupData = backupJsonCodec.decodeFromString<BackupData>(json)
                 folderRepository.insertFolders(
                     backupData.folders.map {
                         it.copy(

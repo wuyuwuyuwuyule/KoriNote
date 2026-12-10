@@ -15,6 +15,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLHandshakeException
 
@@ -23,6 +24,14 @@ class AndroidWebDavTransport(
 ) : WebDavTransport {
 
     override val isSupported: Boolean = true
+
+    /**
+     * Caches remote directory URLs already confirmed to exist (per server + user)
+     * so creating nested directories like `media/<noteId>/` does not repeatedly send
+     * redundant MKCOL requests for parent folders (`KoriNote/`, `KoriNote/media/`).
+     * Automatically invalidated and retried if a PUT ever returns HTTP 404/409.
+     */
+    private val ensuredDirKeys = ConcurrentHashMap.newKeySet<String>()
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -60,7 +69,27 @@ class AndroidWebDavTransport(
         return if (built.endsWith('/')) built else "$built/"
     }
 
-    private fun mapHttpError(code: Int, pathHint: String = ""): WebDavHttpException {
+    private fun configCachePrefix(config: WebDavConfig): String =
+        "${config.normalizedServerUrl}|${config.username.trim()}|"
+
+    private fun invalidateDirectoryCache(config: WebDavConfig) {
+        val prefix = configCachePrefix(config)
+        val it = ensuredDirKeys.iterator()
+        while (it.hasNext()) {
+            if (it.next().startsWith(prefix)) {
+                it.remove()
+            }
+        }
+    }
+
+    private fun parseRetryAfterSeconds(header: String?): Long? =
+        header?.trim()?.toLongOrNull()?.takeIf { it > 0L }
+
+    private fun mapHttpError(
+        code: Int,
+        pathHint: String = "",
+        retryAfterSeconds: Long? = null
+    ): WebDavHttpException {
         val msg = when (code) {
             401 -> "认证失败（401）：请检查账号或应用密码（坚果云需使用应用密码）"
             403 -> "无访问权限（403）：请检查账号权限或目录设置"
@@ -69,11 +98,12 @@ class AndroidWebDavTransport(
             409 -> "父目录不存在或路径冲突（409）"
             423 -> "云端资源被锁定（423），请稍后重试"
             429 -> "请求过于频繁（429）：网盘触发限流，请稍后再试"
+            503 -> "服务暂时不可用或触发限流（503），请稍后再试"
             507 -> "云端存储空间不足（507）"
             in 500..599 -> "云端服务器异常（$code），请稍后再试"
             else -> "WebDAV 请求失败（HTTP $code）"
         }
-        return WebDavHttpException(code, msg)
+        return WebDavHttpException(code, msg, retryAfterSeconds)
     }
 
     private fun mapThrowable(t: Throwable): Throwable = when (t) {
@@ -109,12 +139,17 @@ class AndroidWebDavTransport(
 
         val base = config.normalizedServerUrl.toHttpUrlOrNull()
             ?: throw IllegalArgumentException("服务器地址格式不正确")
+        val prefix = configCachePrefix(config)
         val accumulated = mutableListOf<String>()
         for (segment in segments) {
             accumulated.add(segment)
             val builder = base.newBuilder()
             accumulated.forEach { builder.addPathSegment(it) }
             val url = builder.build().toString().let { if (it.endsWith('/')) it else "$it/" }
+            val cacheKey = prefix + url
+            if (ensuredDirKeys.contains(cacheKey)) {
+                continue
+            }
             val req = Request.Builder()
                 .url(url)
                 .header("Authorization", auth)
@@ -124,9 +159,13 @@ class AndroidWebDavTransport(
                 val code = resp.code
                 // 201 Created, 200 OK, 204 No Content, 301/302, 405 Method Not Allowed (already exists)
                 if (code in 200..299 || code == 301 || code == 302 || code == 405) {
-                    // Directory ready
+                    ensuredDirKeys.add(cacheKey)
                 } else {
-                    throw mapHttpError(code, accumulated.joinToString("/"))
+                    throw mapHttpError(
+                        code,
+                        accumulated.joinToString("/"),
+                        parseRetryAfterSeconds(resp.header("Retry-After"))
+                    )
                 }
             }
         }
@@ -153,11 +192,13 @@ class AndroidWebDavTransport(
                 if (code !in 200..299 && code != 207) {
                     // Some servers disallow PROPFIND at root but allow direct MKCOL/GET under remoteDir
                     if (code == 401 || code == 403 || code == 429 || code in 500..599) {
-                        throw mapHttpError(code)
+                        throw mapHttpError(code, retryAfterSeconds = parseRetryAfterSeconds(resp.header("Retry-After")))
                     }
                 }
             }
 
+            // Always bypass stale cache when explicitly testing connection
+            invalidateDirectoryCache(config)
             // Ensure target sync folder exists and is writable
             ensureDirectoryChainSync(config, "")
 
@@ -171,7 +212,11 @@ class AndroidWebDavTransport(
             client.newCall(getReq).execute().use { resp ->
                 val code = resp.code
                 if (code !in 200..299 && code != 404) {
-                    throw mapHttpError(code, "sync_index.json")
+                    throw mapHttpError(
+                        code,
+                        "sync_index.json",
+                        parseRetryAfterSeconds(resp.header("Retry-After"))
+                    )
                 }
             }
             Unit
@@ -198,7 +243,11 @@ class AndroidWebDavTransport(
                     when {
                         resp.code == 404 -> null
                         resp.code in 200..299 -> resp.body?.bytes() ?: ByteArray(0)
-                        else -> throw mapHttpError(resp.code, relativePath)
+                        else -> throw mapHttpError(
+                            resp.code,
+                            relativePath,
+                            parseRetryAfterSeconds(resp.header("Retry-After"))
+                        )
                     }
                 }
             }.recoverCatching { throw mapThrowable(it) }
@@ -212,15 +261,31 @@ class AndroidWebDavTransport(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val url = buildUrl(config, relativePath)
-            val req = Request.Builder()
-                .url(url)
-                .header("Authorization", buildAuthHeader(config))
-                .put(bytes.toRequestBody(contentType.toMediaType()))
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.code !in 200..299) {
-                    throw mapHttpError(resp.code, relativePath)
+            val auth = buildAuthHeader(config)
+            val mediaType = contentType.toMediaType()
+            fun executePut(): Pair<Int, Long?> {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Authorization", auth)
+                    .put(bytes.toRequestBody(mediaType))
+                    .build()
+                return client.newCall(req).execute().use { resp ->
+                    resp.code to parseRetryAfterSeconds(resp.header("Retry-After"))
                 }
+            }
+
+            var (code, retryAfter) = executePut()
+            if (code == 404 || code == 409) {
+                // Parent folder might have been deleted externally while cached; recreate and retry once
+                invalidateDirectoryCache(config)
+                val parentDir = relativePath.replace('\\', '/').trim('/').substringBeforeLast('/', "")
+                ensureDirectoryChainSync(config, parentDir)
+                val retried = executePut()
+                code = retried.first
+                retryAfter = retried.second
+            }
+            if (code !in 200..299) {
+                throw mapHttpError(code, relativePath, retryAfter)
             }
             Unit
         }.recoverCatching { throw mapThrowable(it) }
@@ -237,17 +302,59 @@ class AndroidWebDavTransport(
                 return@runCatching
             }
             val url = buildUrl(config, remoteRelativePath)
+            val auth = buildAuthHeader(config)
+            val octetType = "application/octet-stream".toMediaType()
+            fun executePut(): Pair<Int, Long?> {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Authorization", auth)
+                    .put(localFile.asRequestBody(octetType))
+                    .build()
+                return client.newCall(req).execute().use { resp ->
+                    resp.code to parseRetryAfterSeconds(resp.header("Retry-After"))
+                }
+            }
+
+            var (code, retryAfter) = executePut()
+            if (code == 404 || code == 409) {
+                invalidateDirectoryCache(config)
+                val parentDir = remoteRelativePath.replace('\\', '/').trim('/').substringBeforeLast('/', "")
+                ensureDirectoryChainSync(config, parentDir)
+                val retried = executePut()
+                code = retried.first
+                retryAfter = retried.second
+            }
+            if (code !in 200..299) {
+                throw mapHttpError(code, remoteRelativePath, retryAfter)
+            }
+            Unit
+        }.recoverCatching { throw mapThrowable(it) }
+    }
+
+    override suspend fun getRemoteFileSize(
+        config: WebDavConfig,
+        relativePath: String
+    ): Result<Long?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = buildUrl(config, relativePath)
             val req = Request.Builder()
                 .url(url)
                 .header("Authorization", buildAuthHeader(config))
-                .put(localFile.asRequestBody("application/octet-stream".toMediaType()))
+                .head()
                 .build()
             client.newCall(req).execute().use { resp ->
-                if (resp.code !in 200..299) {
-                    throw mapHttpError(resp.code, remoteRelativePath)
+                when {
+                    resp.code == 404 || resp.code == 405 || resp.code == 501 -> null
+                    resp.code in 200..299 -> {
+                        resp.header("Content-Length")?.trim()?.toLongOrNull()?.takeIf { it >= 0L }
+                    }
+                    else -> throw mapHttpError(
+                        resp.code,
+                        relativePath,
+                        parseRetryAfterSeconds(resp.header("Retry-After"))
+                    )
                 }
             }
-            Unit
         }.recoverCatching { throw mapThrowable(it) }
     }
 
@@ -291,7 +398,11 @@ class AndroidWebDavTransport(
                         }
                     }
 
-                    else -> throw mapHttpError(resp.code, remoteRelativePath)
+                    else -> throw mapHttpError(
+                        resp.code,
+                        remoteRelativePath,
+                        parseRetryAfterSeconds(resp.header("Retry-After"))
+                    )
                 }
             }
         }.recoverCatching { throw mapThrowable(it) }
@@ -308,7 +419,11 @@ class AndroidWebDavTransport(
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.code !in 200..299 && resp.code != 404) {
-                        throw mapHttpError(resp.code, relativePath)
+                        throw mapHttpError(
+                            resp.code,
+                            relativePath,
+                            parseRetryAfterSeconds(resp.header("Retry-After"))
+                        )
                     }
                 }
                 Unit

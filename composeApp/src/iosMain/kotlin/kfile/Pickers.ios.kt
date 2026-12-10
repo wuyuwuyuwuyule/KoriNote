@@ -2,8 +2,12 @@ package kfile
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.uikit.LocalUIViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +18,7 @@ import kotlinx.coroutines.withContext
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.presentation.component.dialog.ExportType
 import org.yangdai.kori.presentation.component.note.markdown.IOS_CUSTOM_SCHEME
+import org.yangdai.kori.presentation.screen.settings.BackupPackagePayload
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSString
@@ -291,20 +296,56 @@ actual fun JsonPicker(launch: Boolean, onJsonPicked: (String?) -> Unit) {
 @Composable
 actual fun BackupPackageExporter(
     launch: Boolean,
-    backupJson: String?,
-    mediaRelativePaths: List<String>,
+    onLaunchConsumed: () -> Unit,
+    buildPayload: suspend () -> BackupPackagePayload,
     onSavingStateChanged: (Boolean) -> Unit,
-    onBackupSaved: (Boolean) -> Unit
+    onBackupFinished: (BackupExportResult) -> Unit
 ) {
-    JsonExporter(launch = launch, json = backupJson, onJsonSaved = onBackupSaved)
+    var pendingJson by remember { mutableStateOf<String?>(null) }
+    var launchJson by remember { mutableStateOf(false) }
+    val latestOnLaunchConsumed by rememberUpdatedState(onLaunchConsumed)
+    val latestBuildPayload by rememberUpdatedState(buildPayload)
+    val latestOnSavingStateChanged by rememberUpdatedState(onSavingStateChanged)
+    val latestOnBackupFinished by rememberUpdatedState(onBackupFinished)
+
+    LaunchedEffect(launch) {
+        if (!launch) return@LaunchedEffect
+        latestOnLaunchConsumed()
+        latestOnSavingStateChanged(true)
+        val payload = runCatching { latestBuildPayload() }
+        latestOnSavingStateChanged(false)
+        payload.onSuccess {
+            pendingJson = it.json
+            launchJson = true
+        }.onFailure { error ->
+            latestOnBackupFinished(
+                BackupExportResult(
+                    success = false,
+                    cancelled = false,
+                    errorMessage = error.message ?: "Backup failed"
+                )
+            )
+        }
+    }
+
+    JsonExporter(launch = launchJson, json = pendingJson) { saved ->
+        launchJson = false
+        pendingJson = null
+        latestOnBackupFinished(BackupExportResult(success = saved, cancelled = !saved))
+    }
 }
 
 @Composable
 actual fun BackupPackagePicker(
     launch: Boolean,
+    onLaunchConsumed: () -> Unit,
     onLoadingStateChanged: (Boolean) -> Unit,
-    onBackupPicked: (String?) -> Unit
+    onBackupPicked: (String?) -> Unit,
+    onError: (String) -> Unit
 ) {
+    LaunchedEffect(launch) {
+        if (launch) onLaunchConsumed()
+    }
     JsonPicker(launch = launch, onJsonPicked = onBackupPicked)
 }
 

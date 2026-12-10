@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
@@ -63,63 +65,84 @@ fun ProgressDialog(
 
     if (progress == Float.MIN_VALUE) return
 
+    val hasError = message.isNotEmpty()
+
     BasicAlertDialog(
         onDismissRequest = onDismissRequest,
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+        properties = DialogProperties(dismissOnBackPress = hasError, dismissOnClickOutside = hasError)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Column(
                 modifier = Modifier
-                    .width(IntrinsicSize.Min)
+                    .then(
+                        if (hasError) Modifier.widthIn(min = 240.dp, max = 320.dp)
+                        else Modifier.width(IntrinsicSize.Min)
+                    )
                     .background(AlertDialogDefaults.containerColor, AlertDialogDefaults.shape)
                     .clip(AlertDialogDefaults.shape),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(
-                    modifier = Modifier
-                        .padding(32.dp)
-                        .size(72.dp)
-                        .aspectRatio(1f),
-                    contentAlignment = Alignment.Center
-                ) {
+                if (hasError) {
+                    Icon(
+                        modifier = Modifier
+                            .padding(top = 24.dp, bottom = 12.dp)
+                            .size(48.dp),
+                        imageVector = Icons.Outlined.ErrorOutline,
+                        contentDescription = "",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .padding(32.dp)
+                            .size(72.dp)
+                            .aspectRatio(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
 
-                    if (infinite && progress < 1f)
-                        CircularProgressIndicator(
-                            modifier = Modifier.fillMaxSize(),
-                            strokeWidth = 6.dp
-                        )
-                    else
-                        CircularProgressIndicator(
-                            modifier = Modifier.fillMaxSize(),
-                            strokeWidth = 6.dp,
-                            progress = { progress }
-                        )
-
-                    AnimatedContent(targetState = progress) {
-                        if (it == 1f)
-                            Icon(
-                                modifier = Modifier.size(56.dp),
-                                imageVector = Icons.Rounded.Done,
-                                contentDescription = "",
-                                tint = MaterialTheme.colorScheme.primary
+                        if (infinite && progress < 1f)
+                            CircularProgressIndicator(
+                                modifier = Modifier.fillMaxSize(),
+                                strokeWidth = 6.dp
                             )
                         else
-                            if (!infinite)
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "${(progress * 100).toInt()}%",
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
+                            CircularProgressIndicator(
+                                modifier = Modifier.fillMaxSize(),
+                                strokeWidth = 6.dp,
+                                progress = { progress }
+                            )
+
+                        AnimatedContent(targetState = progress) {
+                            if (it == 1f)
+                                Icon(
+                                    modifier = Modifier.size(56.dp),
+                                    imageVector = Icons.Rounded.Done,
+                                    contentDescription = "",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            else
+                                if (!infinite)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "${(progress * 100).toInt()}%",
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                        }
                     }
                 }
-                if (message.isNotEmpty()) Text(message)
                 AnimatedVisibility(visible = progress < 1f) {
                     HorizontalDivider()
                     TextButton(

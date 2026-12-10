@@ -42,6 +42,9 @@ class WebDavSyncManager(
     private var lastAutoSyncAttemptMs: Long = 0L
 
     @Volatile
+    private var rateLimitCooldownUntilMs: Long = 0L
+
+    @Volatile
     private var activeEditingNoteId: String? = null
 
     val isSupported: Boolean
@@ -136,6 +139,7 @@ class WebDavSyncManager(
         )
         dataStoreRepository.putBoolean(Constants.Preferences.WEBDAV_AUTO_SYNC, config.autoSyncEnabled)
         dataStoreRepository.putBoolean(Constants.Preferences.WEBDAV_WIFI_ONLY, config.wifiOnly)
+        rateLimitCooldownUntilMs = 0L
     }
 
     suspend fun setEnabled(enabled: Boolean) {
@@ -193,6 +197,7 @@ class WebDavSyncManager(
         val cfg = configFlow.value
         if (!cfg.isReadyToSync || !cfg.autoSyncEnabled) return
         val nowMs = Clock.System.now().toEpochMilliseconds()
+        if (!force && nowMs < rateLimitCooldownUntilMs) return
         if (!force && nowMs - lastAutoSyncAttemptMs < LAUNCH_SYNC_COOLDOWN_MS) return
         lastAutoSyncAttemptMs = nowMs
         scope.launch {
@@ -206,12 +211,14 @@ class WebDavSyncManager(
     override fun onLocalDataMutated() {
         val cfg = configFlow.value
         if (!cfg.isReadyToSync || !cfg.autoSyncEnabled) return
+        if (Clock.System.now().toEpochMilliseconds() < rateLimitCooldownUntilMs) return
         scheduleDebouncedAutoSync()
     }
 
     fun scheduleDebouncedAutoSync(delayMs: Long = AUTO_SYNC_DEBOUNCE_MS) {
         val cfg = configFlow.value
         if (!cfg.isReadyToSync || !cfg.autoSyncEnabled) return
+        if (Clock.System.now().toEpochMilliseconds() < rateLimitCooldownUntilMs) return
         debouncedSyncJob?.cancel()
         debouncedSyncJob = scope.launch {
             delay(delayMs)
@@ -249,6 +256,7 @@ class WebDavSyncManager(
             return
         }
         if (!cfg.enabled && !isManual) return
+        if (!isManual && Clock.System.now().toEpochMilliseconds() < rateLimitCooldownUntilMs) return
 
         if (!platformSupport.isNetworkConnected()) {
             if (isManual) {
@@ -313,6 +321,7 @@ class WebDavSyncManager(
                 )
 
                 result.onSuccess { report ->
+                    rateLimitCooldownUntilMs = 0L
                     val finishedIso = Clock.System.now().toString()
                     val summary = report.toHumanSummary()
                     dataStoreRepository.putString(Constants.Preferences.WEBDAV_LAST_SYNC_TIME, finishedIso)
@@ -327,12 +336,38 @@ class WebDavSyncManager(
                         )
                     }
                 }.onFailure { err ->
-                    _uiState.update {
-                        it.copy(
-                            status = SyncStatus.ERROR,
-                            stageMessage = "",
-                            lastError = err.message ?: "同步失败，请稍后重试"
-                        )
+                    val interrupted = err as? SyncInterruptedException
+                    val directRateLimit = (err as? WebDavHttpException)?.takeIf { it.isRateLimited }
+                    val isRateLimited = interrupted?.isRateLimited == true || directRateLimit != null
+                    if (isRateLimited) {
+                        val retryAfterSec = interrupted?.retryAfterSeconds ?: directRateLimit?.retryAfterSeconds
+                        val cooldownSec = (retryAfterSec ?: DEFAULT_RATE_LIMIT_COOLDOWN_SEC)
+                            .coerceIn(MIN_RATE_LIMIT_COOLDOWN_SEC, MAX_RATE_LIMIT_COOLDOWN_SEC)
+                        rateLimitCooldownUntilMs = Clock.System.now().toEpochMilliseconds() + cooldownSec * 1000L
+                    }
+
+                    if (interrupted != null && interrupted.checkpointSaved && interrupted.partialReport.hasAnyChanges) {
+                        val checkpointIso = Clock.System.now().toString()
+                        val checkpointSummary = "已保存断点 · ${interrupted.partialReport.toHumanSummary()}"
+                        dataStoreRepository.putString(Constants.Preferences.WEBDAV_LAST_SYNC_TIME, checkpointIso)
+                        dataStoreRepository.putString(Constants.Preferences.WEBDAV_LAST_SYNC_SUMMARY, checkpointSummary)
+                        _uiState.update {
+                            it.copy(
+                                status = SyncStatus.ERROR,
+                                stageMessage = "",
+                                lastSyncTimeIso = checkpointIso,
+                                lastSummary = checkpointSummary,
+                                lastError = interrupted.message
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                status = SyncStatus.ERROR,
+                                stageMessage = "",
+                                lastError = err.message ?: "同步失败，请稍后重试"
+                            )
+                        }
                     }
                     pendingAutoResync = false
                 }
@@ -352,5 +387,8 @@ class WebDavSyncManager(
     companion object {
         private const val AUTO_SYNC_DEBOUNCE_MS = 3_000L
         private const val LAUNCH_SYNC_COOLDOWN_MS = 30_000L
+        private const val MIN_RATE_LIMIT_COOLDOWN_SEC = 60L
+        private const val DEFAULT_RATE_LIMIT_COOLDOWN_SEC = 10L * 60L
+        private const val MAX_RATE_LIMIT_COOLDOWN_SEC = 60L * 60L
     }
 }

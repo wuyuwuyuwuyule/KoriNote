@@ -37,6 +37,14 @@ interface WebDavTransport {
     ): Result<Boolean>
 
     /**
+     * Checks whether a remote file exists and returns its byte size if available (zero body traffic).
+     * Returns `Result.success(null)` when the remote file does not exist (HTTP 404) or the backend
+     * does not expose content length.
+     */
+    suspend fun getRemoteFileSize(config: WebDavConfig, relativePath: String): Result<Long?> =
+        Result.success(null)
+
+    /**
      * Deletes a remote file; HTTP 404 is treated as success (already deleted).
      */
     suspend fun deleteRemote(config: WebDavConfig, relativePath: String): Result<Unit>

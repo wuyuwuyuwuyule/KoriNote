@@ -38,8 +38,21 @@ data class WebDavConfig(
 
 class WebDavHttpException(
     val statusCode: Int,
-    override val message: String
-) : Exception(message)
+    override val message: String,
+    val retryAfterSeconds: Long? = null
+) : Exception(message) {
+    val isRateLimited: Boolean
+        get() = statusCode == 429 || statusCode == 503
+}
+
+class SyncInterruptedException(
+    override val message: String,
+    val causeError: Throwable,
+    val isRateLimited: Boolean,
+    val retryAfterSeconds: Long?,
+    val partialReport: SyncReport,
+    val checkpointSaved: Boolean
+) : Exception(message, causeError)
 
 @Serializable
 data class SyncFolderPayload(

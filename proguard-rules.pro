@@ -44,6 +44,20 @@
 -keepclasseswithmembers class org.yangdai.kori.data.sync.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keep,includedescriptorclasses class org.yangdai.kori.presentation.screen.settings.**$$serializer { *; }
+-keepclassmembers class org.yangdai.kori.presentation.screen.settings.** {
+    *** Companion;
+}
+-keepclasseswithmembers class org.yangdai.kori.presentation.screen.settings.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class org.yangdai.kori.data.local.entity.**$$serializer { *; }
+-keepclassmembers class org.yangdai.kori.data.local.entity.** {
+    *** Companion;
+}
+-keepclasseswithmembers class org.yangdai.kori.data.local.entity.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
 
 # OkHttp optional platform integrations
 -dontwarn org.bouncycastle.**
