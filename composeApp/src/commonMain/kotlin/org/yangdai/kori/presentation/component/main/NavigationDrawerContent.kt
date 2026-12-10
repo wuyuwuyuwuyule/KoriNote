@@ -87,19 +87,19 @@ import kori.composeapp.generated.resources.rename
 import kori.composeapp.generated.resources.settings
 import kori.composeapp.generated.resources.uncategorized
 import kori.composeapp.generated.resources.unpin_folder
+import kori.composeapp.generated.resources.cloud_sync
 import kori.composeapp.generated.resources.webdav_never_synced
 import kori.composeapp.generated.resources.webdav_not_configured
 import kori.composeapp.generated.resources.webdav_sync_now
-import kori.composeapp.generated.resources.webdav_sync_short
 import kori.composeapp.generated.resources.webdav_syncing
 import kori.composeapp.generated.resources.webdav_waiting_wifi
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.dao.FolderDao.FolderWithNoteCount
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.defaultFolderColor
+import org.yangdai.kori.data.sync.CloudSyncConfig
 import org.yangdai.kori.data.sync.SyncStatus
 import org.yangdai.kori.data.sync.SyncUiState
-import org.yangdai.kori.data.sync.WebDavConfig
 import org.yangdai.kori.presentation.component.TooltipIconButton
 import org.yangdai.kori.presentation.component.setting.detail.formatSyncRelativeTime
 import org.yangdai.kori.presentation.navigation.Screen
@@ -117,9 +117,9 @@ data class DrawerState(
     val foldersWithNoteCounts: List<FolderWithNoteCount> = emptyList(),
     val selectedItem: DrawerItem = DrawerItem.AllNotes,
     val isAppProtected: Boolean = false,
-    val isWebDavSupported: Boolean = false,
-    val webDavConfig: WebDavConfig = WebDavConfig(),
-    val webDavSyncState: SyncUiState = SyncUiState()
+    val isCloudSyncSupported: Boolean = false,
+    val cloudSyncConfig: CloudSyncConfig = CloudSyncConfig(),
+    val cloudSyncState: SyncUiState = SyncUiState()
 )
 
 sealed class DrawerItem(val id: String) {
@@ -461,10 +461,10 @@ fun NavigationDrawerContent(
             }
         }
 
-        if (drawerState.isWebDavSupported) {
-            DrawerWebDavSyncBar(
-                config = drawerState.webDavConfig,
-                syncState = drawerState.webDavSyncState,
+        if (drawerState.isCloudSyncSupported) {
+            DrawerCloudSyncBar(
+                config = drawerState.cloudSyncConfig,
+                syncState = drawerState.cloudSyncState,
                 onSyncNowClick = onSyncNowClick,
                 onOpenSyncSettings = onOpenSyncSettings
             )
@@ -476,8 +476,8 @@ fun NavigationDrawerContent(
 }
 
 @Composable
-private fun DrawerWebDavSyncBar(
-    config: WebDavConfig,
+private fun DrawerCloudSyncBar(
+    config: CloudSyncConfig,
     syncState: SyncUiState,
     onSyncNowClick: () -> Unit,
     onOpenSyncSettings: () -> Unit
@@ -548,8 +548,13 @@ private fun DrawerWebDavSyncBar(
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
+                val syncTitle = if (config.isConfigured) {
+                    "${config.activeProvider.displayName} ${stringResource(Res.string.cloud_sync)}"
+                } else {
+                    stringResource(Res.string.cloud_sync)
+                }
                 Text(
-                    text = stringResource(Res.string.webdav_sync_short),
+                    text = syncTitle,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,

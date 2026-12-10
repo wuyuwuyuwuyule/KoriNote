@@ -1,35 +1,53 @@
 package org.yangdai.kori.data.sync
 
-class StubWebDavTransport : WebDavTransport {
+class StubCloudSyncTransport(
+    override val provider: CloudSyncProvider
+) : CloudSyncTransport {
     override val isSupported: Boolean = false
 
     private fun unsupported(): Result<Nothing> =
-        Result.failure(UnsupportedOperationException("WebDAV sync is not yet supported on iOS"))
+        Result.failure(UnsupportedOperationException("Cloud sync is not yet supported on iOS"))
 
-    override suspend fun testConnection(config: WebDavConfig): Result<Unit> = unsupported()
-    override suspend fun ensureDirectory(config: WebDavConfig, relativeDir: String): Result<Unit> = unsupported()
-    override suspend fun getBytes(config: WebDavConfig, relativePath: String): Result<ByteArray?> = unsupported()
+    override suspend fun testConnection(config: CloudSyncConfig): Result<String> = unsupported()
+    override suspend fun ensureDirectory(config: CloudSyncConfig, relativeDir: String): Result<Unit> = unsupported()
+    override suspend fun getBytes(config: CloudSyncConfig, relativePath: String): Result<ByteArray?> = unsupported()
     override suspend fun putBytes(
-        config: WebDavConfig,
+        config: CloudSyncConfig,
         relativePath: String,
         bytes: ByteArray,
         contentType: String
     ): Result<Unit> = unsupported()
 
     override suspend fun uploadLocalMedia(
-        config: WebDavConfig,
+        config: CloudSyncConfig,
         remoteRelativePath: String,
         localMediaRelativePath: String
     ): Result<Unit> = unsupported()
 
     override suspend fun downloadToLocalMedia(
-        config: WebDavConfig,
+        config: CloudSyncConfig,
         remoteRelativePath: String,
         localMediaRelativePath: String
     ): Result<Boolean> = unsupported()
 
-    override suspend fun getRemoteFileSize(config: WebDavConfig, relativePath: String): Result<Long?> = unsupported()
-    override suspend fun deleteRemote(config: WebDavConfig, relativePath: String): Result<Unit> = unsupported()
+    override suspend fun getRemoteFileSize(config: CloudSyncConfig, relativePath: String): Result<Long?> = unsupported()
+    override suspend fun deleteRemote(config: CloudSyncConfig, relativePath: String): Result<Unit> = unsupported()
+}
+
+class StubCloudSyncTransportRegistry : CloudSyncTransportRegistry {
+    override val isSupported: Boolean = false
+    override fun transportFor(provider: CloudSyncProvider): CloudSyncTransport = StubCloudSyncTransport(provider)
+}
+
+class StubOneDriveOAuthLauncher : OneDriveOAuthLauncher {
+    override val isSupported: Boolean = false
+    override suspend fun signIn(clientId: String): Result<OneDriveAuthTokens> =
+        Result.failure(UnsupportedOperationException("OneDrive OAuth is not yet supported on iOS"))
+
+    override suspend fun refreshAccessToken(clientId: String, refreshToken: String): Result<OneDriveAuthTokens> =
+        Result.failure(UnsupportedOperationException("OneDrive OAuth is not yet supported on iOS"))
+
+    override fun cancelPendingSignIn() = Unit
 }
 
 class StubSyncPlatformSupport : SyncPlatformSupport {

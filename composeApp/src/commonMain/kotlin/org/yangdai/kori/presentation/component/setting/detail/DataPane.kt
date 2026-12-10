@@ -65,7 +65,7 @@ fun DataPane(mainViewModel: MainViewModel) {
             .verticalScroll(rememberScrollState())
     ) {
 
-        WebDavSyncSection(mainViewModel = mainViewModel)
+        CloudSyncSection(mainViewModel = mainViewModel)
 
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
 

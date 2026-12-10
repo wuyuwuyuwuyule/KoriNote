@@ -127,9 +127,10 @@ jobs:
           KORINOTE_KEYSTORE_PASSWORD: ${{ secrets.KORINOTE_KEYSTORE_PASSWORD }}
           KORINOTE_KEY_ALIAS: ${{ secrets.KORINOTE_KEY_ALIAS }}
           KORINOTE_KEY_PASSWORD: ${{ secrets.KORINOTE_KEY_PASSWORD }}
+          KORINOTE_ONEDRIVE_CLIENT_ID: ${{ secrets.KORINOTE_ONEDRIVE_CLIENT_ID }}
         run: |
           chmod +x ./gradlew
-          ./gradlew ${{ steps.config.outputs.gradle_task }} --no-daemon --stacktrace
+          ./gradlew :composeApp:testDebugUnitTest ${{ steps.config.outputs.gradle_task }} --no-daemon --stacktrace
 
       - name: Collect APKs and generate checksums
         id: collect
@@ -216,7 +217,7 @@ jobs:
             TAG="$INPUT_TAG"
           else
             SHORT_SHA="${GITHUB_SHA:0:7}"
-            TAG="v1.3.1-${VARIANT}-${SHORT_SHA}"
+            TAG="v1.4.0-${VARIANT}-${SHORT_SHA}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           if [ "$VARIANT" = "release" ]; then

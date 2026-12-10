@@ -2,7 +2,7 @@ package org.yangdai.kori.presentation.util
 
 object Constants {
     const val DEEP_LINK = "korinote://screen"
-    const val APP_VERSION = "1.3.1"
+    const val APP_VERSION = "1.4.0"
 
     object Preferences {
         const val FOLDER_SORT_TYPE = "folder_sort_type"
@@ -39,7 +39,8 @@ object Constants {
         const val CARD_SIZE = "card_size"
         const val CLIP_OVERFLOW_TEXT = "clip_overflow_text"
 
-        // WebDAV cloud sync preferences
+        // Cloud sync shared & WebDAV preferences (WebDAV keys kept for backward compatibility)
+        const val CLOUD_SYNC_PROVIDER = "cloud_sync_provider"
         const val WEBDAV_ENABLED = "webdav_enabled"
         const val WEBDAV_SERVER_URL = "webdav_server_url"
         const val WEBDAV_REMOTE_DIR = "webdav_remote_dir"
@@ -50,6 +51,24 @@ object Constants {
         const val WEBDAV_DEVICE_ID = "webdav_device_id"
         const val WEBDAV_LAST_SYNC_TIME = "webdav_last_sync_time"
         const val WEBDAV_LAST_SYNC_SUMMARY = "webdav_last_sync_summary"
+
+        // GitHub sync preferences
+        const val GITHUB_REPOSITORY = "github_sync_repository"
+        const val GITHUB_BRANCH = "github_sync_branch"
+        const val GITHUB_REMOTE_DIR = "github_sync_remote_dir"
+        const val GITHUB_TOKEN_ENC = "github_sync_token_enc"
+        const val GITHUB_LAST_SYNC_TIME = "github_last_sync_time"
+        const val GITHUB_LAST_SYNC_SUMMARY = "github_last_sync_summary"
+
+        // OneDrive sync preferences
+        const val ONEDRIVE_CLIENT_ID = "onedrive_sync_client_id"
+        const val ONEDRIVE_REMOTE_DIR = "onedrive_sync_remote_dir"
+        const val ONEDRIVE_ACCOUNT_EMAIL = "onedrive_sync_account_email"
+        const val ONEDRIVE_ACCESS_TOKEN_ENC = "onedrive_sync_access_token_enc"
+        const val ONEDRIVE_REFRESH_TOKEN_ENC = "onedrive_sync_refresh_token_enc"
+        const val ONEDRIVE_TOKEN_EXPIRES_AT = "onedrive_sync_token_expires_at"
+        const val ONEDRIVE_LAST_SYNC_TIME = "onedrive_last_sync_time"
+        const val ONEDRIVE_LAST_SYNC_SUMMARY = "onedrive_last_sync_summary"
     }
 }
 

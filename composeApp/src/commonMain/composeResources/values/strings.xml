@@ -350,4 +350,27 @@
     <string name="webdav_reconcile_all">Full resync check</string>
     <string name="webdav_reconcile_confirm">Reset local sync baselines and safely re-compare all local and remote notes? Conflicting edits will be preserved as conflict copies.</string>
     <string name="webdav_conflict_note">Offline edits on multiple devices are never overwritten; the older version is kept as a conflict copy.</string>
+    <string name="cloud_sync">Cloud Sync</string>
+    <string name="cloud_sync_configure">Configure %1$s</string>
+    <string name="cloud_sync_settings_btn">Settings</string>
+    <string name="cloud_sync_provider_switch_note">Each provider keeps its own configuration. Switching resets local sync baselines for a safe 3-way merge.</string>
+    <string name="github_sync_title">GitHub Repository Sync</string>
+    <string name="github_sync_desc">Sync via a private GitHub repository using a Fine-grained Personal Access Token with atomic commits</string>
+    <string name="github_repo_label">Repository (owner/repo)</string>
+    <string name="github_branch_label">Branch</string>
+    <string name="github_remote_dir_label">Subfolder (optional)</string>
+    <string name="github_token_label">Fine-grained Personal Access Token</string>
+    <string name="github_pat_tip">Create a Private repository on GitHub, then generate a Fine-grained PAT with only Contents (Read &amp; Write) permission for that repository. Best for notes and photos (single file &lt;50MB, repo &lt;1–5GB).</string>
+    <string name="onedrive_sync_title">OneDrive Cloud Sync</string>
+    <string name="onedrive_sync_desc">Sync via your Microsoft OneDrive AppFolder (Apps/KoriNote) with OAuth 2.0 + PKCE</string>
+    <string name="onedrive_client_id_label">Microsoft Azure Client ID</string>
+    <string name="onedrive_remote_dir_label">Subfolder under Apps/KoriNote</string>
+    <string name="onedrive_redirect_uri_label">Redirect URI (for Azure setup)</string>
+    <string name="onedrive_sign_in">Sign in with Microsoft</string>
+    <string name="onedrive_signing_in">Waiting for Microsoft sign-in…</string>
+    <string name="onedrive_reauth">Switch account / Re-authorize</string>
+    <string name="onedrive_sign_out">Sign out</string>
+    <string name="onedrive_signed_in_as">Signed in: %1$s</string>
+    <string name="onedrive_not_signed_in">Not signed in yet</string>
+    <string name="onedrive_azure_tip">Register a free Public Client app in Microsoft Entra ID (Azure) supporting Personal Microsoft accounts, add Redirect URI korinote://oauth/onedrive, and enable Files.ReadWrite.AppFolder + offline_access + User.Read.</string>
 </resources>

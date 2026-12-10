@@ -17,11 +17,22 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-class WebDavSyncEngine(
-    private val database: AppDatabase,
-    private val transport: WebDavTransport,
+class CloudSyncEngine internal constructor(
+    private val noteDao: NoteDao,
+    private val folderDao: FolderDao,
+    private val syncRecordDao: SyncRecordDao,
     private val platformSupport: SyncPlatformSupport
 ) {
+    constructor(
+        database: AppDatabase,
+        platformSupport: SyncPlatformSupport
+    ) : this(
+        noteDao = database.noteDao(),
+        folderDao = database.folderDao(),
+        syncRecordDao = database.syncRecordDao(),
+        platformSupport = platformSupport
+    )
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -29,56 +40,60 @@ class WebDavSyncEngine(
     }
 
     suspend fun sync(
-        config: WebDavConfig,
+        config: CloudSyncConfig,
+        transport: CloudSyncTransport,
         deviceId: String,
         activeEditingNoteId: String? = null,
         onStage: (String) -> Unit = {}
     ): Result<SyncReport> = runCatching {
         if (!transport.isSupported) {
-            throw UnsupportedOperationException("当前平台暂不支持 WebDAV 同步")
+            throw UnsupportedOperationException("当前平台暂不支持 ${config.activeProvider.displayName} 同步")
         }
         if (!config.isConfigured) {
-            throw IllegalStateException("请先完成 WebDAV 服务器与账号密码配置")
+            throw IllegalStateException("请先完成 ${config.activeProvider.displayName} 同步配置")
         }
 
-        // 1. Fetch remote sync_index.json (single lightweight HTTP GET)
-        onStage("正在检查云端索引…")
-        val rawIndexBytes = transport.getBytes(config, INDEX_FILE).getOrThrow()
-        val remoteIndexExists = rawIndexBytes != null
-        val remoteIndex = if (rawIndexBytes != null && rawIndexBytes.isNotEmpty()) {
-            runCatching {
-                json.decodeFromString<SyncIndexPayload>(rawIndexBytes.decodeToString())
-            }.getOrElse {
-                throw IllegalStateException("云端索引 sync_index.json 解析失败：${it.message}", it)
+        onStage("正在连接 ${config.activeProvider.displayName}…")
+        transport.beginSyncSession(config).getOrThrow()
+
+        try {
+            // 1. Fetch remote sync_index.json (single lightweight read)
+            onStage("正在检查云端索引…")
+            val rawIndexBytes = transport.getBytes(config, INDEX_FILE).getOrThrow()
+            val remoteIndexExists = rawIndexBytes != null
+            val remoteIndex = if (rawIndexBytes != null && rawIndexBytes.isNotEmpty()) {
+                runCatching {
+                    json.decodeFromString<SyncIndexPayload>(rawIndexBytes.decodeToString())
+                }.getOrElse {
+                    throw IllegalStateException("云端索引 sync_index.json 解析失败：${it.message}", it)
+                }
+            } else {
+                SyncIndexPayload()
             }
-        } else {
-            SyncIndexPayload()
-        }
 
-        val session = SyncSession(
-            config = config,
-            deviceId = deviceId,
-            activeEditingNoteId = activeEditingNoteId,
-            onStage = onStage,
-            remoteIndex = remoteIndex,
-            remoteIndexExists = remoteIndexExists,
-            noteDao = database.noteDao(),
-            folderDao = database.folderDao(),
-            syncRecordDao = database.syncRecordDao()
-        )
-        session.run()
+            val session = SyncSession(
+                config = config,
+                transport = transport,
+                deviceId = deviceId,
+                activeEditingNoteId = activeEditingNoteId,
+                onStage = onStage,
+                remoteIndex = remoteIndex,
+                remoteIndexExists = remoteIndexExists
+            )
+            session.run()
+        } finally {
+            runCatching { transport.endSyncSession(config) }
+        }
     }
 
     private inner class SyncSession(
-        val config: WebDavConfig,
+        val config: CloudSyncConfig,
+        val transport: CloudSyncTransport,
         val deviceId: String,
         val activeEditingNoteId: String?,
         val onStage: (String) -> Unit,
         val remoteIndex: SyncIndexPayload,
-        val remoteIndexExists: Boolean,
-        val noteDao: NoteDao,
-        val folderDao: FolderDao,
-        val syncRecordDao: SyncRecordDao
+        val remoteIndexExists: Boolean
     ) {
         val createdRemoteDirs = HashSet<String>().apply {
             // Pre-seed remote directories already known to exist from remoteIndex to avoid redundant MKCOL calls.
@@ -148,7 +163,7 @@ class WebDavSyncEngine(
             createdRemoteDirs.add(key)
         }
 
-        suspend fun flushRemoteIndex(stageMessage: String?) {
+        suspend fun flushRemoteIndex(stageMessage: String?, isFinalCommit: Boolean = false) {
             if (!remoteIndexDirty) return
             if (stageMessage != null) {
                 onStage(stageMessage)
@@ -167,7 +182,13 @@ class WebDavSyncEngine(
                 mediaManifest = nextMediaManifest
             )
             val indexBytes = json.encodeToString(nextIndex).encodeToByteArray()
-            transport.putBytes(config, INDEX_FILE, indexBytes).getOrThrow()
+            val reportSummary = buildCurrentReport().toHumanSummary()
+            val commitMsg = if (isFinalCommit) {
+                "KoriNote sync #$nextRevision: $reportSummary"
+            } else {
+                "KoriNote checkpoint #$nextRevision: $reportSummary"
+            }
+            transport.commitCheckpoint(config, INDEX_FILE, indexBytes, commitMsg).getOrThrow()
             currentRevision = nextRevision
             remoteIndexDirty = false
             pendingIndexNoteOps = 0
@@ -178,10 +199,20 @@ class WebDavSyncEngine(
 
         suspend fun maybeFlushCheckpoint(stageMessage: String) {
             if (!remoteIndexDirty) return
-            if (pendingIndexNoteOps >= CHECKPOINT_NOTE_INTERVAL ||
-                pendingIndexMediaBytes >= CHECKPOINT_MEDIA_BYTES
+            val noteInterval = if (transport.provider == CloudSyncProvider.GITHUB) {
+                GITHUB_CHECKPOINT_NOTE_INTERVAL
+            } else {
+                CHECKPOINT_NOTE_INTERVAL
+            }
+            val mediaThreshold = if (transport.provider == CloudSyncProvider.GITHUB) {
+                GITHUB_CHECKPOINT_MEDIA_BYTES
+            } else {
+                CHECKPOINT_MEDIA_BYTES
+            }
+            if (pendingIndexNoteOps >= noteInterval ||
+                pendingIndexMediaBytes >= mediaThreshold
             ) {
-                flushRemoteIndex(stageMessage)
+                flushRemoteIndex(stageMessage, isFinalCommit = false)
             }
         }
 
@@ -197,7 +228,7 @@ class WebDavSyncEngine(
 
                 // Phase C: Final commit of sync_index.json (if any changes remain since last checkpoint)
                 if (remoteIndexDirty) {
-                    flushRemoteIndex("正在更新云端同步索引…")
+                    flushRemoteIndex("正在提交云端同步索引…", isFinalCommit = true)
                 }
 
                 if (pulledAnyLocal || downloadedMedia > 0) {
@@ -212,15 +243,16 @@ class WebDavSyncEngine(
         }
 
         private suspend fun handleSyncFailure(t: Throwable): Nothing {
-            val httpErr = findWebDavHttpException(t)
+            val httpErr = findCloudSyncHttpException(t)
             val isRateLimited = httpErr?.isRateLimited == true
             val isAuthError = httpErr?.statusCode == 401 || httpErr?.statusCode == 403
+            val isRefConflict = httpErr?.statusCode == 409 || httpErr?.statusCode == 422
 
-            // Best-effort final checkpoint for non-rate-limit, non-auth interruptions when unsaved progress exists
-            if (remoteIndexDirty && !isRateLimited && !isAuthError &&
+            // Best-effort final checkpoint for non-rate-limit, non-auth, non-conflict interruptions
+            if (remoteIndexDirty && !isRateLimited && !isAuthError && !isRefConflict &&
                 (pushedNotes > 0 || deletedRemoteNotes > 0 || uploadedMedia > 0 || pushedFolders > 0)
             ) {
-                runCatching { flushRemoteIndex(stageMessage = null) }
+                runCatching { flushRemoteIndex(stageMessage = null, isFinalCommit = false) }
             }
 
             if (pulledAnyLocal || downloadedMedia > 0) {
@@ -235,11 +267,11 @@ class WebDavSyncEngine(
                 val savedSummary = savedReport.toHumanSummary()
                 val msg = when {
                     isRateLimited && hasSavedProgress ->
-                        "触发网盘请求频率限制，已保存同步断点（本轮已保存：$savedSummary），稍后将从断点继续同步"
+                        "触发云端请求频率限制，已保存同步断点（本轮已保存：$savedSummary），稍后将从断点继续同步"
                     isRateLimited && hasAnyPartialWork ->
-                        "触发网盘请求频率限制（HTTP ${httpErr?.statusCode}），稍后重试时将自动跳过已传媒体并继续"
+                        "触发云端请求频率限制（HTTP ${httpErr?.statusCode}），稍后重试时将自动跳过已传媒体并继续"
                     isRateLimited ->
-                        httpErr?.message ?: "网盘触发请求频率限制，请稍后再试"
+                        httpErr?.message ?: "云端触发请求频率限制，请稍后再试"
                     else ->
                         "${t.message ?: "同步中断"}（已保存断点：$savedSummary，下次将从断点继续）"
                 }
@@ -841,11 +873,11 @@ class WebDavSyncEngine(
         }
     }
 
-    private fun findWebDavHttpException(t: Throwable): WebDavHttpException? {
+    private fun findCloudSyncHttpException(t: Throwable): CloudSyncHttpException? {
         var cur: Throwable? = t
         var depth = 0
         while (cur != null && depth < 8) {
-            if (cur is WebDavHttpException) return cur
+            if (cur is CloudSyncHttpException) return cur
             cur = cur.cause
             depth++
         }
@@ -889,12 +921,14 @@ class WebDavSyncEngine(
     }
 
     companion object {
-        private const val INDEX_FILE = "sync_index.json"
-        private const val NOTES_DIR = "notes"
-        private const val MEDIA_DIR = "media"
+        internal const val INDEX_FILE = "sync_index.json"
+        internal const val NOTES_DIR = "notes"
+        internal const val MEDIA_DIR = "media"
         private const val TOMBSTONE_RETENTION_MS = 90L * 24L * 60L * 60L * 1000L
         private const val CHECKPOINT_NOTE_INTERVAL = 10
         private const val CHECKPOINT_MEDIA_BYTES = 5L * 1024L * 1024L
+        private const val GITHUB_CHECKPOINT_NOTE_INTERVAL = 20
+        private const val GITHUB_CHECKPOINT_MEDIA_BYTES = 12L * 1024L * 1024L
         private const val MAX_EMPTY_MEDIA_PROBES = 3
     }
 }

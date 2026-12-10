@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.yangdai.kori.R
 import org.yangdai.kori.presentation.component.main.card.clearNoteCardThumbnailCache
 import java.io.File
 import java.security.KeyStore
@@ -27,6 +28,11 @@ class AndroidSyncPlatformSupport(
         private const val GCM_IV_LENGTH = 12
         private const val GCM_TAG_BITS = 128
     }
+
+    override val defaultOneDriveClientId: String
+        get() = runCatching {
+            context.getString(R.string.onedrive_default_client_id).trim()
+        }.getOrDefault("")
 
     override fun isNetworkConnected(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

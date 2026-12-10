@@ -29,7 +29,7 @@ import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.data.local.entity.SnapshotEntity
-import org.yangdai.kori.data.sync.WebDavSyncManager
+import org.yangdai.kori.data.sync.CloudSyncManager
 import org.yangdai.kori.domain.repository.DataStoreRepository
 import org.yangdai.kori.domain.repository.FolderRepository
 import org.yangdai.kori.domain.repository.NoteRepository
@@ -55,7 +55,7 @@ class NoteViewModel(
     private val noteRepository: NoteRepository,
     private val snapshotRepository: SnapshotRepository,
     private val dataStoreRepository: DataStoreRepository,
-    private val webDavSyncManager: WebDavSyncManager,
+    private val cloudSyncManager: CloudSyncManager,
 ) : ViewModel() {
     private val route = savedStateHandle.toRoute<Screen.Note>()
 
@@ -90,7 +90,7 @@ class NoteViewModel(
             val currentTime = Clock.System.now().toString()
             val newId = Uuid.random().toString()
             savedStateHandle["newId"] = newId
-            webDavSyncManager.setActiveEditingNoteId(newId)
+            cloudSyncManager.setActiveEditingNoteId(newId)
             _noteEditingState.value = NoteEditingState(
                 id = newId,
                 folderId = route.folderId,
@@ -103,7 +103,7 @@ class NoteViewModel(
             oNote = NoteEntity()
         } else {
             val id = route.id.ifEmpty { savedId }
-            webDavSyncManager.setActiveEditingNoteId(id)
+            cloudSyncManager.setActiveEditingNoteId(id)
             _noteEditingState.value = NoteEditingState(
                 id = id,
                 noteType = resolvedRouteNoteType,
@@ -372,6 +372,6 @@ class NoteViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        webDavSyncManager.setActiveEditingNoteId(null)
+        cloudSyncManager.setActiveEditingNoteId(null)
     }
 }

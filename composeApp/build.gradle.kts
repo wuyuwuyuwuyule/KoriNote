@@ -127,8 +127,16 @@ android {
         applicationId = "io.korinote.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 131
-        versionName = "1.3.1"
+        versionCode = 140
+        versionName = "1.4.0"
+
+        val oneDriveClientId = providers.environmentVariable("KORINOTE_ONEDRIVE_CLIENT_ID")
+            .orElse(providers.gradleProperty("KORINOTE_ONEDRIVE_CLIENT_ID"))
+            .orElse("")
+            .get()
+            .trim()
+            .replace("\"", "")
+        resValue("string", "onedrive_default_client_id", oneDriveClientId)
     }
     splits {
         abi {

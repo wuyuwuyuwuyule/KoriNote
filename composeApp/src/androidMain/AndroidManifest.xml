@@ -77,6 +77,26 @@
             </intent-filter>
         </activity>
 
+        <!-- OAuth 2.0 重定向回调 Activity（如 OneDrive PKCE 登录） -->
+        <activity
+            android:name=".data.sync.OAuthCallbackActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="oauth"
+                    android:pathPrefix="/onedrive"
+                    android:scheme="korinote" />
+            </intent-filter>
+        </activity>
+
         <!-- 小部件配置 Activity -->
         <activity
             android:name=".presentation.glance.WidgetConfigActivity"

@@ -41,9 +41,13 @@ import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.data.local.entity.defaultFolderColor
+import org.yangdai.kori.data.sync.CloudSyncConfig
+import org.yangdai.kori.data.sync.CloudSyncManager
+import org.yangdai.kori.data.sync.CloudSyncProvider
+import org.yangdai.kori.data.sync.GitHubSyncConfig
+import org.yangdai.kori.data.sync.OneDriveSyncConfig
 import org.yangdai.kori.data.sync.SyncUiState
 import org.yangdai.kori.data.sync.WebDavConfig
-import org.yangdai.kori.data.sync.WebDavSyncManager
 import org.yangdai.kori.domain.repository.DataStoreRepository
 import org.yangdai.kori.domain.repository.FolderRepository
 import org.yangdai.kori.domain.repository.NoteRepository
@@ -83,58 +87,99 @@ class MainViewModel(
     private val noteRepository: NoteRepository,
     private val snapshotRepository: SnapshotRepository,
     private val dataStoreRepository: DataStoreRepository,
-    private val webDavSyncManager: WebDavSyncManager
+    private val cloudSyncManager: CloudSyncManager
 ) : ViewModel() {
 
-    val isWebDavSupported: Boolean
-        get() = webDavSyncManager.isSupported
+    val isCloudSyncSupported: Boolean
+        get() = cloudSyncManager.isSupported
 
-    val webDavConfig: StateFlow<WebDavConfig> = webDavSyncManager.configFlow
-    val webDavSyncState: StateFlow<SyncUiState> = webDavSyncManager.uiState
+    val defaultOneDriveClientId: String
+        get() = cloudSyncManager.defaultOneDriveClientId
+
+    val cloudSyncConfig: StateFlow<CloudSyncConfig> = cloudSyncManager.configFlow
+    val cloudSyncState: StateFlow<SyncUiState> = cloudSyncManager.uiState
+
+    fun selectCloudSyncProvider(provider: CloudSyncProvider) {
+        viewModelScope.launch {
+            cloudSyncManager.selectProvider(provider)
+        }
+    }
 
     fun saveWebDavConfig(config: WebDavConfig, onSaved: () -> Unit = {}) {
         viewModelScope.launch {
-            webDavSyncManager.saveConfig(config)
+            cloudSyncManager.saveWebDavConfig(config, enableAndActivate = true)
             onSaved()
         }
     }
 
-    fun setWebDavEnabled(enabled: Boolean) {
+    fun saveGitHubConfig(config: GitHubSyncConfig, onSaved: () -> Unit = {}) {
         viewModelScope.launch {
-            webDavSyncManager.setEnabled(enabled)
+            cloudSyncManager.saveGitHubConfig(config, enableAndActivate = true)
+            onSaved()
         }
     }
 
-    fun setWebDavAutoSync(enabled: Boolean) {
+    fun saveOneDriveConfig(config: OneDriveSyncConfig, onSaved: () -> Unit = {}) {
         viewModelScope.launch {
-            webDavSyncManager.setAutoSyncEnabled(enabled)
+            cloudSyncManager.saveOneDriveConfig(config, enableAndActivate = true)
+            onSaved()
         }
     }
 
-    fun setWebDavWifiOnly(wifiOnly: Boolean) {
+    fun signInOneDrive(clientId: String, remoteDir: String) {
+        cloudSyncManager.signInOneDrive(clientId, remoteDir)
+    }
+
+    fun cancelOneDriveSignIn() {
+        cloudSyncManager.cancelOneDriveSignIn()
+    }
+
+    fun clearOneDriveAuthError() {
+        cloudSyncManager.clearOneDriveAuthError()
+    }
+
+    fun signOutOneDrive() {
         viewModelScope.launch {
-            webDavSyncManager.setWifiOnly(wifiOnly)
+            cloudSyncManager.signOutOneDrive()
         }
     }
 
-    fun testWebDavConnection(candidate: WebDavConfig) {
-        webDavSyncManager.testConnection(candidate)
+    fun setCloudSyncEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            cloudSyncManager.setEnabled(enabled)
+        }
     }
 
-    fun clearWebDavTestResult() {
-        webDavSyncManager.clearTestConnectionResult()
+    fun setCloudAutoSync(enabled: Boolean) {
+        viewModelScope.launch {
+            cloudSyncManager.setAutoSyncEnabled(enabled)
+        }
     }
 
-    fun syncWebDavNow() {
-        webDavSyncManager.syncNow()
+    fun setCloudWifiOnly(wifiOnly: Boolean) {
+        viewModelScope.launch {
+            cloudSyncManager.setWifiOnly(wifiOnly)
+        }
     }
 
-    fun resetWebDavBaselinesAndSync() {
-        webDavSyncManager.resetSyncBaselinesAndSync()
+    fun testCloudSyncConnection(candidate: CloudSyncConfig) {
+        cloudSyncManager.testConnection(candidate)
+    }
+
+    fun clearCloudSyncTestResult() {
+        cloudSyncManager.clearTestConnectionResult()
+    }
+
+    fun syncCloudNow() {
+        cloudSyncManager.syncNow()
+    }
+
+    fun resetCloudSyncBaselinesAndSync() {
+        cloudSyncManager.resetSyncBaselinesAndSync()
     }
 
     fun triggerAutoSyncOnLaunch(force: Boolean = false) {
-        webDavSyncManager.triggerAutoSyncOnLaunch(force)
+        cloudSyncManager.triggerAutoSyncOnLaunch(force)
     }
 
     private var _pendingSettingsSection: Int? = null

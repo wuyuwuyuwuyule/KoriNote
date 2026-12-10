@@ -56,8 +56,8 @@ fun MainScreen(
     val uncategorizedNotesCount by viewModel.uncategorizedNotesCount.collectAsStateWithLifecycle()
     val trashNotesCount by viewModel.trashNotesCount.collectAsStateWithLifecycle()
     val isAppProtected by viewModel.isAppProtected.collectAsStateWithLifecycle()
-    val webDavConfig by viewModel.webDavConfig.collectAsStateWithLifecycle()
-    val webDavSyncState by viewModel.webDavSyncState.collectAsStateWithLifecycle()
+    val cloudSyncConfig by viewModel.cloudSyncConfig.collectAsStateWithLifecycle()
+    val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
 
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var renamingFolder by remember { mutableStateOf<FolderEntity?>(null) }
@@ -75,9 +75,9 @@ fun MainScreen(
                     foldersWithNoteCounts = foldersWithNoteCounts,
                     selectedItem = currentDrawerItem,
                     isAppProtected = isAppProtected,
-                    isWebDavSupported = viewModel.isWebDavSupported,
-                    webDavConfig = webDavConfig,
-                    webDavSyncState = webDavSyncState
+                    isCloudSyncSupported = viewModel.isCloudSyncSupported,
+                    cloudSyncConfig = cloudSyncConfig,
+                    cloudSyncState = cloudSyncState
                 ),
                 showCloseButton = !isWideScreen,
                 onCloseClick = { scope.launch { drawerState.close() } },
@@ -94,7 +94,7 @@ fun MainScreen(
                     deletingFolder = folder
                 },
                 onSyncNowClick = {
-                    viewModel.syncWebDavNow()
+                    viewModel.syncCloudNow()
                 },
                 onOpenSyncSettings = {
                     scope.launch { drawerState.close() }

@@ -5,14 +5,17 @@ import org.koin.dsl.module
 import org.yangdai.kori.data.createDataStore
 import org.yangdai.kori.data.getDatabaseBuilder
 import org.yangdai.kori.data.local.getRoomDatabase
+import org.yangdai.kori.data.sync.CloudSyncTransportRegistry
+import org.yangdai.kori.data.sync.OneDriveOAuthLauncher
+import org.yangdai.kori.data.sync.StubCloudSyncTransportRegistry
+import org.yangdai.kori.data.sync.StubOneDriveOAuthLauncher
 import org.yangdai.kori.data.sync.StubSyncPlatformSupport
-import org.yangdai.kori.data.sync.StubWebDavTransport
 import org.yangdai.kori.data.sync.SyncPlatformSupport
-import org.yangdai.kori.data.sync.WebDavTransport
 
 actual fun platformModule(): Module = module {
     single { getRoomDatabase(getDatabaseBuilder()) }
     single { createDataStore() }
-    single<WebDavTransport> { StubWebDavTransport() }
+    single<OneDriveOAuthLauncher> { StubOneDriveOAuthLauncher() }
+    single<CloudSyncTransportRegistry> { StubCloudSyncTransportRegistry() }
     single<SyncPlatformSupport> { StubSyncPlatformSupport() }
 }

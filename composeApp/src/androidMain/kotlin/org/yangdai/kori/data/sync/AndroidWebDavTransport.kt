@@ -21,8 +21,9 @@ import javax.net.ssl.SSLHandshakeException
 
 class AndroidWebDavTransport(
     private val context: Context
-) : WebDavTransport {
+) : CloudSyncTransport {
 
+    override val provider: CloudSyncProvider = CloudSyncProvider.WEBDAV
     override val isSupported: Boolean = true
 
     /**
@@ -89,7 +90,7 @@ class AndroidWebDavTransport(
         code: Int,
         pathHint: String = "",
         retryAfterSeconds: Long? = null
-    ): WebDavHttpException {
+    ): CloudSyncHttpException {
         val msg = when (code) {
             401 -> "认证失败（401）：请检查账号或应用密码（坚果云需使用应用密码）"
             403 -> "无访问权限（403）：请检查账号权限或目录设置"
@@ -103,11 +104,11 @@ class AndroidWebDavTransport(
             in 500..599 -> "云端服务器异常（$code），请稍后再试"
             else -> "WebDAV 请求失败（HTTP $code）"
         }
-        return WebDavHttpException(code, msg, retryAfterSeconds)
+        return CloudSyncHttpException(code, msg, retryAfterSeconds)
     }
 
     private fun mapThrowable(t: Throwable): Throwable = when (t) {
-        is WebDavHttpException -> t
+        is CloudSyncHttpException -> t
         is IllegalArgumentException -> t
         is UnknownHostException -> IOException("无法连接服务器：域名无法解析，请检查网络或地址", t)
         is SocketTimeoutException -> IOException("连接超时：请检查网络或服务器响应状态", t)
@@ -171,10 +172,11 @@ class AndroidWebDavTransport(
         }
     }
 
-    override suspend fun testConnection(config: WebDavConfig): Result<Unit> = withContext(Dispatchers.IO) {
+    override suspend fun testConnection(config: CloudSyncConfig): Result<String> = withContext(Dispatchers.IO) {
+        val dav = config.webDav
         runCatching {
-            val auth = buildAuthHeader(config)
-            val baseUrl = buildBaseOnlyUrl(config)
+            val auth = buildAuthHeader(dav)
+            val baseUrl = buildBaseOnlyUrl(dav)
             val propfindBody = """
                 <?xml version="1.0" encoding="utf-8"?>
                 <d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>
@@ -198,12 +200,12 @@ class AndroidWebDavTransport(
             }
 
             // Always bypass stale cache when explicitly testing connection
-            invalidateDirectoryCache(config)
+            invalidateDirectoryCache(dav)
             // Ensure target sync folder exists and is writable
-            ensureDirectoryChainSync(config, "")
+            ensureDirectoryChainSync(dav, "")
 
             // Verify read permission on sync_index.json (200 or 404 both indicate valid access)
-            val indexUrl = buildUrl(config, "sync_index.json")
+            val indexUrl = buildUrl(dav, "sync_index.json")
             val getReq = Request.Builder()
                 .url(indexUrl)
                 .header("Authorization", auth)
@@ -219,24 +221,25 @@ class AndroidWebDavTransport(
                     )
                 }
             }
-            Unit
+            "连接成功，WebDAV 目录读写正常"
         }.recoverCatching { throw mapThrowable(it) }
     }
 
-    override suspend fun ensureDirectory(config: WebDavConfig, relativeDir: String): Result<Unit> =
+    override suspend fun ensureDirectory(config: CloudSyncConfig, relativeDir: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                ensureDirectoryChainSync(config, relativeDir)
+                ensureDirectoryChainSync(config.webDav, relativeDir)
             }.recoverCatching { throw mapThrowable(it) }
         }
 
-    override suspend fun getBytes(config: WebDavConfig, relativePath: String): Result<ByteArray?> =
+    override suspend fun getBytes(config: CloudSyncConfig, relativePath: String): Result<ByteArray?> =
         withContext(Dispatchers.IO) {
+            val dav = config.webDav
             runCatching {
-                val url = buildUrl(config, relativePath)
+                val url = buildUrl(dav, relativePath)
                 val req = Request.Builder()
                     .url(url)
-                    .header("Authorization", buildAuthHeader(config))
+                    .header("Authorization", buildAuthHeader(dav))
                     .get()
                     .build()
                 client.newCall(req).execute().use { resp ->
@@ -254,14 +257,15 @@ class AndroidWebDavTransport(
         }
 
     override suspend fun putBytes(
-        config: WebDavConfig,
+        config: CloudSyncConfig,
         relativePath: String,
         bytes: ByteArray,
         contentType: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        val dav = config.webDav
         runCatching {
-            val url = buildUrl(config, relativePath)
-            val auth = buildAuthHeader(config)
+            val url = buildUrl(dav, relativePath)
+            val auth = buildAuthHeader(dav)
             val mediaType = contentType.toMediaType()
             fun executePut(): Pair<Int, Long?> {
                 val req = Request.Builder()
@@ -277,9 +281,9 @@ class AndroidWebDavTransport(
             var (code, retryAfter) = executePut()
             if (code == 404 || code == 409) {
                 // Parent folder might have been deleted externally while cached; recreate and retry once
-                invalidateDirectoryCache(config)
+                invalidateDirectoryCache(dav)
                 val parentDir = relativePath.replace('\\', '/').trim('/').substringBeforeLast('/', "")
-                ensureDirectoryChainSync(config, parentDir)
+                ensureDirectoryChainSync(dav, parentDir)
                 val retried = executePut()
                 code = retried.first
                 retryAfter = retried.second
@@ -292,17 +296,18 @@ class AndroidWebDavTransport(
     }
 
     override suspend fun uploadLocalMedia(
-        config: WebDavConfig,
+        config: CloudSyncConfig,
         remoteRelativePath: String,
         localMediaRelativePath: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        val dav = config.webDav
         runCatching {
             val localFile = resolveSafeLocalMediaFile(localMediaRelativePath)
             if (!localFile.exists() || !localFile.isFile) {
                 return@runCatching
             }
-            val url = buildUrl(config, remoteRelativePath)
-            val auth = buildAuthHeader(config)
+            val url = buildUrl(dav, remoteRelativePath)
+            val auth = buildAuthHeader(dav)
             val octetType = "application/octet-stream".toMediaType()
             fun executePut(): Pair<Int, Long?> {
                 val req = Request.Builder()
@@ -317,9 +322,9 @@ class AndroidWebDavTransport(
 
             var (code, retryAfter) = executePut()
             if (code == 404 || code == 409) {
-                invalidateDirectoryCache(config)
+                invalidateDirectoryCache(dav)
                 val parentDir = remoteRelativePath.replace('\\', '/').trim('/').substringBeforeLast('/', "")
-                ensureDirectoryChainSync(config, parentDir)
+                ensureDirectoryChainSync(dav, parentDir)
                 val retried = executePut()
                 code = retried.first
                 retryAfter = retried.second
@@ -332,14 +337,15 @@ class AndroidWebDavTransport(
     }
 
     override suspend fun getRemoteFileSize(
-        config: WebDavConfig,
+        config: CloudSyncConfig,
         relativePath: String
     ): Result<Long?> = withContext(Dispatchers.IO) {
+        val dav = config.webDav
         runCatching {
-            val url = buildUrl(config, relativePath)
+            val url = buildUrl(dav, relativePath)
             val req = Request.Builder()
                 .url(url)
-                .header("Authorization", buildAuthHeader(config))
+                .header("Authorization", buildAuthHeader(dav))
                 .head()
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -359,16 +365,17 @@ class AndroidWebDavTransport(
     }
 
     override suspend fun downloadToLocalMedia(
-        config: WebDavConfig,
+        config: CloudSyncConfig,
         remoteRelativePath: String,
         localMediaRelativePath: String
     ): Result<Boolean> = withContext(Dispatchers.IO) {
+        val dav = config.webDav
         runCatching {
             val targetFile = resolveSafeLocalMediaFile(localMediaRelativePath)
-            val url = buildUrl(config, remoteRelativePath)
+            val url = buildUrl(dav, remoteRelativePath)
             val req = Request.Builder()
                 .url(url)
-                .header("Authorization", buildAuthHeader(config))
+                .header("Authorization", buildAuthHeader(dav))
                 .get()
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -408,13 +415,14 @@ class AndroidWebDavTransport(
         }.recoverCatching { throw mapThrowable(it) }
     }
 
-    override suspend fun deleteRemote(config: WebDavConfig, relativePath: String): Result<Unit> =
+    override suspend fun deleteRemote(config: CloudSyncConfig, relativePath: String): Result<Unit> =
         withContext(Dispatchers.IO) {
+            val dav = config.webDav
             runCatching {
-                val url = buildUrl(config, relativePath)
+                val url = buildUrl(dav, relativePath)
                 val req = Request.Builder()
                     .url(url)
-                    .header("Authorization", buildAuthHeader(config))
+                    .header("Authorization", buildAuthHeader(dav))
                     .delete()
                     .build()
                 client.newCall(req).execute().use { resp ->
