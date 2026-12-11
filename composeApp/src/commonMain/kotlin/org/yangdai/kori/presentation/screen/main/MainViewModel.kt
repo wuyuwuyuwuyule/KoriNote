@@ -1161,11 +1161,11 @@ class MainViewModel(
                 )
                 if (backupData.todos.isNotEmpty()) {
                     todoRepository.insertTodos(
-                        backupData.todos.map {
-                            it.copy(
-                                title = runCatching { Base64.decode(it.title).decodeToString() }.getOrElse { it.title },
-                                note = runCatching { Base64.decode(it.note).decodeToString() }.getOrElse { it.note },
-                                subtasksJson = runCatching { Base64.decode(it.subtasksJson).decodeToString() }.getOrElse { it.subtasksJson }
+                        backupData.todos.map { todo ->
+                            todo.copy(
+                                title = runCatching { Base64.decode(todo.title).decodeToString() }.getOrElse { todo.title },
+                                note = runCatching { Base64.decode(todo.note).decodeToString() }.getOrElse { todo.note },
+                                subtasksJson = runCatching { Base64.decode(todo.subtasksJson).decodeToString() }.getOrElse { todo.subtasksJson }
                             )
                         }
                     )
