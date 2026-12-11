@@ -3,6 +3,7 @@ package org.yangdai.kori.data.sync
 import kotlinx.serialization.Serializable
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.TodoEntity
 
 enum class CloudSyncProvider(
     val id: String,
@@ -222,6 +223,13 @@ data class SyncNotePayload(
 )
 
 @Serializable
+data class SyncTodoPayload(
+    val todo: TodoEntity,
+    val hash: String,
+    val updatedAt: String
+)
+
+@Serializable
 data class SyncIndexPayload(
     val schemaVersion: Int = 1,
     val revision: Long = 0L,
@@ -231,7 +239,9 @@ data class SyncIndexPayload(
     val folderTombstones: Map<String, String> = emptyMap(),
     val notes: Map<String, SyncNoteIndexEntry> = emptyMap(),
     val noteTombstones: Map<String, String> = emptyMap(),
-    val mediaManifest: Map<String, Long> = emptyMap()
+    val mediaManifest: Map<String, Long> = emptyMap(),
+    val todos: Map<String, SyncTodoPayload> = emptyMap(),
+    val todoTombstones: Map<String, String> = emptyMap()
 )
 
 data class SyncReport(
@@ -242,6 +252,10 @@ data class SyncReport(
     val conflictCopiesCreated: Int = 0,
     val pushedFolders: Int = 0,
     val pulledFolders: Int = 0,
+    val pushedTodos: Int = 0,
+    val pulledTodos: Int = 0,
+    val deletedRemoteTodos: Int = 0,
+    val deletedLocalTodos: Int = 0,
     val uploadedMedia: Int = 0,
     val downloadedMedia: Int = 0
 ) {
@@ -249,6 +263,8 @@ data class SyncReport(
         get() = pushedNotes > 0 || pulledNotes > 0 ||
             deletedRemoteNotes > 0 || deletedLocalNotes > 0 ||
             conflictCopiesCreated > 0 || pushedFolders > 0 || pulledFolders > 0 ||
+            pushedTodos > 0 || pulledTodos > 0 ||
+            deletedRemoteTodos > 0 || deletedLocalTodos > 0 ||
             uploadedMedia > 0 || downloadedMedia > 0
 
     fun toHumanSummary(): String {
@@ -262,6 +278,10 @@ data class SyncReport(
         if (conflictCopiesCreated > 0) parts.add("冲突副本 $conflictCopiesCreated 篇")
         if (pushedFolders > 0 || pulledFolders > 0) {
             parts.add("文件夹 ${pushedFolders + pulledFolders} 项")
+        }
+        val todoChanges = pushedTodos + pulledTodos + deletedRemoteTodos + deletedLocalTodos
+        if (todoChanges > 0) {
+            parts.add("待办 $todoChanges 项")
         }
         if (uploadedMedia > 0 || downloadedMedia > 0) {
             parts.add("媒体 ${uploadedMedia + downloadedMedia} 个")

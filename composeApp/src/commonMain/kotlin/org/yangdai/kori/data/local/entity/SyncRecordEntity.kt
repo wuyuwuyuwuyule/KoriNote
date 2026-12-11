@@ -35,8 +35,10 @@ data class SyncRecordEntity(
     companion object {
         const val TYPE_NOTE = "note"
         const val TYPE_FOLDER = "folder"
+        const val TYPE_TODO = "todo"
 
         fun noteKey(noteId: String): String = "$TYPE_NOTE:$noteId"
         fun folderKey(folderId: String): String = "$TYPE_FOLDER:$folderId"
+        fun todoKey(todoId: String): String = "$TYPE_TODO:$todoId"
     }
 }

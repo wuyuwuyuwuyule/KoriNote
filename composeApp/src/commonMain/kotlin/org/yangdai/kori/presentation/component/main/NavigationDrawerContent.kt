@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.DropdownMenu
@@ -85,6 +86,7 @@ import kori.composeapp.generated.resources.pin_folder
 import kori.composeapp.generated.resources.recently_deleted
 import kori.composeapp.generated.resources.rename
 import kori.composeapp.generated.resources.settings
+import kori.composeapp.generated.resources.todo_list_title
 import kori.composeapp.generated.resources.uncategorized
 import kori.composeapp.generated.resources.unpin_folder
 import kori.composeapp.generated.resources.cloud_sync
@@ -113,6 +115,7 @@ private val PinYellowColor = Color(0xFFF5A623)
 data class DrawerState(
     val allNotesCount: Int = 0,
     val uncategorizedNotesCount: Int = 0,
+    val activeTodosCount: Int = 0,
     val trashNotesCount: Int = 0,
     val foldersWithNoteCounts: List<FolderWithNoteCount> = emptyList(),
     val selectedItem: DrawerItem = DrawerItem.AllNotes,
@@ -125,6 +128,7 @@ data class DrawerState(
 sealed class DrawerItem(val id: String) {
     data object AllNotes : DrawerItem("all_notes")
     data object Uncategorized : DrawerItem("uncategorized")
+    data object Todo : DrawerItem("todo")
     data object Trash : DrawerItem("trash")
     data class Folder(val folder: FolderEntity) : DrawerItem(folder.id)
 
@@ -134,6 +138,7 @@ sealed class DrawerItem(val id: String) {
                 when (drawerItem) {
                     is AllNotes -> listOf("AllNotes")
                     is Uncategorized -> listOf("Uncategorized")
+                    is Todo -> listOf("Todo")
                     is Trash -> listOf("Trash")
                     is Folder -> listOf(
                         "Folder",
@@ -150,6 +155,7 @@ sealed class DrawerItem(val id: String) {
                 when (state[0]) {
                     "AllNotes" -> AllNotes
                     "Uncategorized" -> Uncategorized
+                    "Todo" -> Todo
                     "Trash" -> Trash
                     "Folder" -> Folder(
                         FolderEntity(
@@ -327,6 +333,19 @@ fun NavigationDrawerContent(
             count = drawerState.uncategorizedNotesCount,
             isSelected = drawerState.selectedItem == DrawerItem.Uncategorized,
             onClick = { onItemClick(DrawerItem.Uncategorized) }
+        )
+
+        DrawerRowItem(
+            icon = Icons.Outlined.TaskAlt,
+            iconTint = if (drawerState.selectedItem == DrawerItem.Todo) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            label = stringResource(Res.string.todo_list_title),
+            count = drawerState.activeTodosCount,
+            isSelected = drawerState.selectedItem == DrawerItem.Todo,
+            onClick = { onItemClick(DrawerItem.Todo) }
         )
 
         DrawerRowItem(

@@ -8,10 +8,12 @@ import org.yangdai.kori.data.local.AppDatabase
 import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.dao.NoteDao
 import org.yangdai.kori.data.local.dao.SyncRecordDao
+import org.yangdai.kori.data.local.dao.TodoDao
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.data.local.entity.SyncRecordEntity
+import org.yangdai.kori.data.local.entity.TodoEntity
 import org.yangdai.kori.presentation.screen.settings.extractBackupMediaRelativePaths
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -20,6 +22,7 @@ import kotlin.uuid.Uuid
 class CloudSyncEngine internal constructor(
     private val noteDao: NoteDao,
     private val folderDao: FolderDao,
+    private val todoDao: TodoDao,
     private val syncRecordDao: SyncRecordDao,
     private val platformSupport: SyncPlatformSupport
 ) {
@@ -29,6 +32,7 @@ class CloudSyncEngine internal constructor(
     ) : this(
         noteDao = database.noteDao(),
         folderDao = database.folderDao(),
+        todoDao = database.todoDao(),
         syncRecordDao = database.syncRecordDao(),
         platformSupport = platformSupport
     )
@@ -121,6 +125,8 @@ class CloudSyncEngine internal constructor(
         val nextRemoteNotes = remoteIndex.notes.toMutableMap()
         val nextRemoteNoteTombstones = remoteIndex.noteTombstones.toMutableMap()
         val nextMediaManifest = remoteIndex.mediaManifest.toMutableMap()
+        val nextRemoteTodos = remoteIndex.todos.toMutableMap()
+        val nextRemoteTodoTombstones = remoteIndex.todoTombstones.toMutableMap()
 
         var remoteIndexDirty: Boolean = !remoteIndexExists
         var pulledAnyLocal: Boolean = false
@@ -138,6 +144,10 @@ class CloudSyncEngine internal constructor(
         var conflictCopiesCreated: Int = 0
         var pushedFolders: Int = 0
         var pulledFolders: Int = 0
+        var pushedTodos: Int = 0
+        var pulledTodos: Int = 0
+        var deletedRemoteTodos: Int = 0
+        var deletedLocalTodos: Int = 0
         var uploadedMedia: Int = 0
         var downloadedMedia: Int = 0
 
@@ -152,6 +162,10 @@ class CloudSyncEngine internal constructor(
             conflictCopiesCreated = conflictCopiesCreated,
             pushedFolders = pushedFolders,
             pulledFolders = pulledFolders,
+            pushedTodos = pushedTodos,
+            pulledTodos = pulledTodos,
+            deletedRemoteTodos = deletedRemoteTodos,
+            deletedLocalTodos = deletedLocalTodos,
             uploadedMedia = uploadedMedia,
             downloadedMedia = downloadedMedia
         )
@@ -179,7 +193,9 @@ class CloudSyncEngine internal constructor(
                 folderTombstones = pruneOldTombstones(nextRemoteFolderTombstones),
                 notes = nextRemoteNotes,
                 noteTombstones = pruneOldTombstones(nextRemoteNoteTombstones),
-                mediaManifest = nextMediaManifest
+                mediaManifest = nextMediaManifest,
+                todos = nextRemoteTodos,
+                todoTombstones = pruneOldTombstones(nextRemoteTodoTombstones)
             )
             val indexBytes = json.encodeToString(nextIndex).encodeToByteArray()
             val reportSummary = buildCurrentReport().toHumanSummary()
@@ -226,7 +242,10 @@ class CloudSyncEngine internal constructor(
                 validFolderIds = folderDao.getAllFolderIds().toHashSet()
                 syncNotes()
 
-                // Phase C: Final commit of sync_index.json (if any changes remain since last checkpoint)
+                // Phase C: Bidirectional Todo Merge (3-way + tombstone)
+                syncTodos()
+
+                // Phase D: Final commit of sync_index.json (if any changes remain since last checkpoint)
                 if (remoteIndexDirty) {
                     flushRemoteIndex("正在提交云端同步索引…", isFinalCommit = true)
                 }
@@ -250,7 +269,8 @@ class CloudSyncEngine internal constructor(
 
             // Best-effort final checkpoint for non-rate-limit, non-auth, non-conflict interruptions
             if (remoteIndexDirty && !isRateLimited && !isAuthError && !isRefConflict &&
-                (pushedNotes > 0 || deletedRemoteNotes > 0 || uploadedMedia > 0 || pushedFolders > 0)
+                (pushedNotes > 0 || deletedRemoteNotes > 0 || uploadedMedia > 0 ||
+                    pushedFolders > 0 || pushedTodos > 0 || deletedRemoteTodos > 0)
             ) {
                 runCatching { flushRemoteIndex(stageMessage = null, isFinalCommit = false) }
             }
@@ -871,6 +891,163 @@ class CloudSyncEngine internal constructor(
                 maybeFlushCheckpoint(checkpointStage)
             }
         }
+
+        private suspend fun syncTodos() {
+            onStage("正在同步待办事项…")
+            val localTodos = todoDao.getAllTodosRaw().associateBy { it.id }
+
+            val localTodoTombstoneIds = allRecords.values
+                .filter { it.entityType == SyncRecordEntity.TYPE_TODO && it.isDeletedLocally }
+                .map { it.entityId }
+
+            val allTodoIds = LinkedHashSet<String>().apply {
+                addAll(localTodos.keys)
+                addAll(remoteIndex.todos.keys)
+                addAll(remoteIndex.todoTombstones.keys)
+                addAll(localTodoTombstoneIds)
+            }
+
+            for (todoId in allTodoIds) {
+                mergeSingleTodo(
+                    todoId = todoId,
+                    local = localTodos[todoId]
+                )
+            }
+        }
+
+        private suspend fun mergeSingleTodo(
+            todoId: String,
+            local: TodoEntity?
+        ) {
+            val key = SyncRecordEntity.todoKey(todoId)
+            val base = allRecords[key]
+            val baseHash = base?.lastSyncedHash?.takeIf { it.isNotEmpty() }
+            val localHash = local?.let { computeTodoHash(it) }
+            val localDeleted = local == null && base?.isDeletedLocally == true
+            val remote = remoteIndex.todos[todoId]
+            val remoteTombstone = remoteIndex.todoTombstones[todoId]
+
+            when {
+                // Case T1: Deleted locally
+                localDeleted -> {
+                    if (remote != null) {
+                        if (baseHash != null && remote.hash == baseHash) {
+                            nextRemoteTodos.remove(todoId)
+                            nextRemoteTodoTombstones[todoId] = base.deletedAt ?: nowIso
+                            remoteIndexDirty = true
+                            deletedRemoteTodos++
+                            syncRecordDao.deleteRecord(key)
+                            allRecords.remove(key)
+                        } else {
+                            // Remote modified while local deleted -> keep remote todo
+                            pullRemoteTodo(todoId, key, remote)
+                        }
+                    } else {
+                        syncRecordDao.deleteRecord(key)
+                        allRecords.remove(key)
+                    }
+                }
+
+                // Case T2: Remote tombstone exists (and no active remote todo)
+                local != null && remote == null && remoteTombstone != null -> {
+                    if (baseHash != null && localHash == baseHash) {
+                        todoDao.deleteTodoById(todoId)
+                        deletedLocalTodos++
+                        pulledAnyLocal = true
+                        syncRecordDao.deleteRecord(key)
+                        allRecords.remove(key)
+                    } else {
+                        // Locally created or modified -> revive todo remotely
+                        pushLocalTodo(todoId, key, local, localHash!!)
+                    }
+                }
+
+                // Case T3: Only local todo exists
+                local != null && remote == null -> {
+                    pushLocalTodo(todoId, key, local, localHash!!)
+                }
+
+                // Case T4: Only remote todo exists
+                local == null && remote != null -> {
+                    pullRemoteTodo(todoId, key, remote)
+                }
+
+                // Case T5: Both local and remote exist
+                local != null && remote != null -> {
+                    val hash = localHash!!
+                    if (hash == remote.hash) {
+                        if (base == null || base.lastSyncedHash != hash || base.isDeletedLocally) {
+                            saveTodoRecord(todoId, key, hash, remote.updatedAt)
+                        }
+                    } else {
+                        val localChanged = baseHash == null || hash != baseHash
+                        val remoteChanged = baseHash == null || remote.hash != baseHash
+                        if (localChanged && !remoteChanged) {
+                            pushLocalTodo(todoId, key, local, hash)
+                        } else if (!localChanged && remoteChanged) {
+                            pullRemoteTodo(todoId, key, remote)
+                        } else {
+                            // Both changed: prefer the newer updatedAt timestamp
+                            val remoteMs = parseTimestampMs(remote.todo.updatedAt.ifBlank { remote.updatedAt })
+                            val localMs = parseTimestampMs(local.updatedAt)
+                            if (remoteMs > localMs) {
+                                pullRemoteTodo(todoId, key, remote)
+                            } else {
+                                pushLocalTodo(todoId, key, local, hash)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private suspend fun pushLocalTodo(
+            todoId: String,
+            key: String,
+            local: TodoEntity,
+            hash: String
+        ) {
+            val timestamp = local.updatedAt.ifBlank { nowIso }
+            nextRemoteTodos[todoId] = SyncTodoPayload(
+                todo = local,
+                hash = hash,
+                updatedAt = timestamp
+            )
+            nextRemoteTodoTombstones.remove(todoId)
+            remoteIndexDirty = true
+            pushedTodos++
+            saveTodoRecord(todoId, key, hash, timestamp)
+        }
+
+        private suspend fun pullRemoteTodo(
+            todoId: String,
+            key: String,
+            remote: SyncTodoPayload
+        ) {
+            todoDao.insertTodo(remote.todo)
+            pulledTodos++
+            pulledAnyLocal = true
+            saveTodoRecord(todoId, key, remote.hash, remote.updatedAt)
+        }
+
+        private suspend fun saveTodoRecord(
+            todoId: String,
+            key: String,
+            hash: String,
+            updatedAt: String
+        ) {
+            val rec = SyncRecordEntity(
+                entityKey = key,
+                entityType = SyncRecordEntity.TYPE_TODO,
+                entityId = todoId,
+                lastSyncedHash = hash,
+                lastSyncedUpdatedAt = updatedAt,
+                isDeletedLocally = false,
+                deletedAt = null
+            )
+            syncRecordDao.upsertRecord(rec)
+            allRecords[key] = rec
+        }
     }
 
     private fun findCloudSyncHttpException(t: Throwable): CloudSyncHttpException? {
@@ -907,6 +1084,22 @@ class CloudSyncEngine internal constructor(
             append(folder.colorValue).append('\u0000')
             append(folder.isStarred).append('\u0000')
             append(folder.sortOrder)
+        }
+        return platformSupport.sha256Hex(canonical.encodeToByteArray())
+    }
+
+    private fun computeTodoHash(todo: TodoEntity): String {
+        val canonical = buildString {
+            append(todo.id).append('\u0000')
+            append(todo.title).append('\u0000')
+            append(todo.note).append('\u0000')
+            append(todo.isCompleted).append('\u0000')
+            append(todo.isPinned).append('\u0000')
+            append(todo.dueDate ?: "").append('\u0000')
+            append(todo.subtasksJson).append('\u0000')
+            append(todo.sortOrder).append('\u0000')
+            append(todo.createdAt).append('\u0000')
+            append(todo.completedAt ?: "")
         }
         return platformSupport.sha256Hex(canonical.encodeToByteArray())
     }

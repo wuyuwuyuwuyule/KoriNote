@@ -54,6 +54,7 @@ fun MainScreen(
     val foldersWithNoteCounts by viewModel.foldersWithNoteCounts.collectAsStateWithLifecycle()
     val allNotesCount by viewModel.activeNotesCount.collectAsStateWithLifecycle()
     val uncategorizedNotesCount by viewModel.uncategorizedNotesCount.collectAsStateWithLifecycle()
+    val activeTodosCount by viewModel.activeTodosCount.collectAsStateWithLifecycle()
     val trashNotesCount by viewModel.trashNotesCount.collectAsStateWithLifecycle()
     val isAppProtected by viewModel.isAppProtected.collectAsStateWithLifecycle()
     val cloudSyncConfig by viewModel.cloudSyncConfig.collectAsStateWithLifecycle()
@@ -71,6 +72,7 @@ fun MainScreen(
                 drawerState = DrawerState(
                     allNotesCount = allNotesCount,
                     uncategorizedNotesCount = uncategorizedNotesCount,
+                    activeTodosCount = activeTodosCount,
                     trashNotesCount = trashNotesCount,
                     foldersWithNoteCounts = foldersWithNoteCounts,
                     selectedItem = currentDrawerItem,

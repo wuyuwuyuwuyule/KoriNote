@@ -14,10 +14,12 @@ import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.dao.NoteDao
 import org.yangdai.kori.data.local.dao.SnapshotDao
 import org.yangdai.kori.data.local.dao.SyncRecordDao
+import org.yangdai.kori.data.local.dao.TodoDao
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.SnapshotEntity
 import org.yangdai.kori.data.local.entity.SyncRecordEntity
+import org.yangdai.kori.data.local.entity.TodoEntity
 
 internal const val dbFileName = "kori.db"
 
@@ -70,9 +72,44 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `todos` (
+                `id` TEXT NOT NULL,
+                `title` TEXT NOT NULL,
+                `note` TEXT NOT NULL DEFAULT '',
+                `is_completed` INTEGER NOT NULL DEFAULT 0,
+                `is_pinned` INTEGER NOT NULL DEFAULT 0,
+                `due_date` TEXT,
+                `subtasks_json` TEXT NOT NULL DEFAULT '[]',
+                `sort_order` INTEGER NOT NULL DEFAULT 0,
+                `created_at` TEXT NOT NULL,
+                `updated_at` TEXT NOT NULL,
+                `completed_at` TEXT,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `idx_todos_order` ON `todos` (`is_completed`, `is_pinned`, `sort_order`)"
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `idx_todos_updated_at` ON `todos` (`updated_at`)"
+        )
+    }
+}
+
 @Database(
-    entities = [NoteEntity::class, FolderEntity::class, SnapshotEntity::class, SyncRecordEntity::class],
-    version = 4,
+    entities = [
+        NoteEntity::class,
+        FolderEntity::class,
+        SnapshotEntity::class,
+        SyncRecordEntity::class,
+        TodoEntity::class
+    ],
+    version = 5,
     exportSchema = true
 )
 @ConstructedBy(AppDatabaseConstructor::class)
@@ -81,6 +118,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun folderDao(): FolderDao
     abstract fun snapshotDao(): SnapshotDao
     abstract fun syncRecordDao(): SyncRecordDao
+    abstract fun todoDao(): TodoDao
 }
 
 // The Room compiler generates the `actual` implementations.
@@ -93,7 +131,7 @@ fun getRoomDatabase(
     builder: RoomDatabase.Builder<AppDatabase>
 ): AppDatabase {
     return builder
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
         .fallbackToDestructiveMigration(true)
         .fallbackToDestructiveMigrationOnDowngrade(true)
         .setDriver(BundledSQLiteDriver())

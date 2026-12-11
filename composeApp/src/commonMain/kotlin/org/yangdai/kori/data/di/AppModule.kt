@@ -10,12 +10,14 @@ import org.yangdai.kori.data.repository.DataStoreRepositoryImpl
 import org.yangdai.kori.data.repository.FolderRepositoryImpl
 import org.yangdai.kori.data.repository.NoteRepositoryImpl
 import org.yangdai.kori.data.repository.SnapshotRepositoryImpl
+import org.yangdai.kori.data.repository.TodoRepositoryImpl
 import org.yangdai.kori.data.sync.CloudSyncManager
 import org.yangdai.kori.data.sync.SyncChangeNotifier
 import org.yangdai.kori.domain.repository.DataStoreRepository
 import org.yangdai.kori.domain.repository.FolderRepository
 import org.yangdai.kori.domain.repository.NoteRepository
 import org.yangdai.kori.domain.repository.SnapshotRepository
+import org.yangdai.kori.domain.repository.TodoRepository
 import org.yangdai.kori.presentation.screen.file.FileViewModel
 import org.yangdai.kori.presentation.screen.folders.FoldersViewModel
 import org.yangdai.kori.presentation.screen.main.MainViewModel
@@ -36,6 +38,10 @@ val appModule = module {
     single<NoteRepository> {
         val db = get<AppDatabase>()
         NoteRepositoryImpl(db.noteDao(), db.syncRecordDao(), get())
+    }
+    single<TodoRepository> {
+        val db = get<AppDatabase>()
+        TodoRepositoryImpl(db.todoDao(), db.syncRecordDao(), get())
     }
     single<SnapshotRepository> { SnapshotRepositoryImpl(get<AppDatabase>().snapshotDao()) }
     viewModelOf(::MainViewModel)

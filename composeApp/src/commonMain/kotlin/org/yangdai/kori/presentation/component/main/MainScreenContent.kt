@@ -1,12 +1,15 @@
 package org.yangdai.kori.presentation.component.main
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -21,23 +24,28 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.PushPin
@@ -66,9 +74,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -128,6 +139,13 @@ import kori.composeapp.generated.resources.snackbar_restored
 import kori.composeapp.generated.resources.snackbar_restored_all
 import kori.composeapp.generated.resources.snackbar_unpinned
 import kori.composeapp.generated.resources.sort_by
+import kori.composeapp.generated.resources.todo_all_done
+import kori.composeapp.generated.resources.todo_clear_completed
+import kori.composeapp.generated.resources.todo_cleared_completed_snackbar
+import kori.composeapp.generated.resources.todo_deleted_snackbar
+import kori.composeapp.generated.resources.todo_list_title
+import kori.composeapp.generated.resources.todo_remaining_count
+import kori.composeapp.generated.resources.todo_undo_action
 import kori.composeapp.generated.resources.total
 import kori.composeapp.generated.resources.unpin
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -136,6 +154,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import org.yangdai.kori.data.local.entity.TodoEntity
 import org.yangdai.kori.domain.sort.NoteSortType
 import org.yangdai.kori.presentation.component.LocalTopAppBarPadding
 import org.yangdai.kori.presentation.component.PlatformStyleTopAppBarTitle
@@ -146,6 +165,9 @@ import org.yangdai.kori.presentation.component.dialog.DateFilterBottomSheet
 import org.yangdai.kori.presentation.component.dialog.FoldersDialog
 import org.yangdai.kori.presentation.component.dialog.NoteSortOptionBottomSheet
 import org.yangdai.kori.presentation.component.main.card.NoteItemProperties
+import org.yangdai.kori.presentation.component.main.todo.TodoDetailSheet
+import org.yangdai.kori.presentation.component.main.todo.TodoPage
+import org.yangdai.kori.presentation.component.main.todo.TodoQuickAddSheet
 import org.yangdai.kori.presentation.navigation.Screen
 import org.yangdai.kori.presentation.screen.main.MainViewModel
 import org.yangdai.kori.presentation.theme.LocalAppConfig
@@ -308,9 +330,48 @@ fun MainScreenContent(
 
     val cardPaneState by viewModel.cardPaneState.collectAsStateWithLifecycle()
     val editorPaneState by viewModel.editorPaneState.collectAsStateWithLifecycle()
+    val allTodos by viewModel.allTodos.collectAsStateWithLifecycle()
     val topBarPadding = LocalTopAppBarPadding.current
 
-    val isNotesSection = currentDrawerItem !is DrawerItem.Trash
+    var showQuickAddTodo by remember { mutableStateOf(false) }
+    var editingTodo by remember { mutableStateOf<TodoEntity?>(null) }
+    var isDraggingTodo by remember { mutableStateOf(false) }
+
+    val isNotesSection = currentDrawerItem !is DrawerItem.Trash && currentDrawerItem !is DrawerItem.Todo
+
+    val todoDeletedMsg = stringResource(Res.string.todo_deleted_snackbar)
+    val todoUndoLabel = stringResource(Res.string.todo_undo_action)
+
+    fun deleteSingleTodoWithUndo(todo: TodoEntity) {
+        viewModel.deleteTodo(todo)
+        scope.launch {
+            hostState.currentSnackbarData?.dismiss()
+            val result = hostState.showSnackbar(
+                message = todoDeletedMsg,
+                actionLabel = todoUndoLabel,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.restoreDeletedTodos(listOf(todo))
+            }
+        }
+    }
+
+    fun clearCompletedTodosWithUndo(completedItems: List<TodoEntity>, clearedMessage: String) {
+        if (completedItems.isEmpty()) return
+        viewModel.deleteTodos(completedItems)
+        scope.launch {
+            hostState.currentSnackbarData?.dismiss()
+            val result = hostState.showSnackbar(
+                message = clearedMessage,
+                actionLabel = todoUndoLabel,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.restoreDeletedTodos(completedItems)
+            }
+        }
+    }
 
     val inputField = @Composable {
         SearchBarInputField(
@@ -384,6 +445,7 @@ fun MainScreenContent(
 
     LaunchedEffect(currentDrawerItem) {
         selectedNotes.clear()
+        isDraggingTodo = false
         if (textFieldState.text.isNotEmpty() || viewModel.dateFilter.value != null) {
             textFieldState.clearText()
             viewModel.clearSearchAndDateFilter()
@@ -599,6 +661,85 @@ fun MainScreenContent(
                                 }
                             }
                         }
+                    } else if (currentDrawerItem is DrawerItem.Todo) {
+                        val activeCount = remember(allTodos) { allTodos.count { !it.isCompleted } }
+                        val completedItems = remember(allTodos) { allTodos.filter { it.isCompleted } }
+                        SingleRowTopAppBar(
+                            title = {
+                                PlatformStyleTopAppBarTitle(stringResource(Res.string.todo_list_title))
+                            },
+                            subtitle = {
+                                when {
+                                    activeCount > 0 -> Text(
+                                        text = stringResource(Res.string.todo_remaining_count, activeCount)
+                                    )
+                                    completedItems.isNotEmpty() -> Text(
+                                        text = stringResource(Res.string.todo_all_done)
+                                    )
+                                }
+                            },
+                            actions = {
+                                if (completedItems.isNotEmpty()) {
+                                    val clearedMsg = stringResource(
+                                        Res.string.todo_cleared_completed_snackbar,
+                                        completedItems.size
+                                    )
+                                    Box {
+                                        var showMenu by remember { mutableStateOf(false) }
+                                        IconButton(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .size(
+                                                    IconButtonDefaults.smallContainerSize(
+                                                        IconButtonDefaults.IconButtonWidthOption.Narrow
+                                                    )
+                                                ),
+                                            shape = IconButtonDefaults.smallRoundShape,
+                                            onClick = { showMenu = !showMenu }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.MoreVert,
+                                                contentDescription = null
+                                            )
+                                        }
+
+                                        DropdownMenu(
+                                            expanded = showMenu,
+                                            onDismissRequest = { showMenu = false },
+                                            shape = MenuDefaults.standaloneGroupShape,
+                                            containerColor = MenuDefaults.groupStandardContainerColor
+                                        ) {
+                                            DropdownMenuItem(
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Default.DeleteForever,
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        contentDescription = null
+                                                    )
+                                                },
+                                                text = {
+                                                    Text(
+                                                        text = stringResource(Res.string.todo_clear_completed),
+                                                        color = MaterialTheme.colorScheme.error
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMenu = false
+                                                    clearCompletedTodosWithUndo(completedItems, clearedMsg)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            navigationIcon = navigationIcon,
+                            contentPadding = if (!isWideScreen) topBarPadding else TopAppBarDefaults.ContentPadding,
+                            windowInsets = if (isWideScreen)
+                                TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.End)
+                            else TopAppBarDefaults.windowInsets,
+                            colors = TopAppBarDefaults.topAppBarColors()
+                                .copy(containerColor = Color.Transparent)
+                        )
                     } else {
                         SingleRowTopAppBar(
                             title = {
@@ -759,7 +900,57 @@ fun MainScreenContent(
                 val layoutDirection = LocalLayoutDirection.current
                 val velocityThresholdPx = with(density) { 400.dp.toPx() }
 
-                if (currentDrawerItem is DrawerItem.Trash) {
+                if (currentDrawerItem is DrawerItem.Todo) {
+                    val completedItems = remember(allTodos) { allTodos.filter { it.isCompleted } }
+                    val clearedCompletedMsg = stringResource(
+                        Res.string.todo_cleared_completed_snackbar,
+                        completedItems.size
+                    )
+                    var todoPullingDrawer by remember { mutableStateOf(false) }
+                    val todoDragState = rememberDraggableState { delta ->
+                        if (todoPullingDrawer) {
+                            drawerState.dispatchRawDelta(delta)
+                        } else if (delta > 0f && !isWideScreen && !isDraggingTodo) {
+                            todoPullingDrawer = true
+                            drawerState.beginNestedDrag()
+                            drawerState.dispatchRawDelta(delta)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .draggable(
+                                orientation = Orientation.Horizontal,
+                                state = todoDragState,
+                                enabled = !isWideScreen &&
+                                    !isDraggingTodo &&
+                                    (drawerState.isFullyClosed || drawerState.isNestedScrollDragging),
+                                reverseDirection = layoutDirection == LayoutDirection.Rtl,
+                                onDragStopped = { velocity ->
+                                    if (todoPullingDrawer) {
+                                        todoPullingDrawer = false
+                                        drawerState.finishNestedDrag(
+                                            scope = scope,
+                                            velocityPx = velocity,
+                                            velocityThresholdPx = velocityThresholdPx
+                                        )
+                                    }
+                                }
+                            )
+                    ) {
+                        TodoPage(
+                            todos = allTodos,
+                            onToggleCompleted = { viewModel.toggleTodoCompleted(it) },
+                            onToggleSubTask = { todo, subId -> viewModel.toggleTodoSubTask(todo, subId) },
+                            onClickTodo = { editingTodo = it },
+                            onReorderTodos = { viewModel.reorderTodos(it) },
+                            onClearCompleted = { items ->
+                                clearCompletedTodosWithUndo(items, clearedCompletedMsg)
+                            },
+                            onDraggingChange = { dragging -> isDraggingTodo = dragging }
+                        )
+                    }
+                } else if (currentDrawerItem is DrawerItem.Trash) {
                     val trashNotes by viewModel.trashNotes.collectAsStateWithLifecycle()
                     var trashPullingDrawer by remember { mutableStateOf(false) }
                     val trashDragState = rememberDraggableState { delta ->
@@ -975,7 +1166,7 @@ fun MainScreenContent(
                 }
             }
 
-            // Smart `+` FAB: tap = default format, long-press ~0.55s + slide = choose format
+            // Smart `+` FAB for notes: tap = default format, long-press ~0.55s + slide = choose format
             SmartCreateFab(
                 visible = isNotesSection && !isSelectionMode,
                 defaultNoteType = editorPaneState.defaultNoteType,
@@ -989,7 +1180,72 @@ fun MainScreenContent(
                     )
                 }
             )
+
+            // Quick-add `+` FAB for To-Do page
+            AnimatedVisibility(
+                visible = currentDrawerItem is DrawerItem.Todo,
+                enter = fadeIn() + scaleIn(initialScale = 0.8f),
+                exit = fadeOut() + scaleOut(targetScale = 0.8f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(end = 20.dp, bottom = 20.dp)
+            ) {
+                Surface(
+                    onClick = { showQuickAddTodo = true },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.size(56.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = stringResource(Res.string.todo_list_title),
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    if (showQuickAddTodo) {
+        TodoQuickAddSheet(
+            onDismissRequest = { showQuickAddTodo = false },
+            onAddTodo = { title, note, isPinned, dueDate, subTasks ->
+                viewModel.addTodo(
+                    title = title,
+                    note = note,
+                    isPinned = isPinned,
+                    dueDate = dueDate,
+                    subTasks = subTasks
+                )
+            }
+        )
+    }
+
+    editingTodo?.let { targetTodo ->
+        val latestTodo = allTodos.firstOrNull { it.id == targetTodo.id } ?: targetTodo
+        TodoDetailSheet(
+            todo = latestTodo,
+            onDismissRequest = { editingTodo = null },
+            onSave = { title, note, isPinned, dueDate, subTasks, isCompleted ->
+                viewModel.updateTodoDetails(
+                    todo = latestTodo,
+                    title = title,
+                    note = note,
+                    isPinned = isPinned,
+                    dueDate = dueDate,
+                    subTasks = subTasks,
+                    isCompleted = isCompleted
+                )
+            },
+            onDelete = { toDelete ->
+                deleteSingleTodoWithUndo(toDelete)
+            }
+        )
     }
 
     if (showSortSheet) {

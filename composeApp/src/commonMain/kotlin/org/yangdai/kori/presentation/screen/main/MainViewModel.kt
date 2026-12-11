@@ -40,7 +40,11 @@ import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
+import org.yangdai.kori.data.local.entity.TodoEntity
+import org.yangdai.kori.data.local.entity.TodoSubTask
+import org.yangdai.kori.data.local.entity.decodeTodoSubTasks
 import org.yangdai.kori.data.local.entity.defaultFolderColor
+import org.yangdai.kori.data.local.entity.encodeTodoSubTasks
 import org.yangdai.kori.data.sync.CloudSyncConfig
 import org.yangdai.kori.data.sync.CloudSyncManager
 import org.yangdai.kori.data.sync.CloudSyncProvider
@@ -52,6 +56,7 @@ import org.yangdai.kori.domain.repository.DataStoreRepository
 import org.yangdai.kori.domain.repository.FolderRepository
 import org.yangdai.kori.domain.repository.NoteRepository
 import org.yangdai.kori.domain.repository.SnapshotRepository
+import org.yangdai.kori.domain.repository.TodoRepository
 import org.yangdai.kori.domain.sort.FolderSortType
 import org.yangdai.kori.domain.sort.NoteSortType
 import org.yangdai.kori.presentation.component.main.DrawerItem
@@ -85,6 +90,7 @@ import kotlin.uuid.Uuid
 class MainViewModel(
     private val folderRepository: FolderRepository,
     private val noteRepository: NoteRepository,
+    private val todoRepository: TodoRepository,
     private val snapshotRepository: SnapshotRepository,
     private val dataStoreRepository: DataStoreRepository,
     private val cloudSyncManager: CloudSyncManager
@@ -309,6 +315,170 @@ class MainViewModel(
 
     val trashNotesCount: StateFlow<Int> = noteRepository.getTrashNotesCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 0)
+
+    val allTodos: StateFlow<List<TodoEntity>> = todoRepository.getAllTodos()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    val activeTodosCount: StateFlow<Int> = todoRepository.getActiveTodosCount()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    fun addTodo(
+        title: String,
+        note: String = "",
+        isPinned: Boolean = false,
+        dueDate: String? = null,
+        subTasks: List<TodoSubTask> = emptyList()
+    ) {
+        val trimmedTitle = title.trim()
+        if (trimmedTitle.isEmpty()) return
+        val cleanedSubTasks = subTasks
+            .map { it.copy(title = it.title.trim()) }
+            .filter { it.title.isNotEmpty() }
+        viewModelScope.launch {
+            val now = Clock.System.now().toString()
+            val minOrder = todoRepository.getMinSortOrder(isPinned) ?: 0
+            val todo = TodoEntity(
+                id = Uuid.random().toString(),
+                title = trimmedTitle,
+                note = note.trim(),
+                isCompleted = false,
+                isPinned = isPinned,
+                dueDate = dueDate?.takeIf { it.isNotBlank() },
+                subtasksJson = encodeTodoSubTasks(cleanedSubTasks),
+                sortOrder = minOrder - 1,
+                createdAt = now,
+                updatedAt = now,
+                completedAt = null
+            )
+            todoRepository.insertTodo(todo)
+        }
+    }
+
+    fun toggleTodoCompleted(todo: TodoEntity) {
+        viewModelScope.launch {
+            val now = Clock.System.now().toString()
+            val updated = if (!todo.isCompleted) {
+                todo.copy(
+                    isCompleted = true,
+                    completedAt = now,
+                    updatedAt = now
+                )
+            } else {
+                val minOrder = todoRepository.getMinSortOrder(todo.isPinned) ?: 0
+                todo.copy(
+                    isCompleted = false,
+                    completedAt = null,
+                    sortOrder = minOrder - 1,
+                    updatedAt = now
+                )
+            }
+            todoRepository.updateTodo(updated)
+        }
+    }
+
+    fun toggleTodoPinned(todo: TodoEntity) {
+        viewModelScope.launch {
+            val now = Clock.System.now().toString()
+            val newPinned = !todo.isPinned
+            val newSortOrder = if (!todo.isCompleted) {
+                (todoRepository.getMinSortOrder(newPinned) ?: 0) - 1
+            } else {
+                todo.sortOrder
+            }
+            todoRepository.updateTodo(
+                todo.copy(
+                    isPinned = newPinned,
+                    sortOrder = newSortOrder,
+                    updatedAt = now
+                )
+            )
+        }
+    }
+
+    fun updateTodoDetails(
+        todo: TodoEntity,
+        title: String,
+        note: String,
+        isPinned: Boolean,
+        dueDate: String?,
+        subTasks: List<TodoSubTask>,
+        isCompleted: Boolean
+    ) {
+        val trimmedTitle = title.trim()
+        if (trimmedTitle.isEmpty()) return
+        val cleanedSubTasks = subTasks
+            .map { it.copy(title = it.title.trim()) }
+            .filter { it.title.isNotEmpty() }
+        viewModelScope.launch {
+            val now = Clock.System.now().toString()
+            val nextCompletedAt = when {
+                isCompleted && !todo.isCompleted -> now
+                isCompleted -> todo.completedAt ?: now
+                else -> null
+            }
+            val nextSortOrder = if (!isCompleted && (isPinned != todo.isPinned || todo.isCompleted)) {
+                (todoRepository.getMinSortOrder(isPinned) ?: 0) - 1
+            } else {
+                todo.sortOrder
+            }
+            todoRepository.updateTodo(
+                todo.copy(
+                    title = trimmedTitle,
+                    note = note.trim(),
+                    isPinned = isPinned,
+                    dueDate = dueDate?.takeIf { it.isNotBlank() },
+                    subtasksJson = encodeTodoSubTasks(cleanedSubTasks),
+                    isCompleted = isCompleted,
+                    completedAt = nextCompletedAt,
+                    sortOrder = nextSortOrder,
+                    updatedAt = now
+                )
+            )
+        }
+    }
+
+    fun toggleTodoSubTask(todo: TodoEntity, subTaskId: String) {
+        viewModelScope.launch {
+            val current = decodeTodoSubTasks(todo.subtasksJson)
+            val updatedList = current.map { sub ->
+                if (sub.id == subTaskId) sub.copy(isCompleted = !sub.isCompleted) else sub
+            }
+            todoRepository.updateTodo(
+                todo.copy(
+                    subtasksJson = encodeTodoSubTasks(updatedList),
+                    updatedAt = Clock.System.now().toString()
+                )
+            )
+        }
+    }
+
+    fun reorderTodos(orderedIds: List<String>) {
+        if (orderedIds.isEmpty()) return
+        viewModelScope.launch {
+            todoRepository.updateTodosOrder(orderedIds)
+        }
+    }
+
+    fun deleteTodo(todo: TodoEntity) {
+        viewModelScope.launch {
+            todoRepository.deleteTodoById(todo.id)
+        }
+    }
+
+    fun deleteTodos(todos: List<TodoEntity>) {
+        if (todos.isEmpty()) return
+        viewModelScope.launch {
+            todoRepository.deleteTodosByIds(todos.map { it.id })
+        }
+    }
+
+    fun restoreDeletedTodos(todos: List<TodoEntity>) {
+        if (todos.isEmpty()) return
+        viewModelScope.launch {
+            val now = Clock.System.now().toString()
+            todoRepository.insertTodos(todos.map { it.copy(updatedAt = now) })
+        }
+    }
 
     val templateNotesCount = noteRepository.getTemplatesCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), 0)
@@ -731,12 +901,14 @@ class MainViewModel(
         dataStoreRepository.booleanFlow(Constants.Preferences.SYNTAX_HIGHLIGHTING, true),
         dataStoreRepository.intFlow(Constants.Preferences.DEFAULT_NOTE_TYPE, NoteType.RICH_TEXT.ordinal)
     ) { showLineNumber, isLintingEnabled, isDefaultReadingView, syntaxHighlighting, defaultNoteTypeOrdinal ->
+        val rawDefaultType = NoteType.entries.getOrElse(defaultNoteTypeOrdinal) { NoteType.RICH_TEXT }
+        val effectiveDefaultType = if (rawDefaultType == NoteType.TODO) NoteType.RICH_TEXT else rawDefaultType
         EditorPaneState(
             isLineNumberVisible = showLineNumber,
             isLintingEnabled = isLintingEnabled,
             isDefaultReadingView = isDefaultReadingView,
             isSyntaxHighlightingEnabled = syntaxHighlighting,
-            defaultNoteType = NoteType.entries.getOrElse(defaultNoteTypeOrdinal) { NoteType.RICH_TEXT }
+            defaultNoteType = effectiveDefaultType
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, EditorPaneState())
 
@@ -799,6 +971,7 @@ class MainViewModel(
             runCatching {
                 snapshotRepository.deleteAllSnapshots()
                 noteRepository.deleteAllNotes()
+                todoRepository.deleteAllTodos()
                 folderRepository.deleteAllFolders()
             }.onSuccess {
                 _dataActionState.update { it.copy(progress = 1f) }
@@ -898,7 +1071,14 @@ class MainViewModel(
             .map {
                 it.folder.copy(name = Base64.encode(it.folder.name.encodeToByteArray()))
             }
-        val backupData = BackupData(encodedNotes, encodedFolders)
+        val encodedTodos = todoRepository.getAllTodosRaw().map {
+            it.copy(
+                title = Base64.encode(it.title.encodeToByteArray()),
+                note = Base64.encode(it.note.encodeToByteArray()),
+                subtasksJson = Base64.encode(it.subtasksJson.encodeToByteArray())
+            )
+        }
+        val backupData = BackupData(encodedNotes, encodedFolders, encodedTodos)
         val jsonString = backupJsonCodec.encodeToString(backupData)
         BackupPackagePayload(
             json = jsonString,
@@ -927,7 +1107,16 @@ class MainViewModel(
                             it.folder.copy(name = Base64.encode(it.folder.name.encodeToByteArray()))
                         }
                 }
-                val backupData = BackupData(notes.await(), folders.await())
+                val todos = async {
+                    todoRepository.getAllTodosRaw().map {
+                        it.copy(
+                            title = Base64.encode(it.title.encodeToByteArray()),
+                            note = Base64.encode(it.note.encodeToByteArray()),
+                            subtasksJson = Base64.encode(it.subtasksJson.encodeToByteArray())
+                        )
+                    }
+                }
+                val backupData = BackupData(notes.await(), folders.await(), todos.await())
                 val jsonString = Json.encodeToString(backupData)
                 _dataActionState.update { it.copy(progress = 1f) }
                 delay(300L.milliseconds)
@@ -970,6 +1159,17 @@ class MainViewModel(
                         )
                     }
                 )
+                if (backupData.todos.isNotEmpty()) {
+                    todoRepository.insertTodos(
+                        backupData.todos.map {
+                            it.copy(
+                                title = runCatching { Base64.decode(it.title).decodeToString() }.getOrElse { it.title },
+                                note = runCatching { Base64.decode(it.note).decodeToString() }.getOrElse { it.note },
+                                subtasksJson = runCatching { Base64.decode(it.subtasksJson).decodeToString() }.getOrElse { it.subtasksJson }
+                            )
+                        }
+                    )
+                }
                 _dataActionState.update { it.copy(progress = 1f) }
             }.onSuccess {
                 delay(1500L.milliseconds)

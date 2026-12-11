@@ -4,11 +4,13 @@ import kotlinx.serialization.Serializable
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
+import org.yangdai.kori.data.local.entity.TodoEntity
 
 @Serializable
 data class BackupData(
     val notes: List<NoteEntity>,
-    val folders: List<FolderEntity>
+    val folders: List<FolderEntity>,
+    val todos: List<TodoEntity> = emptyList()
 )
 
 data class BackupPackagePayload(

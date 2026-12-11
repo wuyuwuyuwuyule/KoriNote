@@ -127,8 +127,8 @@ android {
         applicationId = "io.korinote.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 140
-        versionName = "1.4.0"
+        versionCode = 150
+        versionName = "1.5.0"
 
         val oneDriveClientId = providers.environmentVariable("KORINOTE_ONEDRIVE_CLIENT_ID")
             .orElse(providers.gradleProperty("KORINOTE_ONEDRIVE_CLIENT_ID"))

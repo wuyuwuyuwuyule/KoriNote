@@ -44,7 +44,6 @@ import org.yangdai.kori.presentation.screen.settings.CardSize.Companion.toInt
 import org.yangdai.kori.presentation.theme.LocalAppConfig
 import org.yangdai.kori.presentation.util.Constants
 import org.yangdai.kori.presentation.util.SampleMarkdownNote
-import org.yangdai.kori.presentation.util.SampleTodoNote
 import kotlin.uuid.Uuid
 
 @Composable
@@ -169,9 +168,9 @@ val sampleNotes = listOf(
     ),
     NoteEntity(
         id = Uuid.random().toString(),
-        title = "Sample Note - Todo.txt",
-        content = SampleTodoNote,
+        title = "随手记草稿",
+        content = "纯文本笔记零格式干扰，适合快速记录灵感、粘贴无格式文案或长草稿。",
         isPinned = false,
-        noteType = NoteType.TODO
+        noteType = NoteType.PLAIN_TEXT
     )
 )

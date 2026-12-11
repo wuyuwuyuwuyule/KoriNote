@@ -255,14 +255,12 @@ fun NoteTypeDialog(
             listOf(
                 NoteType.RICH_TEXT,
                 NoteType.PLAIN_TEXT,
-                NoteType.MARKDOWN,
-                NoteType.TODO
+                NoteType.MARKDOWN
             )
         } else {
             listOf(
                 NoteType.PLAIN_TEXT,
-                NoteType.MARKDOWN,
-                NoteType.TODO
+                NoteType.MARKDOWN
             )
         }
         Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,22 +22,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.automirrored.outlined.ArrowRight
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.SplitButtonDefaults
-import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -50,12 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import kfile.PlatformFile
 import kfile.PlatformFilePicker
@@ -64,7 +52,6 @@ import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.add_sample_note
 import kori.composeapp.generated.resources.edit_local_file
 import kori.composeapp.generated.resources.markdown
-import kori.composeapp.generated.resources.todo_text
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.currentPlatformInfo
 import org.yangdai.kori.data.local.entity.NoteType
@@ -100,89 +87,17 @@ fun ToolboxPage(
                 colors = ListItemDefaults.colors(containerColor = CardDefaults.elevatedCardColors().containerColor),
                 headlineContent = { Text(stringResource(Res.string.add_sample_note)) },
                 trailingContent = {
-                    var checked by remember { mutableStateOf(false) }
-                    var type by remember { mutableStateOf(NoteType.MARKDOWN) }
-                    val size = SplitButtonDefaults.ExtraSmallContainerHeight
-                    SplitButtonLayout(
-                        leadingButton = {
-                            SplitButtonDefaults.TonalLeadingButton(
-                                modifier = Modifier.heightIn(size),
-                                shapes = SplitButtonDefaults.leadingButtonShapesFor(size),
-                                contentPadding = SplitButtonDefaults
-                                    .leadingButtonContentPaddingFor(size),
-                                onClick = { addSampleNote(type) }
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.NoteAdd,
-                                    modifier = Modifier.size(
-                                        SplitButtonDefaults.leadingButtonIconSizeFor(size)
-                                    ),
-                                    contentDescription = null
-                                )
-                                Spacer(Modifier.size(ButtonDefaults.iconSpacingFor(size)))
-                                Text(
-                                    when (type) {
-                                        NoteType.MARKDOWN -> stringResource(Res.string.markdown)
-                                        NoteType.TODO -> stringResource(Res.string.todo_text)
-                                        else -> ""
-                                    },
-                                    style = ButtonDefaults.textStyleFor(size)
-                                )
-                            }
-                        },
-                        trailingButton = {
-                            SplitButtonDefaults.TonalTrailingButton(
-                                checked = checked,
-                                onCheckedChange = { checked = it },
-                                modifier =
-                                    Modifier.heightIn(size).semantics {
-                                        stateDescription = if (checked) "Expanded" else "Collapsed"
-                                        contentDescription = "Toggle Button"
-                                    },
-                                shapes = SplitButtonDefaults.trailingButtonShapesFor(size),
-                                contentPadding = SplitButtonDefaults
-                                    .trailingButtonContentPaddingFor(size),
-                            ) {
-                                val rotation: Float by animateFloatAsState(if (checked) 180f else 0f)
-                                Icon(
-                                    Icons.Filled.KeyboardArrowDown,
-                                    modifier =
-                                        Modifier
-                                            .size(SplitButtonDefaults.trailingButtonIconSizeFor(size))
-                                            .graphicsLayer { this.rotationZ = rotation },
-                                    contentDescription = null
-                                )
-                            }
-                        }
-                    )
-
-                    DropdownMenu(
-                        expanded = checked,
-                        onDismissRequest = { checked = false },
-                        offset = DpOffset(x = 48.dp, y = 0.dp),
-                        shape = MenuDefaults.standaloneGroupShape,
-                        containerColor = MenuDefaults.groupStandardContainerColor
+                    FilledTonalButton(
+                        onClick = { addSampleNote(NoteType.MARKDOWN) },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                     ) {
-                        DropdownMenuItem(
-                            selected = type == NoteType.MARKDOWN,
-                            shapes = MenuDefaults.itemShape(0, 2),
-                            text = { Text(stringResource(Res.string.markdown)) },
-                            selectedLeadingIcon = { Icon(Icons.Filled.Check, null) },
-                            onClick = {
-                                type = NoteType.MARKDOWN
-                                checked = false
-                            }
+                        Icon(
+                            Icons.AutoMirrored.Filled.NoteAdd,
+                            modifier = Modifier.size(18.dp),
+                            contentDescription = null
                         )
-                        DropdownMenuItem(
-                            selected = type == NoteType.TODO,
-                            shapes = MenuDefaults.itemShape(1, 2),
-                            text = { Text(stringResource(Res.string.todo_text)) },
-                            selectedLeadingIcon = { Icon(Icons.Filled.Check, null) },
-                            onClick = {
-                                type = NoteType.TODO
-                                checked = false
-                            }
-                        )
+                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                        Text(stringResource(Res.string.markdown))
                     }
                 }
             )

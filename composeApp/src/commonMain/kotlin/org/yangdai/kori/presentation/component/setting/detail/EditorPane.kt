@@ -47,7 +47,6 @@ import kori.composeapp.generated.resources.plain_text
 import kori.composeapp.generated.resources.reading_view
 import kori.composeapp.generated.resources.rich_text
 import kori.composeapp.generated.resources.syntax_highlighting
-import kori.composeapp.generated.resources.todo_text
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.presentation.component.SegmentText
@@ -89,7 +88,6 @@ fun EditorPane(mainViewModel: MainViewModel) {
                 NoteType.RICH_TEXT to stringResource(Res.string.rich_text),
                 NoteType.PLAIN_TEXT to stringResource(Res.string.plain_text),
                 NoteType.MARKDOWN to stringResource(Res.string.markdown),
-                NoteType.TODO to stringResource(Res.string.todo_text),
                 NoteType.Drawing to stringResource(Res.string.drawing)
             )
 

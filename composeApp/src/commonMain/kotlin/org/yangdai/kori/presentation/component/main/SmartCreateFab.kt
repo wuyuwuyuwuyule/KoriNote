@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Brush
-import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Icon
@@ -67,7 +66,6 @@ import kori.composeapp.generated.resources.markdown
 import kori.composeapp.generated.resources.new
 import kori.composeapp.generated.resources.plain_text
 import kori.composeapp.generated.resources.rich_text
-import kori.composeapp.generated.resources.todo_text
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.NoteType
 
@@ -108,7 +106,6 @@ fun SmartCreateFab(
 
     val formatOptions = listOf(
         FabFormatOption(NoteType.Drawing, stringResource(Res.string.drawing), Icons.Outlined.Brush),
-        FabFormatOption(NoteType.TODO, stringResource(Res.string.todo_text), Icons.Outlined.CheckBox),
         FabFormatOption(NoteType.MARKDOWN, stringResource(Res.string.markdown), Icons.Outlined.Code),
         FabFormatOption(NoteType.PLAIN_TEXT, stringResource(Res.string.plain_text), Icons.Outlined.Description),
         FabFormatOption(NoteType.RICH_TEXT, stringResource(Res.string.rich_text), Icons.AutoMirrored.Outlined.Article)
