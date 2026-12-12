@@ -397,6 +397,8 @@
     <string name="todo_deleted_snackbar">To-do deleted</string>
     <string name="todo_cleared_completed_snackbar">Cleared %1$d completed</string>
     <string name="todo_undo_action">Undo</string>
+    <string name="todo_added_snackbar">To-do added</string>
+    <string name="todo_view_action">View</string>
     <string name="todo_drag_hint">Long press and drag to reorder</string>
     <string name="subfolder_all_pill">All</string>
     <string name="subfolder_direct_pill">General</string>

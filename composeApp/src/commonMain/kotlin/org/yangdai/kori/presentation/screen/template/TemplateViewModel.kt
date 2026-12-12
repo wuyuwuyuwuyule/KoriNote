@@ -128,6 +128,20 @@ class TemplateViewModel(
         }
     }
 
+    val markdownEditorToolbarConfig = dataStoreRepository
+        .stringFlow(Constants.Preferences.MARKDOWN_EDITOR_TOOLBAR_CONFIG)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = dataStoreRepository.getString(Constants.Preferences.MARKDOWN_EDITOR_TOOLBAR_CONFIG)
+        )
+
+    fun saveMarkdownEditorToolbarConfig(configJson: String) {
+        viewModelScope.launch {
+            dataStoreRepository.putString(Constants.Preferences.MARKDOWN_EDITOR_TOOLBAR_CONFIG, configJson)
+        }
+    }
+
     fun changeDefaultEditorWeight(weight: Float) {
         viewModelScope.launch {
             dataStoreRepository.putFloat(Constants.Preferences.EDITOR_WEIGHT, weight)

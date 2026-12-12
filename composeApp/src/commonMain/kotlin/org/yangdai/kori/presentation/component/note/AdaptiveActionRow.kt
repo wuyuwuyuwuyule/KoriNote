@@ -65,7 +65,9 @@ import org.yangdai.kori.OS
 import org.yangdai.kori.currentPlatformInfo
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.presentation.component.dialog.TableDialog
-import org.yangdai.kori.presentation.component.note.markdown.MarkdownActionRow
+import org.yangdai.kori.presentation.component.note.markdown.MarkdownToolbarConfig
+import org.yangdai.kori.presentation.component.note.markdown.MarkdownToolbarCustomizerSheet
+import org.yangdai.kori.presentation.component.note.markdown.MarkdownToolbarDock
 import org.yangdai.kori.presentation.component.note.plaintext.PlainTextActionRow
 import org.yangdai.kori.presentation.component.note.todo.TodoTextActionRow
 
@@ -275,12 +277,10 @@ private fun AdaptiveActionRowLayout(
                 when (noteType) {
                     NoteType.PLAIN_TEXT -> PlainTextActionRow(textFieldState, onEditorRowAction)
 
-                    NoteType.MARKDOWN -> MarkdownActionRow(textFieldState, onEditorRowAction)
-
                     NoteType.TODO -> TodoTextActionRow(textFieldState, onEditorRowAction)
 
-                    NoteType.Drawing, NoteType.RICH_TEXT -> {
-                        // 绘图与富文本不需要原生底栏（富文本内置自定义工具栏）
+                    NoteType.MARKDOWN, NoteType.Drawing, NoteType.RICH_TEXT -> {
+                        // Markdown 使用专属可定制底栏，绘图与富文本不需要原生底栏
                     }
                 }
             }
@@ -296,28 +296,56 @@ fun AdaptiveActionRow(
     scrollState: ScrollState,
     contentState: TextFieldState,
     isTemplate: Boolean = false,
-    onTemplatesAction: () -> Unit = {}
+    onTemplatesAction: (() -> Unit)? = null,
+    markdownToolbarConfig: MarkdownToolbarConfig = MarkdownToolbarConfig.DEFAULT,
+    onMarkdownToolbarConfigChanged: (MarkdownToolbarConfig) -> Unit = {}
 ) {
 
     var showImagesPicker by remember { mutableStateOf(false) }
     var showVideoPicker by remember { mutableStateOf(false) }
     var showAudioPicker by remember { mutableStateOf(false) }
     var showTableDialog by remember { mutableStateOf(false) }
+    var showMarkdownToolbarCustomizer by remember { mutableStateOf(false) }
 
-    AdaptiveActionRowLayout(
-        visible = visible,
-        noteType = noteType,
-        scrollState = scrollState,
-        textFieldState = contentState,
-        isTemplate = isTemplate
-    ) { action ->
+    val handleAction: (Action) -> Unit = { action ->
         when (action) {
-            Action.Templates -> onTemplatesAction()
+            Action.Templates -> onTemplatesAction?.invoke()
             Action.Images -> showImagesPicker = true
             Action.Video -> showVideoPicker = true
             Action.Audio -> showAudioPicker = true
             Action.Table -> showTableDialog = true
         }
+    }
+
+    if (noteType == NoteType.MARKDOWN) {
+        MarkdownToolbarDock(
+            visible = visible,
+            textFieldState = contentState,
+            config = markdownToolbarConfig,
+            isTemplate = isTemplate,
+            hasTemplatesAction = onTemplatesAction != null,
+            onRowAction = handleAction,
+            onOpenCustomizer = { showMarkdownToolbarCustomizer = true }
+        )
+    } else {
+        AdaptiveActionRowLayout(
+            visible = visible,
+            noteType = noteType,
+            scrollState = scrollState,
+            textFieldState = contentState,
+            isTemplate = isTemplate,
+            onEditorRowAction = handleAction
+        )
+    }
+
+    if (showMarkdownToolbarCustomizer && noteType == NoteType.MARKDOWN) {
+        MarkdownToolbarCustomizerSheet(
+            config = markdownToolbarConfig,
+            isTemplate = isTemplate,
+            hasTemplatesAction = onTemplatesAction != null,
+            onConfigChanged = onMarkdownToolbarConfigChanged,
+            onDismissRequest = { showMarkdownToolbarCustomizer = false }
+        )
     }
 
     if (showTableDialog) {

@@ -394,6 +394,8 @@
     <string name="todo_deleted_snackbar">已删除待办</string>
     <string name="todo_cleared_completed_snackbar">已清空 %1$d 条已完成待办</string>
     <string name="todo_undo_action">撤销</string>
+    <string name="todo_added_snackbar">已添加待办</string>
+    <string name="todo_view_action">查看</string>
     <string name="todo_drag_hint">长按拖动可调整顺序</string>
     <string name="subfolder_all_pill">全部</string>
     <string name="subfolder_direct_pill">未细分</string>

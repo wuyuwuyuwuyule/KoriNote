@@ -78,6 +78,7 @@ import org.yangdai.kori.presentation.component.note.NoteSideSheetItem
 import org.yangdai.kori.presentation.component.note.TitleText
 import org.yangdai.kori.presentation.component.note.TitleTextField
 import org.yangdai.kori.presentation.component.note.rememberFindAndReplaceState
+import org.yangdai.kori.presentation.component.note.markdown.MarkdownToolbarConfig
 import org.yangdai.kori.presentation.component.note.richtext.RichTextEditor
 import org.yangdai.kori.presentation.component.note.richtext.RichTextToolbarDock
 import org.yangdai.kori.presentation.component.note.richtext.RichToolbarConfig
@@ -100,6 +101,7 @@ fun TemplateScreen(
     val editingState by viewModel.editingState.collectAsStateWithLifecycle()
     val editorState by viewModel.editorState.collectAsStateWithLifecycle()
     val richEditorToolbarConfig by viewModel.richEditorToolbarConfig.collectAsStateWithLifecycle()
+    val markdownEditorToolbarConfig by viewModel.markdownEditorToolbarConfig.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -147,6 +149,15 @@ fun TemplateScreen(
         val parsed = RichToolbarConfig.parse(richEditorToolbarConfig)
         if (parsed != localRichToolbarConfig) {
             localRichToolbarConfig = parsed
+        }
+    }
+    var localMarkdownToolbarConfig by remember {
+        mutableStateOf(MarkdownToolbarConfig.parse(markdownEditorToolbarConfig))
+    }
+    LaunchedEffect(markdownEditorToolbarConfig) {
+        val parsed = MarkdownToolbarConfig.parse(markdownEditorToolbarConfig)
+        if (parsed != localMarkdownToolbarConfig) {
+            localMarkdownToolbarConfig = parsed
         }
     }
 
@@ -251,7 +262,12 @@ fun TemplateScreen(
                     noteId = editingState.id,
                     scrollState = scrollState,
                     contentState = viewModel.contentState,
-                    isTemplate = true
+                    isTemplate = true,
+                    markdownToolbarConfig = localMarkdownToolbarConfig,
+                    onMarkdownToolbarConfigChanged = { next ->
+                        localMarkdownToolbarConfig = next
+                        viewModel.saveMarkdownEditorToolbarConfig(next.toJson())
+                    }
                 )
             }
         }

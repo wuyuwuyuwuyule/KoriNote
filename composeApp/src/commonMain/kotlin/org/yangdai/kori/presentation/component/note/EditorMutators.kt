@@ -69,6 +69,21 @@ fun TextFieldBuffer.code() {
     }
 }
 
+fun TextFieldBuffer.codeBlock() {
+    val text = toString()
+    val initialSelection = selection
+    val needLeadingNewline = initialSelection.min > 0 && text[initialSelection.min - 1] != '\n'
+    val prefix = if (needLeadingNewline) "\n```\n" else "```\n"
+    val suffix = "\n```"
+    if (initialSelection.collapsed) {
+        replace(initialSelection.min, initialSelection.min, "$prefix$suffix")
+        val cursorPos = initialSelection.min + prefix.length
+        selection = TextRange(cursorPos, cursorPos)
+    } else {
+        inlineWrap(prefix, suffix, initialSelection)
+    }
+}
+
 fun TextFieldBuffer.math() {
     if (hasSelection && asCharSequence().substring(selection.min, selection.max).contains('\n')) {
         inlineWrap("$$\n", "\n$$\n")
@@ -247,7 +262,7 @@ fun TextFieldBuffer.header(level: Int) {
         .let { if (it == -1) 0 else it + 1 }
 
     val line = text.substring(lineStart)
-    val currentHeadingMatch = Regex("^(#+ )").find(line)
+    val currentHeadingMatch = Regex("^(#{1,6} )").find(line)
 
     if (currentHeadingMatch != null) {
         val currentHeading = currentHeadingMatch.value
@@ -255,15 +270,16 @@ fun TextFieldBuffer.header(level: Int) {
             // Same heading, remove it
             replace(lineStart, lineStart + currentHeading.length, "")
             selection = TextRange(
-                initialSelection.min - currentHeading.length,
-                initialSelection.max - currentHeading.length
+                (initialSelection.min - currentHeading.length).coerceAtLeast(lineStart),
+                (initialSelection.max - currentHeading.length).coerceAtLeast(lineStart)
             )
         } else {
             // Different heading, replace it
             replace(lineStart, lineStart + currentHeading.length, heading)
+            val delta = heading.length - currentHeading.length
             selection = TextRange(
-                initialSelection.min + heading.length - currentHeading.length,
-                initialSelection.max + heading.length - currentHeading.length
+                (initialSelection.min + delta).coerceAtLeast(lineStart),
+                (initialSelection.max + delta).coerceAtLeast(lineStart)
             )
         }
     } else {
@@ -272,6 +288,23 @@ fun TextFieldBuffer.header(level: Int) {
         selection =
             TextRange(initialSelection.min + heading.length, initialSelection.max + heading.length)
     }
+}
+
+fun TextFieldBuffer.clearHeader() {
+    val text = toString()
+    val initialSelection = selection
+    val lineStart = text.take(initialSelection.min)
+        .lastIndexOf('\n')
+        .let { if (it == -1) 0 else it + 1 }
+
+    val line = text.substring(lineStart)
+    val currentHeadingMatch = Regex("^(#{1,6} )").find(line) ?: return
+    val currentHeading = currentHeadingMatch.value
+    replace(lineStart, lineStart + currentHeading.length, "")
+    selection = TextRange(
+        (initialSelection.min - currentHeading.length).coerceAtLeast(lineStart),
+        (initialSelection.max - currentHeading.length).coerceAtLeast(lineStart)
+    )
 }
 
 fun TextFieldBuffer.horizontalRule() {

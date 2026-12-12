@@ -133,6 +133,7 @@ import org.yangdai.kori.presentation.component.note.rememberFindAndReplaceState
 import org.yangdai.kori.presentation.component.note.richtext.NoteOutlineDrawerOverlay
 import org.yangdai.kori.presentation.component.note.richtext.OutlineFloatingButton
 import org.yangdai.kori.presentation.component.note.richtext.RichEditorCommand
+import org.yangdai.kori.presentation.component.note.markdown.MarkdownToolbarConfig
 import org.yangdai.kori.presentation.component.note.richtext.RichTextEditor
 import org.yangdai.kori.presentation.component.note.richtext.RichTextToolbarDock
 import org.yangdai.kori.presentation.component.note.richtext.RichToolbarConfig
@@ -157,6 +158,7 @@ fun NoteScreen(
     val editorState by viewModel.editorState.collectAsStateWithLifecycle()
     val snapshots by viewModel.snapshots.collectAsStateWithLifecycle()
     val richEditorToolbarConfig by viewModel.richEditorToolbarConfig.collectAsStateWithLifecycle()
+    val markdownEditorToolbarConfig by viewModel.markdownEditorToolbarConfig.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -226,6 +228,15 @@ fun NoteScreen(
         val parsed = RichToolbarConfig.parse(richEditorToolbarConfig)
         if (parsed != localRichToolbarConfig) {
             localRichToolbarConfig = parsed
+        }
+    }
+    var localMarkdownToolbarConfig by remember {
+        mutableStateOf(MarkdownToolbarConfig.parse(markdownEditorToolbarConfig))
+    }
+    LaunchedEffect(markdownEditorToolbarConfig) {
+        val parsed = MarkdownToolbarConfig.parse(markdownEditorToolbarConfig)
+        if (parsed != localMarkdownToolbarConfig) {
+            localMarkdownToolbarConfig = parsed
         }
     }
     val cachedImageBitmap = remember { mutableStateOf<ImageBitmap?>(null) }
@@ -546,13 +557,17 @@ fun NoteScreen(
                 )
             } else if (editingState.isLoaded && editingState.noteType != NoteType.RICH_TEXT) {
                 AdaptiveActionRow(
-                    visible = !isReadView && !isSearching,
+                    visible = !isReadView && !isSearching && !isTitleFocused,
                     noteType = editingState.noteType,
                     noteId = editingState.id,
                     scrollState = scrollState,
                     contentState = viewModel.contentState,
-                    isTemplate = true,
-                    onTemplatesAction = {}
+                    isTemplate = false,
+                    markdownToolbarConfig = localMarkdownToolbarConfig,
+                    onMarkdownToolbarConfigChanged = { next ->
+                        localMarkdownToolbarConfig = next
+                        viewModel.saveMarkdownEditorToolbarConfig(next.toJson())
+                    }
                 )
             }
         }

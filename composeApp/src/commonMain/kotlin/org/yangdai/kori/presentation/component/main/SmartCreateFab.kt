@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -66,22 +67,38 @@ import kori.composeapp.generated.resources.markdown
 import kori.composeapp.generated.resources.new
 import kori.composeapp.generated.resources.plain_text
 import kori.composeapp.generated.resources.rich_text
+import kori.composeapp.generated.resources.todo_list_title
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.NoteType
 
 private const val LONG_PRESS_THRESHOLD_MS = 550L
 
-private data class FabFormatOption(
-    val noteType: NoteType,
-    val label: String,
+private sealed interface FabQuickOption {
+    val key: String
+    val label: String
     val icon: ImageVector
-)
+
+    data class Note(
+        val noteType: NoteType,
+        override val label: String,
+        override val icon: ImageVector
+    ) : FabQuickOption {
+        override val key: String get() = "note_${noteType.name}"
+    }
+
+    data class Todo(
+        override val label: String,
+        override val icon: ImageVector
+    ) : FabQuickOption {
+        override val key: String get() = "todo"
+    }
+}
 
 /**
  * Smart `+` FAB:
  * - Single tap: immediately creates a note using [defaultNoteType].
- * - Long press (~550ms): expands format bubbles above the FAB without lifting finger;
- *   slide onto a format bubble (highlight + haptic) and release to create,
+ * - Long press (~550ms): expands quick-create bubbles above the FAB without lifting finger;
+ *   slide onto a format or To-Do bubble (highlight + haptic) and release to trigger,
  *   or release on blank area to cancel.
  */
 @Composable
@@ -89,6 +106,7 @@ fun SmartCreateFab(
     visible: Boolean,
     defaultNoteType: NoteType,
     onCreateNote: (NoteType) -> Unit,
+    onCreateTodo: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -98,18 +116,29 @@ fun SmartCreateFab(
 
     val latestDefaultType by rememberUpdatedState(defaultNoteType)
     val latestOnCreateNote by rememberUpdatedState(onCreateNote)
+    val latestOnCreateTodo by rememberUpdatedState(onCreateTodo)
 
     var isExpanded by remember { mutableStateOf(false) }
-    var hoveredType by remember { mutableStateOf<NoteType?>(null) }
+    var hoveredKey by remember { mutableStateOf<String?>(null) }
     var fabRootOffset by remember { mutableStateOf(Offset.Zero) }
-    val bubbleRects = remember { mutableStateMapOf<NoteType, Rect>() }
+    val bubbleRects = remember { mutableStateMapOf<String, Rect>() }
 
-    val formatOptions = listOf(
-        FabFormatOption(NoteType.Drawing, stringResource(Res.string.drawing), Icons.Outlined.Brush),
-        FabFormatOption(NoteType.MARKDOWN, stringResource(Res.string.markdown), Icons.Outlined.Code),
-        FabFormatOption(NoteType.PLAIN_TEXT, stringResource(Res.string.plain_text), Icons.Outlined.Description),
-        FabFormatOption(NoteType.RICH_TEXT, stringResource(Res.string.rich_text), Icons.AutoMirrored.Outlined.Article)
-    )
+    val drawingLabel = stringResource(Res.string.drawing)
+    val markdownLabel = stringResource(Res.string.markdown)
+    val plainTextLabel = stringResource(Res.string.plain_text)
+    val richTextLabel = stringResource(Res.string.rich_text)
+    val todoLabel = stringResource(Res.string.todo_list_title)
+
+    val quickOptions = buildList {
+        add(FabQuickOption.Note(NoteType.Drawing, drawingLabel, Icons.Outlined.Brush))
+        add(FabQuickOption.Note(NoteType.MARKDOWN, markdownLabel, Icons.Outlined.Code))
+        add(FabQuickOption.Note(NoteType.PLAIN_TEXT, plainTextLabel, Icons.Outlined.Description))
+        add(FabQuickOption.Note(NoteType.RICH_TEXT, richTextLabel, Icons.AutoMirrored.Outlined.Article))
+        if (onCreateTodo != null) {
+            add(FabQuickOption.Todo(todoLabel, Icons.Outlined.TaskAlt))
+        }
+    }
+    val latestOptions by rememberUpdatedState(quickOptions)
 
     val newLabel = stringResource(Res.string.new)
 
@@ -159,9 +188,9 @@ fun SmartCreateFab(
                         )
                     }
 
-                    formatOptions.forEach { option ->
-                        val isHovered = hoveredType == option.noteType
-                        val isDefault = option.noteType == latestDefaultType
+                    quickOptions.forEach { option ->
+                        val isHovered = hoveredKey == option.key
+                        val isDefault = (option as? FabQuickOption.Note)?.noteType == latestDefaultType
                         val scale by animateFloatAsState(
                             targetValue = if (isHovered) 1.08f else 1f,
                             label = "FabBubbleScale"
@@ -182,7 +211,7 @@ fun SmartCreateFab(
                             modifier = Modifier
                                 .scale(scale)
                                 .onGloballyPositioned { coords ->
-                                    bubbleRects[option.noteType] = coords.boundsInRoot()
+                                    bubbleRects[option.key] = coords.boundsInRoot()
                                 }
                         ) {
                             Row(
@@ -268,10 +297,10 @@ fun SmartCreateFab(
                                     return@awaitEachGesture
                                 }
 
-                                // Threshold elapsed while still holding -> expand format bubbles
+                                // Threshold elapsed while still holding -> expand quick-create bubbles
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 isExpanded = true
-                                hoveredType = null
+                                hoveredKey = null
 
                                 try {
                                     while (true) {
@@ -279,18 +308,26 @@ fun SmartCreateFab(
                                         val change = event.changes.firstOrNull { it.id == pointerId }
                                         if (change == null || !change.pressed) {
                                             change?.consume()
-                                            val chosen = hoveredType
+                                            val chosenKey = hoveredKey
                                             isExpanded = false
-                                            hoveredType = null
-                                            if (chosen != null) {
+                                            hoveredKey = null
+                                            val chosenOption = chosenKey?.let { key ->
+                                                latestOptions.firstOrNull { it.key == key }
+                                            }
+                                            if (chosenOption != null) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                                                latestOnCreateNote(chosen)
+                                                when (chosenOption) {
+                                                    is FabQuickOption.Note -> latestOnCreateNote(chosenOption.noteType)
+                                                    is FabQuickOption.Todo -> latestOnCreateTodo?.invoke()
+                                                }
                                             }
                                             break
                                         }
                                         change.consume()
                                         val pointerInRoot = fabRootOffset + change.position
-                                        val matched = bubbleRects.entries.firstOrNull { (_, rect) ->
+                                        val activeKeys = latestOptions.mapTo(HashSet()) { it.key }
+                                        val matched = bubbleRects.entries.firstOrNull { (key, rect) ->
+                                            if (key !in activeKeys) return@firstOrNull false
                                             val expandedRect = Rect(
                                                 left = rect.left - hitPaddingPx,
                                                 top = rect.top - hitPaddingPx,
@@ -300,8 +337,8 @@ fun SmartCreateFab(
                                             expandedRect.contains(pointerInRoot)
                                         }?.key
 
-                                        if (matched != hoveredType) {
-                                            hoveredType = matched
+                                        if (matched != hoveredKey) {
+                                            hoveredKey = matched
                                             if (matched != null) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                             }
@@ -309,7 +346,7 @@ fun SmartCreateFab(
                                     }
                                 } catch (e: Exception) {
                                     isExpanded = false
-                                    hoveredType = null
+                                    hoveredKey = null
                                     throw e
                                 }
                             }

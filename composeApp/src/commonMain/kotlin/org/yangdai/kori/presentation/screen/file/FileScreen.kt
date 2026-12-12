@@ -63,6 +63,7 @@ import org.yangdai.kori.presentation.component.note.FindAndReplaceField
 import org.yangdai.kori.presentation.component.note.NoteSideSheet
 import org.yangdai.kori.presentation.component.note.NoteSideSheetItem
 import org.yangdai.kori.presentation.component.note.TitleText
+import org.yangdai.kori.presentation.component.note.markdown.MarkdownToolbarConfig
 import org.yangdai.kori.presentation.component.note.rememberFindAndReplaceState
 import org.yangdai.kori.presentation.component.note.template.TemplateProcessor
 import org.yangdai.kori.presentation.navigation.Screen
@@ -80,6 +81,16 @@ fun FileScreen(
     val editingState by viewModel.editingState.collectAsStateWithLifecycle()
     val editorState by viewModel.editorState.collectAsStateWithLifecycle()
     val needSave by viewModel.needSave.collectAsStateWithLifecycle()
+    val markdownEditorToolbarConfig by viewModel.markdownEditorToolbarConfig.collectAsStateWithLifecycle()
+    var localMarkdownToolbarConfig by remember {
+        mutableStateOf(MarkdownToolbarConfig.parse(markdownEditorToolbarConfig))
+    }
+    LaunchedEffect(markdownEditorToolbarConfig) {
+        val parsed = MarkdownToolbarConfig.parse(markdownEditorToolbarConfig)
+        if (parsed != localMarkdownToolbarConfig) {
+            localMarkdownToolbarConfig = parsed
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.uiEventFlow.collect { event ->
@@ -183,7 +194,12 @@ fun FileScreen(
                 noteId = "",
                 scrollState = scrollState,
                 contentState = viewModel.contentState,
-                onTemplatesAction = { showTemplatesBottomSheet = true }
+                onTemplatesAction = { showTemplatesBottomSheet = true },
+                markdownToolbarConfig = localMarkdownToolbarConfig,
+                onMarkdownToolbarConfigChanged = { next ->
+                    localMarkdownToolbarConfig = next
+                    viewModel.saveMarkdownEditorToolbarConfig(next.toJson())
+                }
             )
         }
     ) {

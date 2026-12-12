@@ -32,6 +32,7 @@ object Constants {
         const val EDITOR_WEIGHT = "default_editor_weight"
         const val SYNTAX_HIGHLIGHTING = "syntax_highlighting"
         const val RICH_EDITOR_TOOLBAR_CONFIG = "rich_editor_toolbar_config"
+        const val MARKDOWN_EDITOR_TOOLBAR_CONFIG = "markdown_editor_toolbar_config"
         const val DEFAULT_NOTE_TYPE = "default_note_type"
 
         const val DATE_FORMATTER = "date_formatter"

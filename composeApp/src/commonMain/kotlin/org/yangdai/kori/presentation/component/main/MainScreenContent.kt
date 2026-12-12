@@ -139,6 +139,7 @@ import kori.composeapp.generated.resources.snackbar_restored
 import kori.composeapp.generated.resources.snackbar_restored_all
 import kori.composeapp.generated.resources.snackbar_unpinned
 import kori.composeapp.generated.resources.sort_by
+import kori.composeapp.generated.resources.todo_added_snackbar
 import kori.composeapp.generated.resources.todo_all_done
 import kori.composeapp.generated.resources.todo_clear_completed
 import kori.composeapp.generated.resources.todo_cleared_completed_snackbar
@@ -146,6 +147,7 @@ import kori.composeapp.generated.resources.todo_deleted_snackbar
 import kori.composeapp.generated.resources.todo_list_title
 import kori.composeapp.generated.resources.todo_remaining_count
 import kori.composeapp.generated.resources.todo_undo_action
+import kori.composeapp.generated.resources.todo_view_action
 import kori.composeapp.generated.resources.total
 import kori.composeapp.generated.resources.unpin
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -345,6 +347,8 @@ fun MainScreenContent(
 
     val todoDeletedMsg = stringResource(Res.string.todo_deleted_snackbar)
     val todoUndoLabel = stringResource(Res.string.todo_undo_action)
+    val todoAddedMsg = stringResource(Res.string.todo_added_snackbar)
+    val todoViewLabel = stringResource(Res.string.todo_view_action)
 
     fun deleteSingleTodoWithUndo(todo: TodoEntity) {
         viewModel.deleteTodo(todo)
@@ -1282,7 +1286,7 @@ fun MainScreenContent(
                 }
             }
 
-            // Smart `+` FAB for notes: tap = default format, long-press ~0.55s + slide = choose format
+            // Smart `+` FAB for notes: tap = default format, long-press ~0.55s + slide = choose format or quick-add To-Do
             SmartCreateFab(
                 visible = isNotesSection && !isSelectionMode,
                 defaultNoteType = editorPaneState.defaultNoteType,
@@ -1299,7 +1303,8 @@ fun MainScreenContent(
                             noteType = noteType.ordinal
                         )
                     )
-                }
+                },
+                onCreateTodo = { showQuickAddTodo = true }
             )
 
             // Quick-add `+` FAB for To-Do page
@@ -1343,6 +1348,19 @@ fun MainScreenContent(
                     dueDate = dueDate,
                     subTasks = subTasks
                 )
+                if (currentDrawerItem !is DrawerItem.Todo) {
+                    scope.launch {
+                        hostState.currentSnackbarData?.dismiss()
+                        val result = hostState.showSnackbar(
+                            message = todoAddedMsg,
+                            actionLabel = todoViewLabel,
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            onSelectDrawerItem(DrawerItem.Todo)
+                        }
+                    }
+                }
             }
         )
     }
