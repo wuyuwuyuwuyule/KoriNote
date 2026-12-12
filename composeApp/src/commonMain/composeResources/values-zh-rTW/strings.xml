@@ -395,4 +395,24 @@
     <string name="todo_cleared_completed_snackbar">已清空 %1$d 條已完成待辦</string>
     <string name="todo_undo_action">復原</string>
     <string name="todo_drag_hint">長按拖曳可調整順序</string>
+    <string name="subfolder_all_pill">全部</string>
+    <string name="subfolder_direct_pill">未細分</string>
+    <string name="new_subfolder">新增子資料夾</string>
+    <string name="parent_folder">所屬父資料夾</string>
+    <string name="parent_folder_none">無（頂層資料夾）</string>
+    <string name="parent_folder_has_children_hint">目前已包含子資料夾（最多支援兩級）</string>
+    <string name="move_to_top_level">移回頂層</string>
+    <string name="delete_parent_folder_title">刪除「%1$s」？</string>
+    <string name="delete_parent_folder_message">此資料夾包含 %1$d 個子資料夾，請選擇處理方式：</string>
+    <string name="delete_parent_dissolve">僅解散分組（保留全部筆記）</string>
+    <string name="delete_parent_dissolve_desc">子資料夾升回頂層，直屬筆記轉為未分類，不遺失任何筆記</string>
+    <string name="delete_parent_trash_all">連同子資料夾一起移至回收站</string>
+    <string name="delete_parent_trash_all_desc">刪除該分組及所有子資料夾，並將名下筆記全部移至最近刪除（可復原）</string>
+    <string name="subfolder_bar_animation">二級子資料夾動效</string>
+    <string name="subfolder_bar_animation_desc">在有/無子資料夾的分類間橫滑切換時的過渡方式</string>
+    <string name="subfolder_anim_follow_page">隨頁橫滑</string>
+    <string name="subfolder_anim_follow_page_desc">二級小膠囊位於頁面頂部，隨整頁 1:1 滑進滑出，列表無上下跳動</string>
+    <string name="subfolder_anim_expand_under_bar">跟手伸縮</string>
+    <string name="subfolder_anim_expand_under_bar_desc">二級小膠囊固定在頂欄下方，隨手指橫滑進度 1:1 即時展開或收起</string>
+    <string name="subfolder_count_badge">%1$d 個子資料夾</string>
 </resources>

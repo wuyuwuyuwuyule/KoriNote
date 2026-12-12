@@ -107,6 +107,7 @@ import org.yangdai.kori.OS
 import org.yangdai.kori.currentPlatformInfo
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
+import org.yangdai.kori.domain.model.formatFolderPath
 import org.yangdai.kori.isDesktop
 import org.yangdai.kori.presentation.component.PlatformStyleTopAppBarNavigationIcon
 import org.yangdai.kori.presentation.component.SingleRowTopAppBar
@@ -187,12 +188,11 @@ fun NoteScreen(
 
     val uncategorizedLabel = stringResource(Res.string.uncategorized)
     val folderName = remember(editingState.folderId, foldersWithNoteCounts, uncategorizedLabel) {
-        if (editingState.folderId == null) {
-            uncategorizedLabel
-        } else {
-            foldersWithNoteCounts.find { it.folder.id == editingState.folderId }?.folder?.name
-                ?: uncategorizedLabel
-        }
+        formatFolderPath(
+            folderId = editingState.folderId,
+            allFolders = foldersWithNoteCounts.map { it.folder },
+            uncategorizedLabel = uncategorizedLabel
+        )
     }
 
     val coroutineScope = rememberCoroutineScope()

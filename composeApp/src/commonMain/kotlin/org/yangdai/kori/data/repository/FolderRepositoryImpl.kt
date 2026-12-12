@@ -8,6 +8,7 @@ import org.yangdai.kori.data.local.dao.SyncRecordDao
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.SyncRecordEntity
 import org.yangdai.kori.data.sync.SyncChangeNotifier
+import org.yangdai.kori.domain.model.FolderDeleteMode
 import org.yangdai.kori.domain.repository.FolderRepository
 import org.yangdai.kori.domain.sort.FolderSortType
 import kotlin.time.Clock
@@ -40,14 +41,46 @@ class FolderRepositoryImpl(
     }
 
     override suspend fun deleteFolder(folder: FolderEntity) {
+        dao.clearParentIdForChildren(folder.id)
         recordFolderAndCascadeNoteTombstones(folder.id)
         dao.deleteFolder(folder)
         syncChangeNotifier.onLocalDataMutated()
     }
 
     override suspend fun deleteFolderById(id: String) {
+        dao.clearParentIdForChildren(id)
         recordFolderAndCascadeNoteTombstones(id)
         dao.deleteFolderById(id)
+        syncChangeNotifier.onLocalDataMutated()
+    }
+
+    override suspend fun deleteParentFolder(folderId: String, mode: FolderDeleteMode) {
+        val now = Clock.System.now().toString()
+        when (mode) {
+            FolderDeleteMode.DISSOLVE_GROUP -> {
+                dao.clearParentIdForChildren(folderId)
+                noteDao.detachNotesFromFolder(folderId, now)
+                syncRecordDao.markDeletedLocallyIfSynced(
+                    entityType = SyncRecordEntity.TYPE_FOLDER,
+                    entityIds = listOf(folderId),
+                    deletedAt = now
+                )
+                dao.deleteFolderById(folderId)
+            }
+
+            FolderDeleteMode.MOVE_ALL_TO_TRASH -> {
+                val childIds = dao.getChildFolderIds(folderId)
+                val allFolderIds = listOf(folderId) + childIds
+                // Detach folder_id & mark soft-deleted BEFORE deleting folders so CASCADE never destroys notes
+                noteDao.softDeleteNotesInFolders(allFolderIds, now)
+                syncRecordDao.markDeletedLocallyIfSynced(
+                    entityType = SyncRecordEntity.TYPE_FOLDER,
+                    entityIds = allFolderIds,
+                    deletedAt = now
+                )
+                dao.deleteFoldersByIds(allFolderIds)
+            }
+        }
         syncChangeNotifier.onLocalDataMutated()
     }
 

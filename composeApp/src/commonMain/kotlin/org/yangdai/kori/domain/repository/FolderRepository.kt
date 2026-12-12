@@ -3,6 +3,7 @@ package org.yangdai.kori.domain.repository
 import kotlinx.coroutines.flow.Flow
 import org.yangdai.kori.data.local.dao.FolderDao.FolderWithNoteCount
 import org.yangdai.kori.data.local.entity.FolderEntity
+import org.yangdai.kori.domain.model.FolderDeleteMode
 import org.yangdai.kori.domain.sort.FolderSortType
 
 interface FolderRepository {
@@ -11,6 +12,7 @@ interface FolderRepository {
     suspend fun updateFolder(folder: FolderEntity)
     suspend fun deleteFolder(folder: FolderEntity)
     suspend fun deleteFolderById(id: String)
+    suspend fun deleteParentFolder(folderId: String, mode: FolderDeleteMode)
     suspend fun deleteAllFolders()
     suspend fun updateFoldersOrder(orderedIds: List<String>)
 

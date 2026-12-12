@@ -17,6 +17,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.Icon
@@ -43,9 +44,9 @@ import kori.composeapp.generated.resources.all_pill
 import kori.composeapp.generated.resources.manage_folders
 import kori.composeapp.generated.resources.uncategorized
 import org.jetbrains.compose.resources.stringResource
-import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.defaultFolderColor
+import org.yangdai.kori.domain.model.FolderTreeNode
 import org.yangdai.kori.presentation.theme.LocalAppConfig
 import kotlin.math.abs
 
@@ -53,7 +54,7 @@ private val PillPinYellow = Color(0xFFF5A623)
 
 @Composable
 fun FolderFilterBar(
-    foldersWithNoteCounts: List<FolderDao.FolderWithNoteCount>,
+    folderHierarchy: List<FolderTreeNode>,
     selectedDrawerItem: DrawerItem,
     pagerState: PagerState? = null,
     onSelectAll: () -> Unit,
@@ -70,8 +71,8 @@ fun FolderFilterBar(
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
 
-    // Tab order: 0 = 全部, 1..N = 自定义文件夹, N+1 = 未分类
-    val activeTabIndex by remember(pagerState, selectedDrawerItem, foldersWithNoteCounts) {
+    // Tab order: 0 = 全部, 1..N = 顶层自定义文件夹, N+1 = 未分类
+    val activeTabIndex by remember(pagerState, selectedDrawerItem, folderHierarchy) {
         derivedStateOf {
             if (pagerState != null) {
                 pagerState.targetPage
@@ -79,18 +80,18 @@ fun FolderFilterBar(
                 when (selectedDrawerItem) {
                     DrawerItem.AllNotes -> 0
                     is DrawerItem.Folder -> {
-                        val idx = foldersWithNoteCounts.indexOfFirst { it.folder.id == selectedDrawerItem.folder.id }
+                        val idx = folderHierarchy.indexOfFirst { it.folder.id == selectedDrawerItem.folder.id }
                         if (idx >= 0) idx + 1 else 0
                     }
 
-                    DrawerItem.Uncategorized -> foldersWithNoteCounts.size + 1
+                    DrawerItem.Uncategorized -> folderHierarchy.size + 1
                     else -> 0
                 }
             }
         }
     }
 
-    LaunchedEffect(activeTabIndex, foldersWithNoteCounts.size) {
+    LaunchedEffect(activeTabIndex, folderHierarchy.size) {
         // LazyRow index 0 is the manage-folders icon button, so tab i maps to list index i + 1
         val targetListIndex = activeTabIndex + 1
         if (targetListIndex <= 1) {
@@ -166,35 +167,37 @@ fun FolderFilterBar(
         }
 
         itemsIndexed(
-            items = foldersWithNoteCounts,
-            key = { _, item -> item.folder.id }
-        ) { index, item ->
-            val dotColor = if (item.folder.colorValue != defaultFolderColor) {
-                Color(item.folder.colorValue)
+            items = folderHierarchy,
+            key = { _, node -> node.folder.id }
+        ) { index, node ->
+            val dotColor = if (node.folder.colorValue != defaultFolderColor) {
+                Color(node.folder.colorValue)
             } else {
                 null
             }
-            val selected = (selectedDrawerItem as? DrawerItem.Folder)?.folder?.id == item.folder.id
+            val selected = (selectedDrawerItem as? DrawerItem.Folder)?.folder?.id == node.folder.id
             FolderFilterPill(
-                label = item.folder.name,
+                label = node.folder.name,
                 tabIndex = index + 1,
                 pagerState = pagerState,
                 fallbackSelected = selected,
                 accentDotColor = dotColor,
-                isPinned = item.folder.isStarred,
+                isPinned = node.folder.isStarred,
+                hasSubFolders = node.hasChildren,
                 unselectedContainerColor = unselectedContainerColor,
-                onClick = { onSelectFolder(item.folder) }
+                onClick = { onSelectFolder(node.folder) }
             )
         }
 
         item(key = "uncategorized_pill") {
             FolderFilterPill(
                 label = stringResource(Res.string.uncategorized),
-                tabIndex = foldersWithNoteCounts.size + 1,
+                tabIndex = folderHierarchy.size + 1,
                 pagerState = pagerState,
                 fallbackSelected = selectedDrawerItem == DrawerItem.Uncategorized,
                 accentDotColor = null,
                 isPinned = false,
+                hasSubFolders = false,
                 unselectedContainerColor = unselectedContainerColor,
                 onClick = onSelectUncategorized
             )
@@ -210,6 +213,7 @@ private fun FolderFilterPill(
     fallbackSelected: Boolean,
     accentDotColor: Color?,
     isPinned: Boolean,
+    hasSubFolders: Boolean = false,
     unselectedContainerColor: Color,
     onClick: () -> Unit
 ) {
@@ -274,6 +278,14 @@ private fun FolderFilterPill(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (hasSubFolders) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = contentColor.copy(alpha = 0.72f),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
         }
     }
 }

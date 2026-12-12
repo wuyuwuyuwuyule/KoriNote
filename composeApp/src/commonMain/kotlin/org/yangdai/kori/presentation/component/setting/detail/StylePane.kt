@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.FormatSize
@@ -95,6 +96,12 @@ import kori.composeapp.generated.resources.interaction
 import kori.composeapp.generated.resources.light
 import kori.composeapp.generated.resources.scrollbar_haptic
 import kori.composeapp.generated.resources.scrollbar_haptic_desc
+import kori.composeapp.generated.resources.subfolder_anim_expand_under_bar
+import kori.composeapp.generated.resources.subfolder_anim_expand_under_bar_desc
+import kori.composeapp.generated.resources.subfolder_anim_follow_page
+import kori.composeapp.generated.resources.subfolder_anim_follow_page_desc
+import kori.composeapp.generated.resources.subfolder_bar_animation
+import kori.composeapp.generated.resources.subfolder_bar_animation_desc
 import kori.composeapp.generated.resources.system_default
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.presentation.component.setting.DetailPaneItem
@@ -107,6 +114,8 @@ import org.yangdai.kori.presentation.screen.settings.AppFontFamily.Companion.toI
 import org.yangdai.kori.presentation.screen.settings.AppTheme
 import org.yangdai.kori.presentation.screen.settings.AppTheme.Companion.toInt
 import org.yangdai.kori.presentation.screen.settings.StylePaneState
+import org.yangdai.kori.presentation.screen.settings.SubFolderBarAnimationMode
+import org.yangdai.kori.presentation.screen.settings.SubFolderBarAnimationMode.Companion.toInt
 import org.yangdai.kori.presentation.theme.DarkBlackColors
 import org.yangdai.kori.presentation.theme.DarkBlueColors
 import org.yangdai.kori.presentation.theme.DarkCyanColors
@@ -481,6 +490,80 @@ fun ColumnScope.CommonStylePane(
             )
         }
     )
+
+    Spacer(Modifier.height(10.dp))
+
+    Column(
+        modifier = Modifier
+            .padding(horizontal = 16.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surface)
+            .selectableGroup()
+    ) {
+        ListItem(
+            headlineContent = { Text(stringResource(Res.string.subfolder_bar_animation)) },
+            supportingContent = { Text(stringResource(Res.string.subfolder_bar_animation_desc)) },
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Outlined.Animation,
+                    contentDescription = null
+                )
+            }
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        )
+        val subFolderAnimOptions = listOf(
+            Triple(
+                SubFolderBarAnimationMode.FOLLOW_PAGE,
+                stringResource(Res.string.subfolder_anim_follow_page),
+                stringResource(Res.string.subfolder_anim_follow_page_desc)
+            ),
+            Triple(
+                SubFolderBarAnimationMode.EXPAND_UNDER_BAR,
+                stringResource(Res.string.subfolder_anim_expand_under_bar),
+                stringResource(Res.string.subfolder_anim_expand_under_bar_desc)
+            )
+        )
+        subFolderAnimOptions.forEachIndexed { index, (mode, title, desc) ->
+            val selected = stylePaneState.subFolderBarAnimationMode == mode
+            ListItem(
+                modifier = Modifier.selectable(
+                    selected = selected,
+                    role = Role.RadioButton,
+                    onClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        if (!selected) {
+                            mainViewModel.putPreferenceValue(
+                                Constants.Preferences.SUB_FOLDER_BAR_ANIMATION_MODE,
+                                mode.toInt()
+                            )
+                        }
+                    }
+                ),
+                headlineContent = {
+                    Text(
+                        text = title,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                },
+                supportingContent = { Text(desc) },
+                trailingContent = {
+                    RadioButton(
+                        selected = selected,
+                        onClick = null
+                    )
+                }
+            )
+            if (index < subFolderAnimOptions.lastIndex) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+            }
+        }
+    }
 
     Spacer(Modifier.height(16.dp))
 }

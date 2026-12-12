@@ -8,6 +8,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,11 +33,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.FolderDelete
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledIconToggleButton
@@ -48,6 +53,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -70,6 +76,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kolor.AlphaSlider
 import kolor.BrightnessSlider
@@ -80,6 +87,9 @@ import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.color_picker
 import kori.composeapp.generated.resources.modify
 import kori.composeapp.generated.resources.name
+import kori.composeapp.generated.resources.parent_folder
+import kori.composeapp.generated.resources.parent_folder_has_children_hint
+import kori.composeapp.generated.resources.parent_folder_none
 import kori.composeapp.generated.resources.pin_folder
 import kori.composeapp.generated.resources.unpin_folder
 import kotlinx.coroutines.launch
@@ -94,6 +104,8 @@ import org.yangdai.kori.presentation.util.toHexColor
 @Composable
 fun SharedTransitionScope.ModifyFolderDialog(
     folder: FolderEntity?,
+    availableParentFolders: List<FolderEntity> = emptyList(),
+    hasChildren: Boolean = false,
     modifier: Modifier = Modifier,
     onDismissRequest: () -> Unit,
     onDeleteRequest: () -> Unit,
@@ -119,6 +131,10 @@ fun SharedTransitionScope.ModifyFolderDialog(
             var isStarred by remember { mutableStateOf(targetState.isStarred) }
             val textFieldState = rememberTextFieldState(initialText = targetState.name)
             var color by remember { mutableLongStateOf(targetState.colorValue) }
+            var selectedParentId by remember(targetState.id, targetState.parentId) {
+                mutableStateOf(targetState.parentId?.takeIf { it.isNotBlank() })
+            }
+            var showParentMenu by remember { mutableStateOf(false) }
             var isError by remember { mutableStateOf(false) }
             LaunchedEffect(textFieldState.text) {
                 isError = false
@@ -250,6 +266,139 @@ fun SharedTransitionScope.ModifyFolderDialog(
                     )
                 }
 
+                if (hasChildren) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp, top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AccountTree,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(Res.string.parent_folder_has_children_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else if (availableParentFolders.isNotEmpty()) {
+                    val selectedParent = availableParentFolders.firstOrNull { it.id == selectedParentId }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                    ) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable { showParentMenu = true }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AccountTree,
+                                    contentDescription = null,
+                                    tint = if (selectedParent != null && selectedParent.colorValue != defaultFolderColor) {
+                                        Color(selectedParent.colorValue)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(Res.string.parent_folder),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = selectedParent?.name ?: stringResource(Res.string.parent_folder_none),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        DropdownMenu(
+                            expanded = showParentMenu,
+                            onDismissRequest = { showParentMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(Res.string.parent_folder_none),
+                                        fontWeight = if (selectedParentId == null) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                },
+                                trailingIcon = if (selectedParentId == null) {
+                                    { Icon(Icons.Default.Done, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                } else null,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    selectedParentId = null
+                                    showParentMenu = false
+                                }
+                            )
+                            availableParentFolders.forEach { candidate ->
+                                val isPicked = candidate.id == selectedParentId
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Circle,
+                                            contentDescription = null,
+                                            tint = if (candidate.colorValue != defaultFolderColor) {
+                                                Color(candidate.colorValue)
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            },
+                                            modifier = Modifier.size(10.dp)
+                                        )
+                                    },
+                                    text = {
+                                        Text(
+                                            text = candidate.name,
+                                            fontWeight = if (isPicked) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    trailingIcon = if (isPicked) {
+                                        { Icon(Icons.Default.Done, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                    } else null,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        selectedParentId = candidate.id
+                                        showParentMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -290,7 +439,8 @@ fun SharedTransitionScope.ModifyFolderDialog(
                                     colorValue = color,
                                     isStarred = isStarred,
                                     createdAt = targetState.createdAt,
-                                    sortOrder = targetState.sortOrder
+                                    sortOrder = targetState.sortOrder,
+                                    parentId = if (hasChildren) null else selectedParentId
                                 )
                             )
                         }

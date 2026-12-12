@@ -155,7 +155,9 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.TodoEntity
+import org.yangdai.kori.domain.model.SubFolderSelection
 import org.yangdai.kori.domain.sort.NoteSortType
+import org.yangdai.kori.presentation.screen.settings.SubFolderBarAnimationMode
 import org.yangdai.kori.presentation.component.LocalTopAppBarPadding
 import org.yangdai.kori.presentation.component.PlatformStyleTopAppBarTitle
 import org.yangdai.kori.presentation.component.SingleRowTopAppBar
@@ -330,6 +332,8 @@ fun MainScreenContent(
 
     val cardPaneState by viewModel.cardPaneState.collectAsStateWithLifecycle()
     val editorPaneState by viewModel.editorPaneState.collectAsStateWithLifecycle()
+    val stylePaneState by viewModel.stylePaneState.collectAsStateWithLifecycle()
+    val selectedSubFolderByParent by viewModel.selectedSubFolderByParent.collectAsStateWithLifecycle()
     val allTodos by viewModel.allTodos.collectAsStateWithLifecycle()
     val topBarPadding = LocalTopAppBarPadding.current
 
@@ -996,16 +1000,19 @@ fun MainScreenContent(
                     val uncategorizedNoteCards by viewModel.uncategorizedNoteCards.collectAsStateWithLifecycle()
                     val notesByFolderId by viewModel.noteCardsByFolderId.collectAsStateWithLifecycle()
                     val searchResultCards by viewModel.searchResultCards.collectAsStateWithLifecycle()
-                    val foldersWithNoteCounts by viewModel.foldersWithNoteCounts.collectAsStateWithLifecycle()
+                    val folderHierarchy by viewModel.folderHierarchy.collectAsStateWithLifecycle()
+                    val folderNodeById = remember(folderHierarchy) {
+                        folderHierarchy.associateBy { it.folder.id }
+                    }
 
                     val showSearchRes = (textFieldState.text.isNotBlank() || dateFilter != null) &&
                         searchBarState.currentValue == SearchBarValue.Collapsed
 
-                    // Ordered folder tabs: 0 = 全部, 1..N = 自定义文件夹..., N+1 = 未分类
-                    val pagerTabs = remember(foldersWithNoteCounts) {
+                    // Ordered folder tabs: 0 = 全部, 1..N = 顶层自定义文件夹..., N+1 = 未分类
+                    val pagerTabs = remember(folderHierarchy) {
                         buildList<DrawerItem> {
                             add(DrawerItem.AllNotes)
-                            foldersWithNoteCounts.forEach { add(DrawerItem.Folder(it.folder)) }
+                            folderHierarchy.forEach { add(DrawerItem.Folder(it.folder)) }
                             add(DrawerItem.Uncategorized)
                         }
                     }
@@ -1086,7 +1093,7 @@ fun MainScreenContent(
                     Column(modifier = Modifier.fillMaxSize()) {
                         if (!showSearchRes) {
                             FolderFilterBar(
-                                foldersWithNoteCounts = foldersWithNoteCounts,
+                                folderHierarchy = folderHierarchy,
                                 selectedDrawerItem = currentDrawerItem,
                                 pagerState = folderPagerState,
                                 onSelectAll = {
@@ -1112,6 +1119,18 @@ fun MainScreenContent(
                                 },
                                 onManageFoldersClick = { navigateToScreen(Screen.Folders) }
                             )
+
+                            if (stylePaneState.subFolderBarAnimationMode == SubFolderBarAnimationMode.EXPAND_UNDER_BAR) {
+                                InteractiveSubFolderDock(
+                                    pagerTabs = pagerTabs,
+                                    folderNodeById = folderNodeById,
+                                    pagerState = folderPagerState,
+                                    selectedSubFolderByParent = selectedSubFolderByParent,
+                                    onSelectSubFolder = { parentId, selection ->
+                                        viewModel.selectSubFolder(parentId, selection)
+                                    }
+                                )
+                            }
                         }
 
                         if (showSearchRes) {
@@ -1146,20 +1165,117 @@ fun MainScreenContent(
                                 beyondViewportPageCount = 0,
                                 key = { index -> pagerTabs.getOrNull(index)?.id ?: index.toString() }
                             ) { pageIndex ->
-                                val pageNotes = when (val tab = pagerTabs.getOrNull(pageIndex)) {
-                                    DrawerItem.AllNotes, null -> allNoteCards
-                                    DrawerItem.Uncategorized -> uncategorizedNoteCards
-                                    is DrawerItem.Folder -> notesByFolderId[tab.folder.id].orEmpty()
-                                    else -> emptyList()
+                                val tab = pagerTabs.getOrNull(pageIndex)
+                                val folderNode = (tab as? DrawerItem.Folder)?.let { folderNodeById[it.folder.id] }
+                                val subSelection = if (folderNode != null && folderNode.hasChildren) {
+                                    selectedSubFolderByParent[folderNode.folder.id] ?: SubFolderSelection.All
+                                } else {
+                                    SubFolderSelection.All
                                 }
-                                Page(
-                                    topPadding = 6.dp,
-                                    notes = pageNotes,
-                                    navigateToNote = { navigateToScreen(Screen.Note(it)) },
-                                    selectedNotes = selectedNotes,
-                                    noteItemProperties = noteItemProperties,
-                                    isSelectionMode = isSelectionMode
-                                )
+
+                                val pageNotes = remember(
+                                    tab,
+                                    folderNode,
+                                    subSelection,
+                                    allNoteCards,
+                                    uncategorizedNoteCards,
+                                    notesByFolderId
+                                ) {
+                                    when (tab) {
+                                        DrawerItem.AllNotes, null -> allNoteCards
+                                        DrawerItem.Uncategorized -> uncategorizedNoteCards
+                                        is DrawerItem.Folder -> {
+                                            if (folderNode == null || !folderNode.hasChildren) {
+                                                notesByFolderId[tab.folder.id].orEmpty()
+                                            } else {
+                                                when (subSelection) {
+                                                    SubFolderSelection.All -> {
+                                                        val groupIds = buildSet(folderNode.children.size + 1) {
+                                                            add(folderNode.folder.id)
+                                                            folderNode.children.forEach { add(it.folder.id) }
+                                                        }
+                                                        allNoteCards.filter { it.folderId in groupIds }
+                                                    }
+
+                                                    SubFolderSelection.DirectOnly -> {
+                                                        notesByFolderId[folderNode.folder.id].orEmpty()
+                                                    }
+
+                                                    is SubFolderSelection.SubFolder -> {
+                                                        notesByFolderId[subSelection.folderId].orEmpty()
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        else -> emptyList()
+                                    }
+                                }
+
+                                if (folderNode != null && folderNode.hasChildren) {
+                                    Column(modifier = Modifier.fillMaxSize()) {
+                                        if (stylePaneState.subFolderBarAnimationMode == SubFolderBarAnimationMode.FOLLOW_PAGE) {
+                                            SubFolderFilterBar(
+                                                node = folderNode,
+                                                selection = subSelection,
+                                                onSelect = { sel ->
+                                                    viewModel.selectSubFolder(folderNode.folder.id, sel)
+                                                }
+                                            )
+                                        }
+                                        AnimatedContent(
+                                            targetState = subSelection,
+                                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                                            transitionSpec = {
+                                                fadeIn(animationSpec = tween(160)) togetherWith
+                                                    fadeOut(animationSpec = tween(100))
+                                            },
+                                            label = "subFolderPageTransition"
+                                        ) { animatedSub ->
+                                            val animatedNotes = remember(
+                                                folderNode,
+                                                animatedSub,
+                                                allNoteCards,
+                                                notesByFolderId
+                                            ) {
+                                                when (animatedSub) {
+                                                    SubFolderSelection.All -> {
+                                                        val groupIds = buildSet(folderNode.children.size + 1) {
+                                                            add(folderNode.folder.id)
+                                                            folderNode.children.forEach { add(it.folder.id) }
+                                                        }
+                                                        allNoteCards.filter { it.folderId in groupIds }
+                                                    }
+
+                                                    SubFolderSelection.DirectOnly -> {
+                                                        notesByFolderId[folderNode.folder.id].orEmpty()
+                                                    }
+
+                                                    is SubFolderSelection.SubFolder -> {
+                                                        notesByFolderId[animatedSub.folderId].orEmpty()
+                                                    }
+                                                }
+                                            }
+                                            Page(
+                                                topPadding = 4.dp,
+                                                notes = animatedNotes,
+                                                navigateToNote = { navigateToScreen(Screen.Note(it)) },
+                                                selectedNotes = selectedNotes,
+                                                noteItemProperties = noteItemProperties,
+                                                isSelectionMode = isSelectionMode
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Page(
+                                        topPadding = 6.dp,
+                                        notes = pageNotes,
+                                        navigateToNote = { navigateToScreen(Screen.Note(it)) },
+                                        selectedNotes = selectedNotes,
+                                        noteItemProperties = noteItemProperties,
+                                        isSelectionMode = isSelectionMode
+                                    )
+                                }
                             }
                         }
                     }
@@ -1171,10 +1287,15 @@ fun MainScreenContent(
                 visible = isNotesSection && !isSelectionMode,
                 defaultNoteType = editorPaneState.defaultNoteType,
                 onCreateNote = { noteType ->
-                    val folderId = (currentDrawerItem as? DrawerItem.Folder)?.folder?.id
+                    val parentFolderId = (currentDrawerItem as? DrawerItem.Folder)?.folder?.id
+                    val activeSubSel = parentFolderId?.let { selectedSubFolderByParent[it] }
+                    val targetFolderId = when (activeSubSel) {
+                        is SubFolderSelection.SubFolder -> activeSubSel.folderId
+                        else -> parentFolderId
+                    }
                     navigateToScreen(
                         Screen.Note(
-                            folderId = folderId,
+                            folderId = targetFolderId,
                             noteType = noteType.ordinal
                         )
                     )
@@ -1268,8 +1389,13 @@ fun MainScreenContent(
 
     if (showFoldersDialog) {
         val foldersWithNoteCounts by viewModel.foldersWithNoteCounts.collectAsStateWithLifecycle()
+        val activeParentId = (currentDrawerItem as? DrawerItem.Folder)?.folder?.id
+        val currentTargetFolderId = when (val sub = activeParentId?.let { selectedSubFolderByParent[it] }) {
+            is SubFolderSelection.SubFolder -> sub.folderId
+            else -> activeParentId
+        }
         FoldersDialog(
-            oFolderId = (currentDrawerItem as? DrawerItem.Folder)?.folder?.id,
+            oFolderId = currentTargetFolderId,
             foldersWithNoteCounts = foldersWithNoteCounts,
             onDismissRequest = { showFoldersDialog = false },
             onSelect = { folderId ->

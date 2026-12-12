@@ -52,6 +52,12 @@ import org.yangdai.kori.data.sync.GitHubSyncConfig
 import org.yangdai.kori.data.sync.OneDriveSyncConfig
 import org.yangdai.kori.data.sync.SyncUiState
 import org.yangdai.kori.data.sync.WebDavConfig
+import org.yangdai.kori.domain.model.FolderDeleteMode
+import org.yangdai.kori.domain.model.FolderTreeNode
+import org.yangdai.kori.domain.model.SubFolderSelection
+import org.yangdai.kori.domain.model.buildFolderHierarchy
+import org.yangdai.kori.domain.model.canAssignParentFolder
+import org.yangdai.kori.domain.model.sanitizeTwoLevelFolders
 import org.yangdai.kori.domain.repository.DataStoreRepository
 import org.yangdai.kori.domain.repository.FolderRepository
 import org.yangdai.kori.domain.repository.NoteRepository
@@ -74,6 +80,7 @@ import org.yangdai.kori.presentation.screen.settings.EditorPaneState
 import org.yangdai.kori.presentation.screen.settings.OpenNoteBackupData
 import org.yangdai.kori.presentation.screen.settings.SecurityPaneState
 import org.yangdai.kori.presentation.screen.settings.StylePaneState
+import org.yangdai.kori.presentation.screen.settings.SubFolderBarAnimationMode
 import org.yangdai.kori.presentation.screen.settings.TemplatePaneState
 import org.yangdai.kori.presentation.screen.settings.decryptBackupDataWithCompatibility
 import org.yangdai.kori.presentation.screen.settings.extractBackupMediaRelativePaths
@@ -210,12 +217,39 @@ class MainViewModel(
     private val _currentDrawerItem = MutableStateFlow<DrawerItem>(DrawerItem.AllNotes)
     val currentDrawerItem: StateFlow<DrawerItem> = _currentDrawerItem.asStateFlow()
 
+    private val _selectedSubFolderByParent = MutableStateFlow<Map<String, SubFolderSelection>>(emptyMap())
+    val selectedSubFolderByParent: StateFlow<Map<String, SubFolderSelection>> =
+        _selectedSubFolderByParent.asStateFlow()
+
     fun selectDrawerItem(item: DrawerItem) {
+        if (item is DrawerItem.Folder && item.folder.isSubFolder) {
+            val parentId = item.folder.parentId
+            val parent = foldersWithNoteCounts.value.firstOrNull { it.folder.id == parentId }?.folder
+            if (parent != null) {
+                _currentDrawerItem.value = DrawerItem.Folder(parent)
+                _currentFolderId.value = parent.id
+                selectSubFolder(parent.id, SubFolderSelection.SubFolder(item.folder.id))
+                return
+            }
+        }
         _currentDrawerItem.value = item
         if (item is DrawerItem.Folder) {
             _currentFolderId.value = item.folder.id
         } else {
             _currentFolderId.value = null
+        }
+    }
+
+    fun selectTopFolderFromDrawer(folder: FolderEntity) {
+        _currentDrawerItem.value = DrawerItem.Folder(folder)
+        _currentFolderId.value = folder.id
+        selectSubFolder(folder.id, SubFolderSelection.All)
+    }
+
+    fun selectSubFolder(parentFolderId: String, selection: SubFolderSelection) {
+        _selectedSubFolderByParent.update { current ->
+            if (current[parentFolderId] == selection) current
+            else current + (parentFolderId to selection)
         }
     }
 
@@ -596,14 +630,30 @@ class MainViewModel(
             initialValue = emptyList()
         )
 
+    val folderHierarchy: StateFlow<List<FolderTreeNode>> = foldersWithNoteCounts
+        .map { buildFolderHierarchy(it) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
+
     init {
         viewModelScope.launch {
             foldersWithNoteCounts.collect { folders ->
+                val byId = folders.associateBy { it.folder.id }
                 val current = _currentDrawerItem.value
                 if (current is DrawerItem.Folder) {
-                    val matched = folders.firstOrNull { it.folder.id == current.folder.id }?.folder
+                    val matched = byId[current.folder.id]?.folder
                     if (matched != null) {
-                        if (matched != current.folder) {
+                        val pid = matched.parentId?.takeIf { it.isNotBlank() }
+                        val parentFolder = pid?.let { byId[it]?.folder }
+                        if (parentFolder != null && parentFolder.parentId.isNullOrBlank()) {
+                            // Current top-level folder became a subfolder -> keep user on its parent + subfolder filter
+                            _currentDrawerItem.value = DrawerItem.Folder(parentFolder)
+                            _currentFolderId.value = parentFolder.id
+                            selectSubFolder(parentFolder.id, SubFolderSelection.SubFolder(matched.id))
+                        } else if (matched != current.folder) {
                             _currentDrawerItem.value = DrawerItem.Folder(matched)
                         }
                     } else {
@@ -611,14 +661,42 @@ class MainViewModel(
                         _currentFolderId.value = null
                     }
                 }
+
+                // Prune stale subfolder selections if a child folder was deleted or promoted
+                val childrenByParent = folders
+                    .filter { !it.folder.parentId.isNullOrBlank() }
+                    .groupBy({ it.folder.parentId!! }, { it.folder.id })
+                _selectedSubFolderByParent.update { existing ->
+                    if (existing.isEmpty()) existing
+                    else buildMap {
+                        existing.forEach { (parentId, sel) ->
+                            val validChildren = childrenByParent[parentId].orEmpty()
+                            if (validChildren.isEmpty()) {
+                                // No longer has children -> reset
+                            } else if (sel is SubFolderSelection.SubFolder && sel.folderId !in validChildren) {
+                                put(parentId, SubFolderSelection.All)
+                            } else {
+                                put(parentId, sel)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 
-    fun createFolder(name: String, colorValue: Long = defaultFolderColor, isStarred: Boolean = false) {
+    fun createFolder(
+        name: String,
+        colorValue: Long = defaultFolderColor,
+        isStarred: Boolean = false,
+        parentId: String? = null
+    ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
+            val allFolders = foldersWithNoteCounts.value.map { it.folder }
+            val safeParentId = parentId?.takeIf { it.isNotBlank() }
+                ?.takeIf { canAssignParentFolder("", it, allFolders) }
             val nextOrder = (foldersWithNoteCounts.value.maxOfOrNull { it.folder.sortOrder } ?: -1) + 1
             folderRepository.insertFolder(
                 FolderEntity(
@@ -626,7 +704,8 @@ class MainViewModel(
                     name = trimmed,
                     colorValue = colorValue,
                     isStarred = isStarred,
-                    sortOrder = nextOrder
+                    sortOrder = nextOrder,
+                    parentId = safeParentId
                 )
             )
         }
@@ -635,6 +714,13 @@ class MainViewModel(
     fun updateFolder(folder: FolderEntity) {
         viewModelScope.launch {
             folderRepository.updateFolder(folder)
+        }
+    }
+
+    fun moveFolderToTopLevel(folder: FolderEntity) {
+        if (!folder.isSubFolder) return
+        viewModelScope.launch {
+            folderRepository.updateFolder(folder.copy(parentId = null))
         }
     }
 
@@ -647,6 +733,12 @@ class MainViewModel(
     fun deleteFolder(folder: FolderEntity) {
         viewModelScope.launch {
             folderRepository.deleteFolder(folder)
+        }
+    }
+
+    fun deleteParentFolder(folderId: String, mode: FolderDeleteMode) {
+        viewModelScope.launch {
+            folderRepository.deleteParentFolder(folderId, mode)
         }
     }
 
@@ -840,7 +932,10 @@ class MainViewModel(
         fontFamily = AppFontFamily.fromInt(dataStoreRepository.getInt(Constants.Preferences.FONT_FAMILY, 0)),
         customFontPath = dataStoreRepository.getString(Constants.Preferences.CUSTOM_FONT_PATH, ""),
         customFontName = dataStoreRepository.getString(Constants.Preferences.CUSTOM_FONT_NAME, ""),
-        scrollbarHapticEnabled = dataStoreRepository.getBoolean(Constants.Preferences.SCROLLBAR_HAPTIC_ENABLED, true)
+        scrollbarHapticEnabled = dataStoreRepository.getBoolean(Constants.Preferences.SCROLLBAR_HAPTIC_ENABLED, true),
+        subFolderBarAnimationMode = SubFolderBarAnimationMode.fromInt(
+            dataStoreRepository.getInt(Constants.Preferences.SUB_FOLDER_BAR_ANIMATION_MODE, 0)
+        )
     )
 
     val stylePaneState = combine(
@@ -861,20 +956,23 @@ class MainViewModel(
             dataStoreRepository.intFlow(Constants.Preferences.FONT_FAMILY, 0),
             dataStoreRepository.stringFlow(Constants.Preferences.CUSTOM_FONT_PATH),
             dataStoreRepository.stringFlow(Constants.Preferences.CUSTOM_FONT_NAME),
-            dataStoreRepository.booleanFlow(Constants.Preferences.SCROLLBAR_HAPTIC_ENABLED, true)
-        ) { fontFamily, customFontPath, customFontName, scrollbarHapticEnabled ->
+            dataStoreRepository.booleanFlow(Constants.Preferences.SCROLLBAR_HAPTIC_ENABLED, true),
+            dataStoreRepository.intFlow(Constants.Preferences.SUB_FOLDER_BAR_ANIMATION_MODE, 0)
+        ) { fontFamily, customFontPath, customFontName, scrollbarHapticEnabled, subFolderBarAnimationMode ->
             Pair(
                 Triple(AppFontFamily.fromInt(fontFamily), customFontPath, customFontName),
-                scrollbarHapticEnabled
+                Pair(scrollbarHapticEnabled, SubFolderBarAnimationMode.fromInt(subFolderBarAnimationMode))
             )
         }
-    ) { base, (fontTriple, scrollbarHapticEnabled) ->
+    ) { base, (fontTriple, interactionPair) ->
         val (fontFamily, customFontPath, customFontName) = fontTriple
+        val (scrollbarHapticEnabled, subFolderBarAnimationMode) = interactionPair
         base.copy(
             fontFamily = fontFamily,
             customFontPath = customFontPath,
             customFontName = customFontName,
-            scrollbarHapticEnabled = scrollbarHapticEnabled
+            scrollbarHapticEnabled = scrollbarHapticEnabled,
+            subFolderBarAnimationMode = subFolderBarAnimationMode
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, initialStylePaneState)
 
@@ -1139,7 +1237,7 @@ class MainViewModel(
             delay(300L.milliseconds)
             runCatching {
                 val backupData = backupJsonCodec.decodeFromString<BackupData>(json)
-                folderRepository.insertFolders(
+                val decodedFolders = sanitizeTwoLevelFolders(
                     backupData.folders.map {
                         it.copy(
                             name =
@@ -1151,6 +1249,7 @@ class MainViewModel(
                         )
                     }
                 )
+                folderRepository.insertFolders(decodedFolders)
                 noteRepository.insertNotes(
                     backupData.notes.map {
                         it.copy(

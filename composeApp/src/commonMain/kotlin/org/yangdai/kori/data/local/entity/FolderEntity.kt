@@ -19,7 +19,8 @@ import kotlin.time.Clock
     tableName = "folders",
     indices = [
         Index(value = ["name"]), // 为 name 添加索引
-        Index(value = ["created_at"]) // 为 created_at 添加索引
+        Index(value = ["created_at"]), // 为 created_at 添加索引
+        Index(value = ["parent_id"], name = "idx_folders_parent_id") // 为 parent_id 添加索引
     ]
 )
 data class FolderEntity(
@@ -34,8 +35,13 @@ data class FolderEntity(
     @ColumnInfo(name = "is_starred")
     val isStarred: Boolean = false, // 是否被置顶/星标，默认为 false
     @ColumnInfo(name = "sort_order", defaultValue = "0")
-    val sortOrder: Int = 0 // 自定义排序顺序
-)
+    val sortOrder: Int = 0, // 自定义排序顺序
+    @ColumnInfo(name = "parent_id")
+    val parentId: String? = null // 可选父文件夹 ID（最多支持两级目录，null 表示顶层文件夹）
+) {
+    val isSubFolder: Boolean
+        get() = !parentId.isNullOrBlank()
+}
 
 val defaultFolderColor = (0x10UL).toLong() // 默认颜色值
 val folderColorOptions = listOf(

@@ -23,12 +23,14 @@ import kori.composeapp.generated.resources.confirm
 import kori.composeapp.generated.resources.deleting_a_folder_will_also_delete_all_the_notes_it_contains_and_they_cannot_be_restored_do_you_want_to_continue
 import kori.composeapp.generated.resources.name
 import kori.composeapp.generated.resources.new_folder
+import kori.composeapp.generated.resources.new_subfolder
 import kori.composeapp.generated.resources.open_navigation_drawer
 import kori.composeapp.generated.resources.rename
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.presentation.component.TooltipIconButton
+import org.yangdai.kori.presentation.component.dialog.DeleteParentFolderDialog
 import org.yangdai.kori.presentation.component.dialog.WarningDialog
 import org.yangdai.kori.presentation.component.main.AdaptiveNavigationDrawerLayout
 import org.yangdai.kori.presentation.component.main.DrawerState
@@ -52,6 +54,8 @@ fun MainScreen(
     val currentDrawerItem by viewModel.currentDrawerItem.collectAsStateWithLifecycle()
 
     val foldersWithNoteCounts by viewModel.foldersWithNoteCounts.collectAsStateWithLifecycle()
+    val folderHierarchy by viewModel.folderHierarchy.collectAsStateWithLifecycle()
+    val selectedSubFolderByParent by viewModel.selectedSubFolderByParent.collectAsStateWithLifecycle()
     val allNotesCount by viewModel.activeNotesCount.collectAsStateWithLifecycle()
     val uncategorizedNotesCount by viewModel.uncategorizedNotesCount.collectAsStateWithLifecycle()
     val activeTodosCount by viewModel.activeTodosCount.collectAsStateWithLifecycle()
@@ -61,6 +65,7 @@ fun MainScreen(
     val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
 
     var showNewFolderDialog by remember { mutableStateOf(false) }
+    var creatingSubFolderParent by remember { mutableStateOf<FolderEntity?>(null) }
     var renamingFolder by remember { mutableStateOf<FolderEntity?>(null) }
     var deletingFolder by remember { mutableStateOf<FolderEntity?>(null) }
 
@@ -75,6 +80,8 @@ fun MainScreen(
                     activeTodosCount = activeTodosCount,
                     trashNotesCount = trashNotesCount,
                     foldersWithNoteCounts = foldersWithNoteCounts,
+                    folderHierarchy = folderHierarchy,
+                    selectedSubFolderByParent = selectedSubFolderByParent,
                     selectedItem = currentDrawerItem,
                     isAppProtected = isAppProtected,
                     isCloudSyncSupported = viewModel.isCloudSyncSupported,
@@ -85,6 +92,12 @@ fun MainScreen(
                 onCloseClick = { scope.launch { drawerState.close() } },
                 onCreateFolderClick = {
                     showNewFolderDialog = true
+                },
+                onCreateSubFolderClick = { parentFolder ->
+                    creatingSubFolderParent = parentFolder
+                },
+                onMoveFolderToTopLevel = { folder ->
+                    viewModel.moveFolderToTopLevel(folder)
                 },
                 onTogglePinFolder = { folder ->
                     viewModel.toggleFolderPin(folder)
@@ -114,6 +127,16 @@ fun MainScreen(
                 onItemClick = { item ->
                     scope.launch { drawerState.close() }
                     viewModel.selectDrawerItem(item)
+                },
+                onTopFolderClick = { folder ->
+                    scope.launch { drawerState.close() }
+                    viewModel.selectTopFolderFromDrawer(folder)
+                },
+                onSubFolderClick = { _, child ->
+                    scope.launch { drawerState.close() }
+                    viewModel.selectDrawerItem(
+                        org.yangdai.kori.presentation.component.main.DrawerItem.Folder(child)
+                    )
                 }
             )
         }
@@ -207,14 +230,60 @@ fun MainScreen(
         )
     }
 
-    deletingFolder?.let { folder ->
-        WarningDialog(
-            message = stringResource(Res.string.deleting_a_folder_will_also_delete_all_the_notes_it_contains_and_they_cannot_be_restored_do_you_want_to_continue),
-            onDismissRequest = { deletingFolder = null },
-            onConfirm = {
-                viewModel.deleteFolder(folder)
-                deletingFolder = null
+    creatingSubFolderParent?.let { parent ->
+        var name by remember(parent.id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { creatingSubFolderParent = null },
+            title = { Text("${stringResource(Res.string.new_subfolder)} · ${parent.name}") },
+            text = {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    placeholder = { Text(stringResource(Res.string.name)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { creatingSubFolderParent = null }) {
+                    Text(stringResource(Res.string.cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        viewModel.createFolder(name = name, parentId = parent.id)
+                        creatingSubFolderParent = null
+                    }
+                ) {
+                    Text(stringResource(Res.string.confirm))
+                }
             }
         )
+    }
+
+    deletingFolder?.let { folder ->
+        val childCount = folderHierarchy.firstOrNull { it.folder.id == folder.id }?.children?.size ?: 0
+        if (childCount > 0) {
+            DeleteParentFolderDialog(
+                folder = folder,
+                childCount = childCount,
+                onDismissRequest = { deletingFolder = null },
+                onConfirm = { mode ->
+                    viewModel.deleteParentFolder(folder.id, mode)
+                    deletingFolder = null
+                }
+            )
+        } else {
+            WarningDialog(
+                message = stringResource(Res.string.deleting_a_folder_will_also_delete_all_the_notes_it_contains_and_they_cannot_be_restored_do_you_want_to_continue),
+                onDismissRequest = { deletingFolder = null },
+                onConfirm = {
+                    viewModel.deleteFolder(folder)
+                    deletingFolder = null
+                }
+            )
+        }
     }
 }

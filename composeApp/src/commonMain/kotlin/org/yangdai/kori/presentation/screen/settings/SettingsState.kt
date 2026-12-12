@@ -15,6 +15,16 @@ enum class AppFontFamily(private val value: Int, val cssKey: String) {
     }
 }
 
+enum class SubFolderBarAnimationMode(private val value: Int) {
+    FOLLOW_PAGE(0),
+    EXPAND_UNDER_BAR(1);
+
+    companion object {
+        fun fromInt(value: Int) = entries.firstOrNull { it.value == value } ?: FOLLOW_PAGE
+        fun SubFolderBarAnimationMode.toInt() = value
+    }
+}
+
 @Immutable
 data class StylePaneState(
     val theme: AppTheme = AppTheme.SYSTEM,
@@ -24,7 +34,8 @@ data class StylePaneState(
     val fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     val customFontPath: String = "",
     val customFontName: String = "",
-    val scrollbarHapticEnabled: Boolean = true
+    val scrollbarHapticEnabled: Boolean = true,
+    val subFolderBarAnimationMode: SubFolderBarAnimationMode = SubFolderBarAnimationMode.FOLLOW_PAGE
 )
 
 @Immutable

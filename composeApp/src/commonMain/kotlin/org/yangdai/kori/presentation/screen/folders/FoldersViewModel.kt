@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.entity.FolderEntity
+import org.yangdai.kori.domain.model.FolderDeleteMode
+import org.yangdai.kori.domain.model.FolderTreeNode
+import org.yangdai.kori.domain.model.buildFolderHierarchy
 import org.yangdai.kori.domain.repository.DataStoreRepository
 import org.yangdai.kori.domain.repository.FolderRepository
 import org.yangdai.kori.domain.sort.FolderSortType
@@ -49,6 +52,14 @@ class FoldersViewModel(
                 initialValue = emptyList()
             )
 
+    val folderHierarchy: StateFlow<List<FolderTreeNode>> = folders
+        .map { buildFolderHierarchy(it) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
     fun createFolder(folderEntity: FolderEntity) {
         viewModelScope.launch {
             val nextOrder = (folders.value.maxOfOrNull { it.folder.sortOrder } ?: -1) + 1
@@ -71,6 +82,12 @@ class FoldersViewModel(
     fun deleteFolder(folderEntity: FolderEntity) {
         viewModelScope.launch {
             folderRepository.deleteFolder(folderEntity)
+        }
+    }
+
+    fun deleteParentFolder(folderId: String, mode: FolderDeleteMode) {
+        viewModelScope.launch {
+            folderRepository.deleteParentFolder(folderId, mode)
         }
     }
 

@@ -398,4 +398,24 @@
     <string name="todo_cleared_completed_snackbar">Cleared %1$d completed</string>
     <string name="todo_undo_action">Undo</string>
     <string name="todo_drag_hint">Long press and drag to reorder</string>
+    <string name="subfolder_all_pill">All</string>
+    <string name="subfolder_direct_pill">General</string>
+    <string name="new_subfolder">New subfolder</string>
+    <string name="parent_folder">Parent folder</string>
+    <string name="parent_folder_none">None (Top-level)</string>
+    <string name="parent_folder_has_children_hint">Contains subfolders (max 2 levels)</string>
+    <string name="move_to_top_level">Move to top level</string>
+    <string name="delete_parent_folder_title">Delete "%1$s"?</string>
+    <string name="delete_parent_folder_message">This folder contains %1$d subfolders. Choose how to handle them:</string>
+    <string name="delete_parent_dissolve">Ungroup only (keep all notes)</string>
+    <string name="delete_parent_dissolve_desc">Move subfolders to top level and keep direct notes as uncategorized</string>
+    <string name="delete_parent_trash_all">Move all to Trash</string>
+    <string name="delete_parent_trash_all_desc">Delete subfolders and move all notes inside to Recently Deleted</string>
+    <string name="subfolder_bar_animation">Subfolder bar animation</string>
+    <string name="subfolder_bar_animation_desc">How the second-row subfolder pills animate when swiping between folders</string>
+    <string name="subfolder_anim_follow_page">Follow page swipe</string>
+    <string name="subfolder_anim_follow_page_desc">Subfolder pills sit inside each page and slide 1:1 with it, zero vertical jump</string>
+    <string name="subfolder_anim_expand_under_bar">Interactive expand</string>
+    <string name="subfolder_anim_expand_under_bar_desc">Subfolder pills dock under the top bar and smoothly expand or collapse 1:1 as you swipe</string>
+    <string name="subfolder_count_badge">%1$d subfolders</string>
 </resources>

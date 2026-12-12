@@ -395,4 +395,24 @@
     <string name="todo_cleared_completed_snackbar">已清空 %1$d 条已完成待办</string>
     <string name="todo_undo_action">撤销</string>
     <string name="todo_drag_hint">长按拖动可调整顺序</string>
+    <string name="subfolder_all_pill">全部</string>
+    <string name="subfolder_direct_pill">未细分</string>
+    <string name="new_subfolder">新建子文件夹</string>
+    <string name="parent_folder">所属父文件夹</string>
+    <string name="parent_folder_none">无（顶层文件夹）</string>
+    <string name="parent_folder_has_children_hint">当前已包含子文件夹（最多支持两级）</string>
+    <string name="move_to_top_level">移回顶层</string>
+    <string name="delete_parent_folder_title">删除「%1$s」？</string>
+    <string name="delete_parent_folder_message">该文件夹包含 %1$d 个子文件夹，请选择处理方式：</string>
+    <string name="delete_parent_dissolve">仅解散分组（保留全部笔记）</string>
+    <string name="delete_parent_dissolve_desc">子文件夹升回顶层，直属笔记转为未分类，不丢失任何笔记</string>
+    <string name="delete_parent_trash_all">连同子文件夹一起移入回收站</string>
+    <string name="delete_parent_trash_all_desc">删除该分组及所有子文件夹，并将名下笔记全部移入最近删除（可恢复）</string>
+    <string name="subfolder_bar_animation">二级子文件夹动效</string>
+    <string name="subfolder_bar_animation_desc">在有/无子文件夹的分类间横划切换时的过渡方式</string>
+    <string name="subfolder_anim_follow_page">随页横划</string>
+    <string name="subfolder_anim_follow_page_desc">二级小胶囊位于页面顶部，随整页 1:1 滑进滑出，列表无上下跳动</string>
+    <string name="subfolder_anim_expand_under_bar">跟手伸缩</string>
+    <string name="subfolder_anim_expand_under_bar_desc">二级小胶囊固定在顶栏下方，随手指横划进度 1:1 实时展开或收起</string>
+    <string name="subfolder_count_badge">%1$d 个子文件夹</string>
 </resources>

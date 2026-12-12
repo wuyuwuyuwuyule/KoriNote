@@ -14,6 +14,7 @@ import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.data.local.entity.SyncRecordEntity
 import org.yangdai.kori.data.local.entity.TodoEntity
+import org.yangdai.kori.domain.model.sanitizeTwoLevelFolders
 import org.yangdai.kori.presentation.screen.settings.extractBackupMediaRelativePaths
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -331,6 +332,17 @@ class CloudSyncEngine internal constructor(
                     localNotesBeforeFolderMerge = localNotesBeforeFolderMerge
                 )
             }
+
+            // Enforce strict max 2-level folder invariant after multi-device merge
+            val mergedFolders = folderDao.getAllFoldersRaw()
+            val sanitized = sanitizeTwoLevelFolders(mergedFolders)
+            sanitized.forEachIndexed { idx, fixed ->
+                val original = mergedFolders[idx]
+                if (fixed.parentId != original.parentId) {
+                    folderDao.updateFolderParentId(fixed.id, fixed.parentId)
+                    pulledAnyLocal = true
+                }
+            }
         }
 
         private suspend fun mergeSingleFolder(
@@ -380,6 +392,7 @@ class CloudSyncEngine internal constructor(
                                 noteDao.updateNote(childNote.copy(folderId = null))
                             }
                         }
+                        folderDao.clearParentIdForChildren(folderId)
                         folderDao.deleteFolderById(folderId)
                         pulledAnyLocal = true
                         syncRecordDao.deleteRecord(key)
@@ -1084,6 +1097,10 @@ class CloudSyncEngine internal constructor(
             append(folder.colorValue).append('\u0000')
             append(folder.isStarred).append('\u0000')
             append(folder.sortOrder)
+            // Only append parentId when non-empty to keep hash 100% backward-compatible for top-level folders
+            if (!folder.parentId.isNullOrEmpty()) {
+                append('\u0000').append(folder.parentId)
+            }
         }
         return platformSupport.sha256Hex(canonical.encodeToByteArray())
     }

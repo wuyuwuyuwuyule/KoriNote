@@ -101,6 +101,17 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "ALTER TABLE folders ADD COLUMN parent_id TEXT DEFAULT NULL"
+        )
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `idx_folders_parent_id` ON `folders` (`parent_id`)"
+        )
+    }
+}
+
 @Database(
     entities = [
         NoteEntity::class,
@@ -109,7 +120,7 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         SyncRecordEntity::class,
         TodoEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 @ConstructedBy(AppDatabaseConstructor::class)
@@ -131,7 +142,7 @@ fun getRoomDatabase(
     builder: RoomDatabase.Builder<AppDatabase>
 ): AppDatabase {
     return builder
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
         .fallbackToDestructiveMigration(true)
         .fallbackToDestructiveMigrationOnDowngrade(true)
         .setDriver(BundledSQLiteDriver())

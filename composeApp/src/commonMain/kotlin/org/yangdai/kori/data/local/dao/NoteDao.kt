@@ -65,6 +65,15 @@ interface NoteDao {
     @Query("SELECT id FROM notes WHERE folder_id = :folderId")
     suspend fun getNoteIdsByFolderId(folderId: String): List<String>
 
+    @Query("SELECT id FROM notes WHERE folder_id IN (:folderIds)")
+    suspend fun getNoteIdsByFolderIds(folderIds: List<String>): List<String>
+
+    @Query("UPDATE notes SET folder_id = NULL, updated_at = :updatedAt WHERE folder_id = :folderId")
+    suspend fun detachNotesFromFolder(folderId: String, updatedAt: String)
+
+    @Query("UPDATE notes SET folder_id = NULL, is_deleted = 1, is_pinned = 0, updated_at = :updatedAt WHERE folder_id IN (:folderIds)")
+    suspend fun softDeleteNotesInFolders(folderIds: List<String>, updatedAt: String)
+
     // 回收站中的笔记 - 按修改时间降序（默认）
     @Query("SELECT * FROM notes WHERE is_deleted = 1 ORDER BY updated_at DESC")
     fun getNotesInTrashOrderByUpdatedDesc(): Flow<List<NoteEntity>>

@@ -28,6 +28,18 @@ interface FolderDao {
     @Query("DELETE FROM folders WHERE id = :id")
     suspend fun deleteFolderById(id: String)
 
+    @Query("DELETE FROM folders WHERE id IN (:ids)")
+    suspend fun deleteFoldersByIds(ids: List<String>)
+
+    @Query("SELECT id FROM folders WHERE parent_id = :parentId")
+    suspend fun getChildFolderIds(parentId: String): List<String>
+
+    @Query("UPDATE folders SET parent_id = NULL WHERE parent_id = :parentId")
+    suspend fun clearParentIdForChildren(parentId: String)
+
+    @Query("UPDATE folders SET parent_id = :parentId WHERE id = :id")
+    suspend fun updateFolderParentId(id: String, parentId: String?)
+
     @Query("DELETE FROM folders")
     suspend fun deleteAllFolders()
 

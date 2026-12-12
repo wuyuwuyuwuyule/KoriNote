@@ -3,12 +3,14 @@ package org.yangdai.kori.presentation.component.dialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.SubdirectoryArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -34,12 +36,14 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.destination_folder
 import kori.composeapp.generated.resources.uncategorized
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.entity.defaultFolderColor
+import org.yangdai.kori.domain.model.flattenFolderHierarchy
 
 @Composable
 fun FoldersDialog(
@@ -51,6 +55,9 @@ fun FoldersDialog(
 ) {
 
     var selectedFolderId by remember { mutableStateOf(oFolderId) }
+    val flatFolders = remember(foldersWithNoteCounts) {
+        flattenFolderHierarchy(foldersWithNoteCounts)
+    }
     val haptic = LocalHapticFeedback.current
 
     val onConfirm = {
@@ -95,17 +102,26 @@ fun FoldersDialog(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                         )
                     }
-                    items(foldersWithNoteCounts, key = { it.folder.id }) { group ->
-                        val folder = group.folder
+                    items(flatFolders, key = { it.folder.id }) { flatItem ->
+                        val folder = flatItem.folder
                         val isSelected = selectedFolderId == folder.id
+                        val tint = if (defaultFolderColor == folder.colorValue) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color(folder.colorValue)
+                        }
                         ListItem(
-                            modifier = Modifier.clickable { selectedFolderId = folder.id },
+                            modifier = Modifier
+                                .clickable { selectedFolderId = folder.id }
+                                .padding(start = if (flatItem.isSubFolder) 24.dp else 0.dp),
                             leadingContent = {
                                 Icon(
-                                    imageVector = if (isSelected) Icons.Outlined.FolderOpen
-                                    else Icons.Outlined.Folder,
-                                    tint = if (defaultFolderColor == folder.colorValue) MaterialTheme.colorScheme.primary
-                                    else Color(folder.colorValue),
+                                    imageVector = when {
+                                        isSelected -> Icons.Outlined.FolderOpen
+                                        flatItem.isSubFolder -> Icons.Outlined.SubdirectoryArrowRight
+                                        else -> Icons.Outlined.Folder
+                                    },
+                                    tint = tint,
                                     contentDescription = null
                                 )
                             },

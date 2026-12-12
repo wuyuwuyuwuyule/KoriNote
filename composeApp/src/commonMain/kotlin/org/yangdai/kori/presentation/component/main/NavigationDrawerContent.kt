@@ -1,11 +1,17 @@
 package org.yangdai.kori.presentation.component.main
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -26,6 +32,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.CloudDone
@@ -59,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -81,7 +90,9 @@ import kori.composeapp.generated.resources.all_content
 import kori.composeapp.generated.resources.delete
 import kori.composeapp.generated.resources.lock
 import kori.composeapp.generated.resources.manage_folders
+import kori.composeapp.generated.resources.move_to_top_level
 import kori.composeapp.generated.resources.new_folder
+import kori.composeapp.generated.resources.new_subfolder
 import kori.composeapp.generated.resources.pin_folder
 import kori.composeapp.generated.resources.recently_deleted
 import kori.composeapp.generated.resources.rename
@@ -102,6 +113,8 @@ import org.yangdai.kori.data.local.entity.defaultFolderColor
 import org.yangdai.kori.data.sync.CloudSyncConfig
 import org.yangdai.kori.data.sync.SyncStatus
 import org.yangdai.kori.data.sync.SyncUiState
+import org.yangdai.kori.domain.model.FolderTreeNode
+import org.yangdai.kori.domain.model.SubFolderSelection
 import org.yangdai.kori.presentation.component.TooltipIconButton
 import org.yangdai.kori.presentation.component.setting.detail.formatSyncRelativeTime
 import org.yangdai.kori.presentation.navigation.Screen
@@ -118,6 +131,8 @@ data class DrawerState(
     val activeTodosCount: Int = 0,
     val trashNotesCount: Int = 0,
     val foldersWithNoteCounts: List<FolderWithNoteCount> = emptyList(),
+    val folderHierarchy: List<FolderTreeNode> = emptyList(),
+    val selectedSubFolderByParent: Map<String, SubFolderSelection> = emptyMap(),
     val selectedItem: DrawerItem = DrawerItem.AllNotes,
     val isAppProtected: Boolean = false,
     val isCloudSyncSupported: Boolean = false,
@@ -147,7 +162,8 @@ sealed class DrawerItem(val id: String) {
                         drawerItem.folder.colorValue,
                         drawerItem.folder.createdAt,
                         drawerItem.folder.isStarred,
-                        drawerItem.folder.sortOrder
+                        drawerItem.folder.sortOrder,
+                        drawerItem.folder.parentId ?: ""
                     )
                 }
             },
@@ -164,7 +180,8 @@ sealed class DrawerItem(val id: String) {
                             colorValue = (state[3] as Number).toLong(),
                             createdAt = state[4] as String,
                             isStarred = (state.getOrNull(5) as? Boolean) ?: false,
-                            sortOrder = (state.getOrNull(6) as? Number)?.toInt() ?: 0
+                            sortOrder = (state.getOrNull(6) as? Number)?.toInt() ?: 0,
+                            parentId = (state.getOrNull(7) as? String)?.takeIf { it.isNotBlank() }
                         )
                     )
 
@@ -183,6 +200,10 @@ private fun DrawerRowItem(
     count: Int?,
     isSelected: Boolean,
     isPinned: Boolean = false,
+    isIndented: Boolean = false,
+    hasExpandChevron: Boolean = false,
+    isExpanded: Boolean = false,
+    onToggleExpand: (() -> Unit)? = null,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -194,31 +215,41 @@ private fun DrawerRowItem(
         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
     }
     val countColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 90f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "drawerChevronRotation"
+    )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp)
-            .height(48.dp)
+            .padding(
+                start = if (isIndented) 30.dp else 12.dp,
+                end = 12.dp,
+                top = 2.dp,
+                bottom = 2.dp
+            )
+            .height(if (isIndented) 44.dp else 48.dp)
             .clip(shape)
             .background(if (isSelected) selectedBg else Color.Transparent)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 14.dp),
+            .padding(start = 14.dp, end = if (hasExpandChevron) 4.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(21.dp)
+            modifier = Modifier.size(if (isIndented) 19.dp else 21.dp)
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(if (isIndented) 12.dp else 14.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyLarge,
+            style = if (isIndented) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
             color = contentColor,
             maxLines = 1,
@@ -244,6 +275,21 @@ private fun DrawerRowItem(
                 maxLines = 1
             )
         }
+        if (hasExpandChevron && onToggleExpand != null) {
+            IconButton(
+                onClick = onToggleExpand,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(19.dp)
+                        .rotate(chevronRotation)
+                )
+            }
+        }
     }
 }
 
@@ -253,6 +299,8 @@ fun NavigationDrawerContent(
     showCloseButton: Boolean = true,
     onCloseClick: () -> Unit = {},
     onCreateFolderClick: () -> Unit = {},
+    onCreateSubFolderClick: (FolderEntity) -> Unit = {},
+    onMoveFolderToTopLevel: (FolderEntity) -> Unit = {},
     onTogglePinFolder: (FolderEntity) -> Unit = {},
     onRenameFolder: (FolderEntity) -> Unit = {},
     onDeleteFolder: (FolderEntity) -> Unit = {},
@@ -260,9 +308,14 @@ fun NavigationDrawerContent(
     onOpenSyncSettings: () -> Unit = {},
     onLockClick: () -> Unit,
     navigateToScreen: (Screen) -> Unit,
-    onItemClick: (DrawerItem) -> Unit
+    onItemClick: (DrawerItem) -> Unit,
+    onTopFolderClick: (FolderEntity) -> Unit = { onItemClick(DrawerItem.Folder(it)) },
+    onSubFolderClick: (parent: FolderEntity, child: FolderEntity) -> Unit = { _, child ->
+        onItemClick(DrawerItem.Folder(child))
+    }
 ) {
     val haptic = LocalHapticFeedback.current
+    val expandedParentIds = remember { mutableStateMapOf<String, Boolean>() }
 
     Column(
         modifier = Modifier
@@ -368,26 +421,39 @@ fun NavigationDrawerContent(
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
         )
 
-        // Flat list of custom folders (no collapsible header)
-        drawerState.foldersWithNoteCounts.fastForEach { folderWithNoteCount ->
-            val folder = folderWithNoteCount.folder
-            val isSelected = drawerState.selectedItem.id == folder.id
+        // Two-level collapsible list of custom folders
+        drawerState.folderHierarchy.fastForEach { node ->
+            val folder = node.folder
+            val activeSubSelection = drawerState.selectedSubFolderByParent[folder.id] ?: SubFolderSelection.All
+            val isParentSelected = drawerState.selectedItem.id == folder.id &&
+                (!node.hasChildren || activeSubSelection !is SubFolderSelection.SubFolder)
+            val isChildActive = drawerState.selectedItem.id == folder.id &&
+                activeSubSelection is SubFolderSelection.SubFolder
+            val isExpanded = expandedParentIds[folder.id] ?: isChildActive
+
             key(folder.id) {
                 var showFolderMenu by remember { mutableStateOf(false) }
                 val tint = when {
                     folder.colorValue != defaultFolderColor -> Color(folder.colorValue)
-                    isSelected -> MaterialTheme.colorScheme.primary
+                    isParentSelected -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
                 Box {
                     DrawerRowItem(
-                        icon = if (isSelected) Icons.Outlined.FolderOpen else Icons.Outlined.Folder,
+                        icon = if (isParentSelected || isExpanded) Icons.Outlined.FolderOpen else Icons.Outlined.Folder,
                         iconTint = tint,
                         label = folder.name,
-                        count = folderWithNoteCount.noteCount,
-                        isSelected = isSelected,
+                        count = node.totalNoteCount,
+                        isSelected = isParentSelected,
                         isPinned = folder.isStarred,
-                        onClick = { onItemClick(DrawerItem.Folder(folder)) },
+                        hasExpandChevron = node.hasChildren,
+                        isExpanded = isExpanded,
+                        onToggleExpand = if (node.hasChildren) {
+                            { expandedParentIds[folder.id] = !isExpanded }
+                        } else {
+                            null
+                        },
+                        onClick = { onTopFolderClick(folder) },
                         onLongClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             showFolderMenu = true
@@ -398,6 +464,20 @@ fun NavigationDrawerContent(
                         expanded = showFolderMenu,
                         onDismissRequest = { showFolderMenu = false }
                     ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.new_subfolder)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.CreateNewFolder,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                showFolderMenu = false
+                                expandedParentIds[folder.id] = true
+                                onCreateSubFolderClick(folder)
+                            }
+                        )
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -451,6 +531,118 @@ fun NavigationDrawerContent(
                                 onDeleteFolder(folder)
                             }
                         )
+                    }
+                }
+
+                if (node.hasChildren) {
+                    AnimatedVisibility(
+                        visible = isExpanded,
+                        enter = expandVertically(tween(180)) + fadeIn(tween(150)),
+                        exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
+                    ) {
+                        Column {
+                            node.children.fastForEach { childEntry ->
+                                val child = childEntry.folder
+                                val isSelectedChild = drawerState.selectedItem.id == folder.id &&
+                                    (activeSubSelection as? SubFolderSelection.SubFolder)?.folderId == child.id
+                                key(child.id) {
+                                    var showChildMenu by remember { mutableStateOf(false) }
+                                    val childTint = when {
+                                        child.colorValue != defaultFolderColor -> Color(child.colorValue)
+                                        isSelectedChild -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                    Box {
+                                        DrawerRowItem(
+                                            icon = if (isSelectedChild) Icons.Outlined.FolderOpen else Icons.Outlined.Folder,
+                                            iconTint = childTint,
+                                            label = child.name,
+                                            count = childEntry.noteCount,
+                                            isSelected = isSelectedChild,
+                                            isPinned = child.isStarred,
+                                            isIndented = true,
+                                            onClick = { onSubFolderClick(folder, child) },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                showChildMenu = true
+                                            }
+                                        )
+
+                                        DropdownMenu(
+                                            expanded = showChildMenu,
+                                            onDismissRequest = { showChildMenu = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        stringResource(
+                                                            if (child.isStarred) Res.string.unpin_folder
+                                                            else Res.string.pin_folder
+                                                        )
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = if (child.isStarred) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                                        contentDescription = null,
+                                                        tint = if (child.isStarred) PinYellowColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showChildMenu = false
+                                                    onTogglePinFolder(child)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(Res.string.rename)) },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.DriveFileRenameOutline,
+                                                        contentDescription = null
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showChildMenu = false
+                                                    onRenameFolder(child)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(Res.string.move_to_top_level)) },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Outlined.DriveFileMove,
+                                                        contentDescription = null
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showChildMenu = false
+                                                    onMoveFolderToTopLevel(child)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = stringResource(Res.string.delete),
+                                                        color = MaterialTheme.colorScheme.error
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.DeleteOutline,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.error
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showChildMenu = false
+                                                    onDeleteFolder(child)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
