@@ -19,6 +19,7 @@ object Constants {
         const val CUSTOM_FONT_NAME = "custom_font_name"
         const val SCROLLBAR_HAPTIC_ENABLED = "scrollbar_haptic_enabled"
         const val SUB_FOLDER_BAR_ANIMATION_MODE = "sub_folder_bar_animation_mode"
+        const val APP_MOTION_STYLE = "app_motion_style"
 
         const val IS_SCREEN_PROTECTED = "is_screen_protected"
         const val PASSWORD = "password"

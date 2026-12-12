@@ -5,12 +5,17 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -853,22 +858,53 @@ fun MainScreenContent(
         },
         snackbarHost = {
             SnackbarHost(hostState) { snackbarData ->
-                var offsetY by remember { mutableFloatStateOf(0f) }
+                val motionStyle = LocalAppConfig.current.motionStyle
+                val offsetY = remember(snackbarData) { Animatable(0f) }
                 Snackbar(
                     snackbarData,
                     modifier = Modifier
-                        .offset { IntOffset(0, offsetY.fastRoundToInt()) }
-                        .pointerInput(Unit) {
+                        .offset { IntOffset(0, offsetY.value.fastRoundToInt()) }
+                        .pointerInput(motionStyle) {
                             detectVerticalDragGestures(
                                 onDragEnd = {
-                                    if (offsetY > 24.dp.toPx()) snackbarData.dismiss()
-                                    else offsetY = 0f
+                                    if (offsetY.value > 24.dp.toPx()) {
+                                        snackbarData.dismiss()
+                                    } else {
+                                        scope.launch {
+                                            if (motionStyle.snackbarSpringReturn) {
+                                                offsetY.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec = spring(
+                                                        dampingRatio = (motionStyle.springDampingRatio - 0.06f).coerceAtLeast(0.62f),
+                                                        stiffness = 650f
+                                                    )
+                                                )
+                                            } else {
+                                                offsetY.snapTo(0f)
+                                            }
+                                        }
+                                    }
                                 },
-                                onDragCancel = { offsetY = 0f }
+                                onDragCancel = {
+                                    scope.launch {
+                                        if (motionStyle.snackbarSpringReturn) {
+                                            offsetY.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(
+                                                    dampingRatio = (motionStyle.springDampingRatio - 0.06f).coerceAtLeast(0.62f),
+                                                    stiffness = 650f
+                                                )
+                                            )
+                                        } else {
+                                            offsetY.snapTo(0f)
+                                        }
+                                    }
+                                }
                             ) { change, dragAmount ->
                                 change.consume()
-                                offsetY += dragAmount
-                                if (offsetY < 0f) offsetY = 0f
+                                scope.launch {
+                                    offsetY.snapTo((offsetY.value + dragAmount).coerceAtLeast(0f))
+                                }
                             }
                         }
                 )
@@ -1227,12 +1263,35 @@ fun MainScreenContent(
                                                 }
                                             )
                                         }
+                                        val subTabIndexOf: (SubFolderSelection) -> Int = { sel ->
+                                            when (sel) {
+                                                SubFolderSelection.All -> 0
+                                                is SubFolderSelection.SubFolder -> {
+                                                    val idx = folderNode.children.indexOfFirst { it.folder.id == sel.folderId }
+                                                    if (idx >= 0) idx + 1 else 0
+                                                }
+                                                SubFolderSelection.DirectOnly -> folderNode.children.size + 1
+                                            }
+                                        }
                                         AnimatedContent(
                                             targetState = subSelection,
                                             modifier = Modifier.weight(1f).fillMaxWidth(),
                                             transitionSpec = {
-                                                fadeIn(animationSpec = tween(160)) togetherWith
-                                                    fadeOut(animationSpec = tween(100))
+                                                val fromIdx = subTabIndexOf(initialState)
+                                                val toIdx = subTabIndexOf(targetState)
+                                                val direction = if (toIdx >= fromIdx) 1 else -1
+                                                val easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                                                ((slideInHorizontally(
+                                                    animationSpec = tween(durationMillis = 220, easing = easing),
+                                                    initialOffsetX = { fullWidth -> direction * (fullWidth / 6) }
+                                                ) + fadeIn(
+                                                    animationSpec = tween(durationMillis = 190, easing = easing)
+                                                )) togetherWith (slideOutHorizontally(
+                                                    animationSpec = tween(durationMillis = 180, easing = easing),
+                                                    targetOffsetX = { fullWidth -> -direction * (fullWidth / 6) }
+                                                ) + fadeOut(
+                                                    animationSpec = tween(durationMillis = 140)
+                                                ))).using(SizeTransform(clip = false))
                                             },
                                             label = "subFolderPageTransition"
                                         ) { animatedSub ->

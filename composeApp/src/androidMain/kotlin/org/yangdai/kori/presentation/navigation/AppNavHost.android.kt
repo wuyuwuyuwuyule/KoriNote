@@ -26,6 +26,7 @@ import org.yangdai.kori.presentation.screen.main.MainViewModel
 import org.yangdai.kori.presentation.screen.note.NoteScreen
 import org.yangdai.kori.presentation.screen.settings.SettingsScreen
 import org.yangdai.kori.presentation.screen.template.TemplateScreen
+import org.yangdai.kori.presentation.theme.LocalAppConfig
 import org.yangdai.kori.presentation.util.Constants
 import org.yangdai.kori.presentation.util.parseSharedContent
 
@@ -34,15 +35,17 @@ actual fun AppNavHostCore(
     modifier: Modifier,
     mainViewModel: MainViewModel,
     navHostController: NavHostController
-) = NavHost(
-    modifier = modifier,
-    navController = navHostController,
-    startDestination = Screen.Main,
-    enterTransition = { sharedAxisXIn(initialOffsetX = { (it * INITIAL_OFFSET_FACTOR).toInt() }) },
-    exitTransition = { sharedAxisXOut(targetOffsetX = { -(it * INITIAL_OFFSET_FACTOR).toInt() }) },
-    popEnterTransition = { sharedAxisXIn(initialOffsetX = { -(it * INITIAL_OFFSET_FACTOR).toInt() }) },
-    popExitTransition = { sharedAxisXOut(targetOffsetX = { (it * INITIAL_OFFSET_FACTOR).toInt() }) }
 ) {
+    val motionStyle = LocalAppConfig.current.motionStyle
+    NavHost(
+        modifier = modifier,
+        navController = navHostController,
+        startDestination = Screen.Main,
+        enterTransition = { appEnterTransition(motionStyle) },
+        exitTransition = { appExitTransition(motionStyle) },
+        popEnterTransition = { appPopEnterTransition(motionStyle) },
+        popExitTransition = { appPopExitTransition(motionStyle) }
+    ) {
     composable<Screen.Main> {
         MainScreen(mainViewModel) { screen ->
             navHostController.navigate(screen)
@@ -146,5 +149,6 @@ actual fun AppNavHostCore(
         FoldersScreen {
             navHostController.navigateUp()
         }
+    }
     }
 }

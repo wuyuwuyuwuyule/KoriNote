@@ -79,6 +79,7 @@ import org.yangdai.kori.presentation.screen.settings.DataActionState
 import org.yangdai.kori.presentation.screen.settings.EditorPaneState
 import org.yangdai.kori.presentation.screen.settings.OpenNoteBackupData
 import org.yangdai.kori.presentation.screen.settings.SecurityPaneState
+import org.yangdai.kori.presentation.screen.settings.AppMotionStyle
 import org.yangdai.kori.presentation.screen.settings.StylePaneState
 import org.yangdai.kori.presentation.screen.settings.SubFolderBarAnimationMode
 import org.yangdai.kori.presentation.screen.settings.TemplatePaneState
@@ -935,6 +936,9 @@ class MainViewModel(
         scrollbarHapticEnabled = dataStoreRepository.getBoolean(Constants.Preferences.SCROLLBAR_HAPTIC_ENABLED, true),
         subFolderBarAnimationMode = SubFolderBarAnimationMode.fromInt(
             dataStoreRepository.getInt(Constants.Preferences.SUB_FOLDER_BAR_ANIMATION_MODE, 0)
+        ),
+        motionStyle = AppMotionStyle.fromInt(
+            dataStoreRepository.getInt(Constants.Preferences.APP_MOTION_STYLE, 0)
         )
     )
 
@@ -955,24 +959,31 @@ class MainViewModel(
         combine(
             dataStoreRepository.intFlow(Constants.Preferences.FONT_FAMILY, 0),
             dataStoreRepository.stringFlow(Constants.Preferences.CUSTOM_FONT_PATH),
-            dataStoreRepository.stringFlow(Constants.Preferences.CUSTOM_FONT_NAME),
+            dataStoreRepository.stringFlow(Constants.Preferences.CUSTOM_FONT_NAME)
+        ) { fontFamily, customFontPath, customFontName ->
+            Triple(AppFontFamily.fromInt(fontFamily), customFontPath, customFontName)
+        },
+        combine(
             dataStoreRepository.booleanFlow(Constants.Preferences.SCROLLBAR_HAPTIC_ENABLED, true),
-            dataStoreRepository.intFlow(Constants.Preferences.SUB_FOLDER_BAR_ANIMATION_MODE, 0)
-        ) { fontFamily, customFontPath, customFontName, scrollbarHapticEnabled, subFolderBarAnimationMode ->
-            Pair(
-                Triple(AppFontFamily.fromInt(fontFamily), customFontPath, customFontName),
-                Pair(scrollbarHapticEnabled, SubFolderBarAnimationMode.fromInt(subFolderBarAnimationMode))
+            dataStoreRepository.intFlow(Constants.Preferences.SUB_FOLDER_BAR_ANIMATION_MODE, 0),
+            dataStoreRepository.intFlow(Constants.Preferences.APP_MOTION_STYLE, 0)
+        ) { scrollbarHapticEnabled, subFolderBarAnimationMode, motionStyle ->
+            Triple(
+                scrollbarHapticEnabled,
+                SubFolderBarAnimationMode.fromInt(subFolderBarAnimationMode),
+                AppMotionStyle.fromInt(motionStyle)
             )
         }
-    ) { base, (fontTriple, interactionPair) ->
+    ) { base, fontTriple, interactionTriple ->
         val (fontFamily, customFontPath, customFontName) = fontTriple
-        val (scrollbarHapticEnabled, subFolderBarAnimationMode) = interactionPair
+        val (scrollbarHapticEnabled, subFolderBarAnimationMode, motionStyle) = interactionTriple
         base.copy(
             fontFamily = fontFamily,
             customFontPath = customFontPath,
             customFontName = customFontName,
             scrollbarHapticEnabled = scrollbarHapticEnabled,
-            subFolderBarAnimationMode = subFolderBarAnimationMode
+            subFolderBarAnimationMode = subFolderBarAnimationMode,
+            motionStyle = motionStyle
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, initialStylePaneState)
 

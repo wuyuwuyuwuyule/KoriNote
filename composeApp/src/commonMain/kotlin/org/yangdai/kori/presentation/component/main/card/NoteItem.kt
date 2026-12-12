@@ -4,9 +4,13 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -130,7 +134,25 @@ fun NoteCard(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null
 ) {
-    val isDark = LocalAppConfig.current.darkMode
+    val appConfig = LocalAppConfig.current
+    val isDark = appConfig.darkMode
+    val motionStyle = appConfig.motionStyle
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val targetPressScale = if (isPressed && (onClick != null || onLongClick != null)) {
+        motionStyle.cardPressScale
+    } else {
+        1f
+    }
+    val pressScale by animateFloatAsState(
+        targetValue = targetPressScale,
+        animationSpec = spring(
+            dampingRatio = if (isPressed) 0.88f else motionStyle.springDampingRatio,
+            stiffness = if (isPressed) 1400f else 850f
+        ),
+        label = "noteCardPressScale"
+    )
 
     val selectionProgress by animateFloatAsState(
         targetValue = if (isSelectionMode) 1f else 0f,
@@ -178,6 +200,8 @@ fun NoteCard(
 
     val interactiveModifier = if (onClick != null || onLongClick != null) {
         val baseClickable = Modifier.combinedClickable(
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
             onClick = { onClick?.invoke() },
             onLongClick = { onLongClick?.invoke() }
         )
@@ -201,7 +225,14 @@ fun NoteCard(
     }
 
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                if (pressScale != 1f) {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+            },
         shape = NoteCardShape,
         colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),

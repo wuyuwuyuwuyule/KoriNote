@@ -416,5 +416,17 @@
     <string name="subfolder_anim_follow_page_desc">二級小膠囊位於頁面頂部，隨整頁 1:1 滑進滑出，列表無上下跳動</string>
     <string name="subfolder_anim_expand_under_bar">跟手伸縮</string>
     <string name="subfolder_anim_expand_under_bar_desc">二級小膠囊固定在頂欄下方，隨手指橫滑進度 1:1 即時展開或收起</string>
+    <string name="motion_style">頁面與互動動效</string>
+    <string name="motion_style_desc">控制頁面轉場、卡片按壓微縮、新增氣泡錯峰彈出與彈簧手感</string>
+    <string name="motion_style_silky_depth">潤澤景深（推薦）</string>
+    <string name="motion_style_silky_depth_desc">頁面輕推伴隨底層景深微縮，卡片輕彈回彈，新增氣泡錯峰浮現</string>
+    <string name="motion_style_snappy_depth">輕快俐落</string>
+    <string name="motion_style_snappy_depth_desc">更短的景深轉場時長，更有活力的按壓與氣泡彈性回饋</string>
+    <string name="motion_style_classic_slide">經典全幅側滑</string>
+    <string name="motion_style_classic_slide_desc">全螢幕寬度橫向推入與底層視差位移，沉穩順滑的彈簧阻尼</string>
+    <string name="motion_style_zoom_focus">置中輕聚焦</string>
+    <string name="motion_style_zoom_focus_desc">新頁面輕微上浮放大浮現，過渡柔和不晃眼</string>
+    <string name="motion_style_minimal">簡約原版</string>
+    <string name="motion_style_minimal_desc">保留原版輕量 10% 平移淡入淡出，關閉按壓縮放與錯峰彈出</string>
     <string name="subfolder_count_badge">%1$d 個子資料夾</string>
 </resources>

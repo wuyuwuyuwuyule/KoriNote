@@ -419,5 +419,17 @@
     <string name="subfolder_anim_follow_page_desc">Subfolder pills sit inside each page and slide 1:1 with it, zero vertical jump</string>
     <string name="subfolder_anim_expand_under_bar">Interactive expand</string>
     <string name="subfolder_anim_expand_under_bar_desc">Subfolder pills dock under the top bar and smoothly expand or collapse 1:1 as you swipe</string>
+    <string name="motion_style">Motion &amp; transitions</string>
+    <string name="motion_style_desc">Page transition curves, card press spring, and FAB bubble animation preset</string>
+    <string name="motion_style_silky_depth">Silky depth (Recommended)</string>
+    <string name="motion_style_silky_depth_desc">Smooth depth push transition with gentle spring press and staggered FAB bubbles</string>
+    <string name="motion_style_snappy_depth">Snappy &amp; crisp</string>
+    <string name="motion_style_snappy_depth_desc">Faster depth transition with tighter, livelier spring feedback</string>
+    <string name="motion_style_classic_slide">Classic full slide</string>
+    <string name="motion_style_classic_slide_desc">Full-width horizontal slide with parallax background and balanced damping</string>
+    <string name="motion_style_zoom_focus">Center zoom focus</string>
+    <string name="motion_style_zoom_focus_desc">Soft scale-in focus transition with subtle vertical lift</string>
+    <string name="motion_style_minimal">Minimal (Classic)</string>
+    <string name="motion_style_minimal_desc">Original lightweight axis fade transition without press scaling or stagger</string>
     <string name="subfolder_count_badge">%1$d subfolders</string>
 </resources>

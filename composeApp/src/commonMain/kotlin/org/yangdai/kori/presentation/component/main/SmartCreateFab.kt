@@ -1,7 +1,11 @@
 package org.yangdai.kori.presentation.component.main
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -33,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +50,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -68,8 +75,10 @@ import kori.composeapp.generated.resources.new
 import kori.composeapp.generated.resources.plain_text
 import kori.composeapp.generated.resources.rich_text
 import kori.composeapp.generated.resources.todo_list_title
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.NoteType
+import org.yangdai.kori.presentation.theme.LocalAppConfig
 
 private const val LONG_PRESS_THRESHOLD_MS = 550L
 
@@ -111,6 +120,7 @@ fun SmartCreateFab(
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val motionStyle = LocalAppConfig.current.motionStyle
     val hitPaddingPx = with(density) { 8.dp.toPx() }
     val touchSlopPx = with(density) { 18.dp.toPx() }
 
@@ -118,6 +128,7 @@ fun SmartCreateFab(
     val latestOnCreateNote by rememberUpdatedState(onCreateNote)
     val latestOnCreateTodo by rememberUpdatedState(onCreateTodo)
 
+    var isPressed by remember { mutableStateOf(false) }
     var isExpanded by remember { mutableStateOf(false) }
     var hoveredKey by remember { mutableStateOf<String?>(null) }
     var fabRootOffset by remember { mutableStateOf(Offset.Zero) }
@@ -168,8 +179,12 @@ fun SmartCreateFab(
             // Format bubbles expanded above FAB during long-press
             AnimatedVisibility(
                 visible = isExpanded,
-                enter = fadeIn() + scaleIn(initialScale = 0.85f),
-                exit = fadeOut() + scaleOut(targetScale = 0.9f)
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(140)) + scaleOut(
+                    targetScale = 0.92f,
+                    animationSpec = tween(140),
+                    transformOrigin = TransformOrigin(1f, 1f)
+                )
             ) {
                 Column(
                     horizontalAlignment = Alignment.End,
@@ -188,30 +203,76 @@ fun SmartCreateFab(
                         )
                     }
 
-                    quickOptions.forEach { option ->
+                    quickOptions.forEachIndexed { index, option ->
                         val isHovered = hoveredKey == option.key
                         val isDefault = (option as? FabQuickOption.Note)?.noteType == latestDefaultType
-                        val scale by animateFloatAsState(
+                        val orderFromBottom = quickOptions.lastIndex - index
+                        val staggerMs = motionStyle.fabStaggerMillis
+                        val appearProgress = remember(option.key) {
+                            Animatable(if (staggerMs > 0) 0f else 1f)
+                        }
+                        LaunchedEffect(isExpanded, staggerMs) {
+                            if (isExpanded) {
+                                if (staggerMs > 0) {
+                                    appearProgress.snapTo(0f)
+                                    delay(orderFromBottom * staggerMs.toLong())
+                                    appearProgress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = spring(
+                                            dampingRatio = motionStyle.springDampingRatio,
+                                            stiffness = 680f
+                                        )
+                                    )
+                                } else {
+                                    appearProgress.snapTo(1f)
+                                }
+                            }
+                        }
+
+                        val hoverScale by animateFloatAsState(
                             targetValue = if (isHovered) 1.08f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = (motionStyle.springDampingRatio - 0.14f).coerceAtLeast(0.55f),
+                                stiffness = 950f
+                            ),
                             label = "FabBubbleScale"
                         )
-                        val containerColor = when {
-                            isHovered -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.surfaceContainerLowest
-                        }
-                        val contentColor = when {
-                            isHovered -> MaterialTheme.colorScheme.onPrimary
-                            else -> MaterialTheme.colorScheme.onSurface
-                        }
+                        val containerColor by animateColorAsState(
+                            targetValue = if (isHovered) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLowest
+                            },
+                            animationSpec = tween(120),
+                            label = "FabBubbleContainer"
+                        )
+                        val contentColor by animateColorAsState(
+                            targetValue = if (isHovered) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            animationSpec = tween(120),
+                            label = "FabBubbleContent"
+                        )
 
                         Surface(
                             shape = RoundedCornerShape(22.dp),
                             color = containerColor,
                             shadowElevation = if (isHovered) 8.dp else 3.dp,
                             modifier = Modifier
-                                .scale(scale)
                                 .onGloballyPositioned { coords ->
                                     bubbleRects[option.key] = coords.boundsInRoot()
+                                }
+                                .graphicsLayer {
+                                    val p = appearProgress.value
+                                    val baseScale = 0.82f + 0.18f * p
+                                    val combinedScale = baseScale * hoverScale
+                                    alpha = p.coerceIn(0f, 1f)
+                                    translationY = (1f - p) * 16.dp.toPx()
+                                    scaleX = combinedScale
+                                    scaleY = combinedScale
+                                    transformOrigin = TransformOrigin(1f, 0.5f)
                                 }
                         ) {
                             Row(
@@ -244,8 +305,24 @@ fun SmartCreateFab(
                 exit = fadeOut() + scaleOut(targetScale = 0.8f)
             ) {
                 val fabScale by animateFloatAsState(
-                    targetValue = if (isExpanded) 0.92f else 1f,
+                    targetValue = when {
+                        isExpanded -> 0.90f
+                        isPressed && motionStyle.cardPressScale < 0.999f -> 0.93f
+                        else -> 1f
+                    },
+                    animationSpec = spring(
+                        dampingRatio = motionStyle.springDampingRatio,
+                        stiffness = 900f
+                    ),
                     label = "SmartFabScale"
+                )
+                val plusRotation by animateFloatAsState(
+                    targetValue = if (isExpanded && motionStyle.fabStaggerMillis > 0) 45f else 0f,
+                    animationSpec = spring(
+                        dampingRatio = motionStyle.springDampingRatio,
+                        stiffness = 650f
+                    ),
+                    label = "SmartFabPlusRotation"
                 )
                 Surface(
                     shape = CircleShape,
@@ -266,29 +343,36 @@ fun SmartCreateFab(
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = true)
                                 down.consume()
+                                isPressed = true
                                 val pointerId = down.id
                                 val downPos = down.position
 
                                 var liftedEarly = false
                                 var movedTooMuchEarly = false
 
-                                val earlyResult = withTimeoutOrNull(LONG_PRESS_THRESHOLD_MS) {
-                                    while (true) {
-                                        val event = awaitPointerEvent(PointerEventPass.Main)
-                                        val change = event.changes.firstOrNull { it.id == pointerId }
-                                        if (change == null || !change.pressed) {
-                                            change?.consume()
-                                            liftedEarly = true
-                                            break
-                                        }
-                                        if ((change.position - downPos).getDistance() > touchSlopPx) {
-                                            movedTooMuchEarly = true
-                                            break
+                                val earlyResult = try {
+                                    withTimeoutOrNull(LONG_PRESS_THRESHOLD_MS) {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Main)
+                                            val change = event.changes.firstOrNull { it.id == pointerId }
+                                            if (change == null || !change.pressed) {
+                                                change?.consume()
+                                                liftedEarly = true
+                                                break
+                                            }
+                                            if ((change.position - downPos).getDistance() > touchSlopPx) {
+                                                movedTooMuchEarly = true
+                                                break
+                                            }
                                         }
                                     }
+                                } catch (e: Exception) {
+                                    isPressed = false
+                                    throw e
                                 }
 
                                 if (earlyResult != null) {
+                                    isPressed = false
                                     // Completed before long-press threshold
                                     if (liftedEarly && !movedTooMuchEarly) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -344,10 +428,10 @@ fun SmartCreateFab(
                                             }
                                         }
                                     }
-                                } catch (e: Exception) {
+                                } finally {
+                                    isPressed = false
                                     isExpanded = false
                                     hoveredKey = null
-                                    throw e
                                 }
                             }
                         }
@@ -356,7 +440,9 @@ fun SmartCreateFab(
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = newLabel,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier
+                                .size(28.dp)
+                                .graphicsLayer { rotationZ = plusRotation }
                         )
                     }
                 }

@@ -1,8 +1,17 @@
 package org.yangdai.kori.presentation.component.main
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -192,23 +201,59 @@ private fun SubFolderMiniPill(
     selectedText: Color,
     onClick: () -> Unit
 ) {
-    val contentColor = if (selected) {
-        selectedText
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val motionStyle = LocalAppConfig.current.motionStyle
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val pillColorAnimSpec = remember { tween<Color>(durationMillis = 190, easing = FastOutSlowInEasing) }
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) selectedBg else unselectedBg,
+        animationSpec = pillColorAnimSpec,
+        label = "subPillBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) selectedBorder else defaultBorder,
+        animationSpec = pillColorAnimSpec,
+        label = "subPillBorder"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) selectedText else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = pillColorAnimSpec,
+        label = "subPillContent"
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (selected) 1.dp else 0.75.dp,
+        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+        label = "subPillBorderWidth"
+    )
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && motionStyle.cardPressScale < 0.999f) 0.94f else 1f,
+        animationSpec = spring(
+            dampingRatio = if (isPressed) 0.88f else motionStyle.springDampingRatio,
+            stiffness = if (isPressed) 1400f else 900f
+        ),
+        label = "subPillPressScale"
+    )
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (selected) selectedBg else unselectedBg,
+        color = containerColor,
         border = BorderStroke(
-            width = if (selected) 1.dp else 0.75.dp,
-            color = if (selected) selectedBorder else defaultBorder
+            width = borderWidth,
+            color = borderColor
         ),
         modifier = Modifier
+            .graphicsLayer {
+                if (pressScale != 1f) {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+            }
             .height(28.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
                 role = Role.Tab,
                 onClick = onClick
             )

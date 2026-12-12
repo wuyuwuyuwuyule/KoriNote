@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import org.yangdai.kori.presentation.screen.settings.AppColor
 import org.yangdai.kori.presentation.screen.settings.AppFontFamily
+import org.yangdai.kori.presentation.screen.settings.AppMotionStyle
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -25,6 +26,7 @@ actual fun KoriTheme(
     fontFamily: AppFontFamily,
     customFontPath: String,
     scrollbarHapticEnabled: Boolean,
+    motionStyle: AppMotionStyle,
     content: @Composable (() -> Unit)
 ) {
     val targetColorScheme = when (color) {
@@ -62,6 +64,7 @@ actual fun KoriTheme(
         fontFamily = fontFamily,
         customFontPath = customFontPath,
         scrollbarHapticEnabled = scrollbarHapticEnabled,
+        motionStyle = motionStyle,
         content = content
     )
 }

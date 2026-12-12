@@ -94,6 +94,18 @@ import kori.composeapp.generated.resources.font_system
 import kori.composeapp.generated.resources.import_local_font
 import kori.composeapp.generated.resources.interaction
 import kori.composeapp.generated.resources.light
+import kori.composeapp.generated.resources.motion_style
+import kori.composeapp.generated.resources.motion_style_classic_slide
+import kori.composeapp.generated.resources.motion_style_classic_slide_desc
+import kori.composeapp.generated.resources.motion_style_desc
+import kori.composeapp.generated.resources.motion_style_minimal
+import kori.composeapp.generated.resources.motion_style_minimal_desc
+import kori.composeapp.generated.resources.motion_style_silky_depth
+import kori.composeapp.generated.resources.motion_style_silky_depth_desc
+import kori.composeapp.generated.resources.motion_style_snappy_depth
+import kori.composeapp.generated.resources.motion_style_snappy_depth_desc
+import kori.composeapp.generated.resources.motion_style_zoom_focus
+import kori.composeapp.generated.resources.motion_style_zoom_focus_desc
 import kori.composeapp.generated.resources.scrollbar_haptic
 import kori.composeapp.generated.resources.scrollbar_haptic_desc
 import kori.composeapp.generated.resources.subfolder_anim_expand_under_bar
@@ -111,6 +123,8 @@ import org.yangdai.kori.presentation.screen.settings.AppColor
 import org.yangdai.kori.presentation.screen.settings.AppColor.Companion.toInt
 import org.yangdai.kori.presentation.screen.settings.AppFontFamily
 import org.yangdai.kori.presentation.screen.settings.AppFontFamily.Companion.toInt
+import org.yangdai.kori.presentation.screen.settings.AppMotionStyle
+import org.yangdai.kori.presentation.screen.settings.AppMotionStyle.Companion.toInt
 import org.yangdai.kori.presentation.screen.settings.AppTheme
 import org.yangdai.kori.presentation.screen.settings.AppTheme.Companion.toInt
 import org.yangdai.kori.presentation.screen.settings.StylePaneState
@@ -490,6 +504,95 @@ fun ColumnScope.CommonStylePane(
             )
         }
     )
+
+    Spacer(Modifier.height(10.dp))
+
+    Column(
+        modifier = Modifier
+            .padding(horizontal = 16.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surface)
+            .selectableGroup()
+    ) {
+        ListItem(
+            headlineContent = { Text(stringResource(Res.string.motion_style)) },
+            supportingContent = { Text(stringResource(Res.string.motion_style_desc)) },
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Outlined.Animation,
+                    contentDescription = null
+                )
+            }
+        )
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        )
+        val motionStyleOptions = listOf(
+            Triple(
+                AppMotionStyle.SILKY_DEPTH,
+                stringResource(Res.string.motion_style_silky_depth),
+                stringResource(Res.string.motion_style_silky_depth_desc)
+            ),
+            Triple(
+                AppMotionStyle.SNAPPY_DEPTH,
+                stringResource(Res.string.motion_style_snappy_depth),
+                stringResource(Res.string.motion_style_snappy_depth_desc)
+            ),
+            Triple(
+                AppMotionStyle.CLASSIC_SLIDE,
+                stringResource(Res.string.motion_style_classic_slide),
+                stringResource(Res.string.motion_style_classic_slide_desc)
+            ),
+            Triple(
+                AppMotionStyle.ZOOM_FOCUS,
+                stringResource(Res.string.motion_style_zoom_focus),
+                stringResource(Res.string.motion_style_zoom_focus_desc)
+            ),
+            Triple(
+                AppMotionStyle.MINIMAL_ORIGINAL,
+                stringResource(Res.string.motion_style_minimal),
+                stringResource(Res.string.motion_style_minimal_desc)
+            )
+        )
+        motionStyleOptions.forEachIndexed { index, (style, title, desc) ->
+            val selected = stylePaneState.motionStyle == style
+            ListItem(
+                modifier = Modifier.selectable(
+                    selected = selected,
+                    role = Role.RadioButton,
+                    onClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        if (!selected) {
+                            mainViewModel.putPreferenceValue(
+                                Constants.Preferences.APP_MOTION_STYLE,
+                                style.toInt()
+                            )
+                        }
+                    }
+                ),
+                headlineContent = {
+                    Text(
+                        text = title,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    )
+                },
+                supportingContent = { Text(desc) },
+                trailingContent = {
+                    RadioButton(
+                        selected = selected,
+                        onClick = null
+                    )
+                }
+            )
+            if (index < motionStyleOptions.lastIndex) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                )
+            }
+        }
+    }
 
     Spacer(Modifier.height(10.dp))
 

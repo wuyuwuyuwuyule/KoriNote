@@ -1,10 +1,15 @@
 package org.yangdai.kori.presentation.component.main
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +53,7 @@ import org.yangdai.kori.presentation.component.StaggeredGridScrollbar
 import org.yangdai.kori.presentation.component.main.card.NoteCardUiModel
 import org.yangdai.kori.presentation.component.main.card.NoteItem
 import org.yangdai.kori.presentation.component.main.card.NoteItemProperties
+import org.yangdai.kori.presentation.theme.LocalAppConfig
 
 @Composable
 fun Page(
@@ -70,95 +76,117 @@ fun Page(
         }
     }
     val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val motionStyle = LocalAppConfig.current.motionStyle
 
-    if (notes.isEmpty()) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = 32.dp, vertical = 48.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = if (isFiltered) Icons.Default.Search else Icons.Outlined.Description,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                modifier = Modifier.size(44.dp)
-            )
-            Text(
-                text = stringResource(
-                    if (isFiltered) Res.string.no_search_results else Res.string.no_notes
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-            )
-        }
-    } else {
-        LazyVerticalStaggeredGrid(
-            columns = StaggeredGridCells.Adaptive(minSize = 360.dp),
-            modifier = Modifier.fillMaxSize(),
-            state = state,
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                top = topPadding,
-                end = 16.dp,
-                bottom = 88.dp + bottomPadding
-            ),
-            verticalItemSpacing = 10.dp,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(
-                notes,
-                key = { it.id },
-                contentType = { it.noteType }
-            ) { note ->
-                NoteItem(
-                    keyword = keyword,
-                    note = note,
-                    noteItemProperties = noteItemProperties,
-                    isSelected = selectedNotes.contains(note.id),
-                    isSelectionMode = isSelectionMode,
-                    onClick = {
-                        if (isSelectionMode) {
-                            // 在多选模式下，点击切换选中状态
-                            if (selectedNotes.contains(note.id)) {
-                                selectedNotes.remove(note.id)
-                            } else {
-                                selectedNotes.add(note.id)
+    AnimatedContent(
+        targetState = notes.isEmpty(),
+        modifier = Modifier.fillMaxSize(),
+        transitionSpec = {
+            if (motionStyle.smoothEmptyTransition) {
+                val easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                (fadeIn(tween(200, easing = easing)) + scaleIn(
+                    initialScale = 0.97f,
+                    animationSpec = tween(200, easing = easing)
+                )) togetherWith fadeOut(tween(140))
+            } else {
+                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+            }
+        },
+        label = "notesEmptyTransition"
+    ) { isEmpty ->
+        if (isEmpty) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 32.dp, vertical = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isFiltered) Icons.Default.Search else Icons.Outlined.Description,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.size(44.dp)
+                    )
+                    Text(
+                        text = stringResource(
+                            if (isFiltered) Res.string.no_search_results else Res.string.no_notes
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    )
+                }
+            }
+        } else {
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyVerticalStaggeredGrid(
+                    columns = StaggeredGridCells.Adaptive(minSize = 360.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    state = state,
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        top = topPadding,
+                        end = 16.dp,
+                        bottom = 88.dp + bottomPadding
+                    ),
+                    verticalItemSpacing = 10.dp,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(
+                        notes,
+                        key = { it.id },
+                        contentType = { it.noteType }
+                    ) { note ->
+                        NoteItem(
+                            keyword = keyword,
+                            note = note,
+                            noteItemProperties = noteItemProperties,
+                            isSelected = selectedNotes.contains(note.id),
+                            isSelectionMode = isSelectionMode,
+                            onClick = {
+                                if (isSelectionMode) {
+                                    // 在多选模式下，点击切换选中状态
+                                    if (selectedNotes.contains(note.id)) {
+                                        selectedNotes.remove(note.id)
+                                    } else {
+                                        selectedNotes.add(note.id)
+                                    }
+                                } else {
+                                    // 正常导航到笔记详情
+                                    navigateToNote(note.id)
+                                }
+                            },
+                            onLongClick = {
+                                // 长按进入多选模式
+                                if (!isSelectionMode) {
+                                    selectedNotes.add(note.id)
+                                }
                             }
+                        )
+                    }
+                }
+
+                val pinnedLabel = stringResource(Res.string.pinned)
+                StaggeredGridScrollbar(
+                    state = state,
+                    totalItemCount = notes.size,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(top = topPadding, bottom = 16.dp + bottomPadding),
+                    bubbleLabelForIndex = { index ->
+                        val item = notes.getOrNull(index) ?: return@StaggeredGridScrollbar null
+                        if (item.isPinned) {
+                            pinnedLabel
+                        } else if (noteItemProperties.showCreatedTime) {
+                            item.createdYearMonthLabel
                         } else {
-                            // 正常导航到笔记详情
-                            navigateToNote(note.id)
-                        }
-                    },
-                    onLongClick = {
-                        // 长按进入多选模式
-                        if (!isSelectionMode) {
-                            selectedNotes.add(note.id)
+                            item.updatedYearMonthLabel
                         }
                     }
                 )
             }
         }
-
-        val pinnedLabel = stringResource(Res.string.pinned)
-        StaggeredGridScrollbar(
-            state = state,
-            totalItemCount = notes.size,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(top = topPadding, bottom = 16.dp + bottomPadding),
-            bubbleLabelForIndex = { index ->
-                val item = notes.getOrNull(index) ?: return@StaggeredGridScrollbar null
-                if (item.isPinned) {
-                    pinnedLabel
-                } else if (noteItemProperties.showCreatedTime) {
-                    item.createdYearMonthLabel
-                } else {
-                    item.updatedYearMonthLabel
-                }
-            }
-        )
     }
 
     AnimatedVisibility(

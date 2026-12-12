@@ -25,6 +25,67 @@ enum class SubFolderBarAnimationMode(private val value: Int) {
     }
 }
 
+enum class AppMotionStyle(
+    private val value: Int,
+    val transitionDurationMillis: Int,
+    val cardPressScale: Float,
+    val fabStaggerMillis: Int,
+    val springDampingRatio: Float,
+    val smoothEmptyTransition: Boolean,
+    val snackbarSpringReturn: Boolean
+) {
+    SILKY_DEPTH(
+        value = 0,
+        transitionDurationMillis = 310,
+        cardPressScale = 0.975f,
+        fabStaggerMillis = 28,
+        springDampingRatio = 0.76f,
+        smoothEmptyTransition = true,
+        snackbarSpringReturn = true
+    ),
+    SNAPPY_DEPTH(
+        value = 1,
+        transitionDurationMillis = 250,
+        cardPressScale = 0.965f,
+        fabStaggerMillis = 20,
+        springDampingRatio = 0.68f,
+        smoothEmptyTransition = true,
+        snackbarSpringReturn = true
+    ),
+    CLASSIC_SLIDE(
+        value = 2,
+        transitionDurationMillis = 330,
+        cardPressScale = 0.975f,
+        fabStaggerMillis = 26,
+        springDampingRatio = 0.80f,
+        smoothEmptyTransition = true,
+        snackbarSpringReturn = true
+    ),
+    ZOOM_FOCUS(
+        value = 3,
+        transitionDurationMillis = 270,
+        cardPressScale = 0.970f,
+        fabStaggerMillis = 25,
+        springDampingRatio = 0.74f,
+        smoothEmptyTransition = true,
+        snackbarSpringReturn = true
+    ),
+    MINIMAL_ORIGINAL(
+        value = 4,
+        transitionDurationMillis = 300,
+        cardPressScale = 1.0f,
+        fabStaggerMillis = 0,
+        springDampingRatio = 1.0f,
+        smoothEmptyTransition = false,
+        snackbarSpringReturn = false
+    );
+
+    companion object {
+        fun fromInt(value: Int) = entries.firstOrNull { it.value == value } ?: SILKY_DEPTH
+        fun AppMotionStyle.toInt() = value
+    }
+}
+
 @Immutable
 data class StylePaneState(
     val theme: AppTheme = AppTheme.SYSTEM,
@@ -35,7 +96,8 @@ data class StylePaneState(
     val customFontPath: String = "",
     val customFontName: String = "",
     val scrollbarHapticEnabled: Boolean = true,
-    val subFolderBarAnimationMode: SubFolderBarAnimationMode = SubFolderBarAnimationMode.FOLLOW_PAGE
+    val subFolderBarAnimationMode: SubFolderBarAnimationMode = SubFolderBarAnimationMode.FOLLOW_PAGE,
+    val motionStyle: AppMotionStyle = AppMotionStyle.SILKY_DEPTH
 )
 
 @Immutable

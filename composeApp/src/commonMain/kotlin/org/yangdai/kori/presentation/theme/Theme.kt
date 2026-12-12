@@ -22,6 +22,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import org.yangdai.kori.presentation.screen.settings.AppColor
 import org.yangdai.kori.presentation.screen.settings.AppFontFamily
+import org.yangdai.kori.presentation.screen.settings.AppMotionStyle
 
 // 色彩过渡动画时长常量（毫秒）
 private const val COLOR_ANIMATION_DURATION = 500
@@ -32,7 +33,8 @@ data class AppConfig(
     val fontScale: Float = 1f,
     val fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     val customFontPath: String = "",
-    val scrollbarHapticEnabled: Boolean = true
+    val scrollbarHapticEnabled: Boolean = true,
+    val motionStyle: AppMotionStyle = AppMotionStyle.SILKY_DEPTH
 )
 
 val LocalAppConfig = staticCompositionLocalOf { AppConfig() }
@@ -171,6 +173,7 @@ expect fun KoriTheme(
     fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     customFontPath: String = "",
     scrollbarHapticEnabled: Boolean = true,
+    motionStyle: AppMotionStyle = AppMotionStyle.SILKY_DEPTH,
     content: @Composable () -> Unit
 )
 
@@ -184,6 +187,7 @@ fun ExpressiveTheme(
     fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     customFontPath: String = "",
     scrollbarHapticEnabled: Boolean = true,
+    motionStyle: AppMotionStyle = AppMotionStyle.SILKY_DEPTH,
     content: @Composable () -> Unit
 ) {
     // 首帧零动画直接渲染目标颜色方案；后续切换主题时通过单 Animatable 平滑过渡
@@ -244,7 +248,8 @@ fun ExpressiveTheme(
             fontScale = fontScale,
             fontFamily = fontFamily,
             customFontPath = customFontPath,
-            scrollbarHapticEnabled = scrollbarHapticEnabled
+            scrollbarHapticEnabled = scrollbarHapticEnabled,
+            motionStyle = motionStyle
         )
     ) {
         MaterialExpressiveTheme(
