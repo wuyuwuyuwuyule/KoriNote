@@ -59,7 +59,7 @@ const val WIDGET_MAX_LINES = "widget_max_lines"
 class WidgetConfigActivity : ComponentActivity() {
 
     private var appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
-    private val dataStoreRepository by lazy { DataStoreRepositoryImpl(dataStore) }
+    private val dataStoreRepository by lazy { DataStoreRepositoryImpl(dataStore, eagerPreload = false) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

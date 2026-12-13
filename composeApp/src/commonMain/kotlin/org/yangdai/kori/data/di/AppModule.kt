@@ -28,7 +28,7 @@ expect fun platformModule(): Module
 
 val appModule = module {
     includes(platformModule())
-    single<DataStoreRepository> { DataStoreRepositoryImpl(get()) }
+    single<DataStoreRepository>(createdAtStart = true) { DataStoreRepositoryImpl(get()) }
     single { CloudSyncManager(get(), get(), get(), get(), get()) }
     single<SyncChangeNotifier> { get<CloudSyncManager>() }
     single<FolderRepository> {

@@ -310,21 +310,47 @@ class MainViewModel(
             initialValue = emptyList()
         )
 
+    private data class CardCacheKey(
+        val id: String,
+        val createdAt: String,
+        val updatedAt: String,
+        val title: String,
+        val isPinned: Boolean,
+        val folderId: String?,
+        val noteType: NoteType,
+        val contentLength: Int,
+        val contentHead: String
+    )
+
     // Pre-computed card models mapped incrementally off the main thread
     private var lastCardCacheDay: LocalDate? = null
-    private var cardModelCache = HashMap<NoteEntity, NoteCardUiModel>()
+    private var cardModelCache = HashMap<CardCacheKey, NoteCardUiModel>()
 
     private fun mapNotesToCardUiModels(notes: List<NoteEntity>): List<NoteCardUiModel> {
-        if (notes.isEmpty()) return emptyList()
+        if (notes.isEmpty()) {
+            cardModelCache = HashMap()
+            return emptyList()
+        }
         val tz = TimeZone.currentSystemDefault()
         val today = Clock.System.now().toLocalDateTime(tz).date
         val previousCache = if (lastCardCacheDay == today) cardModelCache else HashMap()
-        val nextCache = HashMap<NoteEntity, NoteCardUiModel>(notes.size)
+        val nextCache = HashMap<CardCacheKey, NoteCardUiModel>(notes.size)
         val result = ArrayList<NoteCardUiModel>(notes.size)
         for (note in notes) {
-            val cached = previousCache[note]
+            val key = CardCacheKey(
+                id = note.id,
+                createdAt = note.createdAt,
+                updatedAt = note.updatedAt,
+                title = note.title,
+                isPinned = note.isPinned,
+                folderId = note.folderId,
+                noteType = note.noteType,
+                contentLength = note.content.length,
+                contentHead = note.content.take(64)
+            )
+            val cached = previousCache[key]
             val model = cached ?: note.toCardUiModel(tz = tz, today = today)
-            nextCache[note] = model
+            nextCache[key] = model
             result.add(model)
         }
         lastCardCacheDay = today

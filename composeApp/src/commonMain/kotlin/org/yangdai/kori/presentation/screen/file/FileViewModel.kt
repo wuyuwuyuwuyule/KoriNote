@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -145,7 +146,8 @@ class FileViewModel(
     }
 
     private suspend fun saveRecentFile(path: String, fileName: String) {
-        val recentFiles = dataStoreRepository.getStringSet(Constants.Preferences.RECENT_FILES)
+        val recentFiles = dataStoreRepository.stringSetFlow(Constants.Preferences.RECENT_FILES)
+            .first()
             .toMutableList()
         // 移除已存在的路径（如果有的话），确保它会被添加到最前面
         recentFiles.removeAll { it.startsWith("$path | ") }

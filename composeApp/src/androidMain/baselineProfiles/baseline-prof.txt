@@ -1,5 +1,5 @@
-# KoriNote startup & home-list ART Baseline Profile rules
-# Installed on-device via androidx.profileinstaller for faster cold start and first scroll
+# KoriNote startup, home-list, subfolder, todo & editor ART Baseline Profile rules
+# Installed on-device via androidx.profileinstaller for faster cold start, first scroll & note open
 Lorg/yangdai/kori/KoriApp;
 HSPLorg/yangdai/kori/KoriApp;->onCreate()V
 Lorg/yangdai/kori/MainActivity;
@@ -11,23 +11,53 @@ Lorg/yangdai/kori/data/local/DatabaseKt;
 Lorg/yangdai/kori/data/local/entity/NoteEntity;
 Lorg/yangdai/kori/data/local/entity/FolderEntity;
 Lorg/yangdai/kori/data/local/entity/NoteType;
+Lorg/yangdai/kori/data/local/entity/TodoEntity;
+Lorg/yangdai/kori/data/local/entity/TodoSubTask;
+Lorg/yangdai/kori/data/repository/DataStoreRepositoryImpl;
+Lorg/yangdai/kori/data/repository/NoteRepositoryImpl;
+Lorg/yangdai/kori/data/repository/FolderRepositoryImpl;
+Lorg/yangdai/kori/data/repository/TodoRepositoryImpl;
+Lorg/yangdai/kori/data/sync/CloudSyncManager;
 Lorg/yangdai/kori/presentation/navigation/AppNavHost_androidKt;
+Lorg/yangdai/kori/presentation/navigation/NavAnimation_androidKt;
 Lorg/yangdai/kori/presentation/theme/ThemeKt;
 Lorg/yangdai/kori/presentation/theme/Theme_androidKt;
+Lorg/yangdai/kori/presentation/theme/MotionSpecKt;
+Lorg/yangdai/kori/presentation/screen/settings/StylePaneState;
+Lorg/yangdai/kori/presentation/screen/settings/AppMotionStyle;
 Lorg/yangdai/kori/presentation/screen/main/MainViewModel;
 Lorg/yangdai/kori/presentation/screen/main/MainScreenKt;
 Lorg/yangdai/kori/presentation/component/main/AdaptiveNavigationDrawerLayoutKt;
+Lorg/yangdai/kori/presentation/component/main/NavigationDrawerContentKt;
 Lorg/yangdai/kori/presentation/component/main/FolderFilterBarKt;
+Lorg/yangdai/kori/presentation/component/main/SubFolderFilterBarKt;
 Lorg/yangdai/kori/presentation/component/main/MainScreenContentKt;
 Lorg/yangdai/kori/presentation/component/main/MainScreenContentPageKt;
+Lorg/yangdai/kori/presentation/component/main/ImmutableList;
+Lorg/yangdai/kori/presentation/component/main/NoteSelectionState;
 Lorg/yangdai/kori/presentation/component/main/SmartCreateFabKt;
 Lorg/yangdai/kori/presentation/component/main/TopSearchBarKt;
 Lorg/yangdai/kori/presentation/component/main/card/NoteItemKt;
 Lorg/yangdai/kori/presentation/component/main/card/NoteCardUtilsKt;
 Lorg/yangdai/kori/presentation/component/main/card/NoteCardUiModel;
 Lorg/yangdai/kori/presentation/component/main/card/NoteCardThumbnail_androidKt;
+Lorg/yangdai/kori/presentation/component/main/card/MarkdownAnnotatedStringKt;
+Lorg/yangdai/kori/presentation/component/main/card/TodoAnnotatedStringKt;
+Lorg/yangdai/kori/presentation/component/main/todo/TodoPageKt;
+Lorg/yangdai/kori/presentation/component/main/todo/TodoSheetsKt;
+Lorg/yangdai/kori/presentation/screen/note/NoteLaunchCache;
+Lorg/yangdai/kori/presentation/screen/note/NoteEditingState;
+Lorg/yangdai/kori/presentation/screen/note/NoteViewModel;
+Lorg/yangdai/kori/presentation/screen/note/NoteScreenKt;
+Lorg/yangdai/kori/presentation/component/note/EditorScaffoldKt;
+Lorg/yangdai/kori/presentation/component/note/TitleTextFieldKt;
+Lorg/yangdai/kori/presentation/component/note/EditorKt;
 Lorg/yangdai/kori/presentation/component/note/richtext/RichTextHtmlUtilsKt;
 Lorg/yangdai/kori/presentation/component/note/richtext/RichTextWebViewPool;
 Lorg/yangdai/kori/presentation/component/note/richtext/RichTextEditor_androidKt;
-Lorg/yangdai/kori/presentation/screen/note/NoteViewModel;
-Lorg/yangdai/kori/presentation/screen/note/NoteScreenKt;
+Lorg/yangdai/kori/presentation/component/note/richtext/RichTextToolbarDockKt;
+Lorg/yangdai/kori/presentation/component/note/richtext/RichToolbarConfig;
+Lorg/yangdai/kori/presentation/component/note/richtext/RichEditorToolbarState;
+Lorg/yangdai/kori/presentation/component/note/richtext/RichTextEditorController;
+Lorg/yangdai/kori/presentation/component/note/markdown/MarkdownToolbarDockKt;
+Lorg/yangdai/kori/presentation/component/note/markdown/MarkdownToolbarConfig;

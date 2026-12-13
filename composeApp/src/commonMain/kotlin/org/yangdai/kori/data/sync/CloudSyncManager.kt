@@ -1,5 +1,6 @@
 package org.yangdai.kori.data.sync
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -7,14 +8,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.yangdai.kori.data.local.AppDatabase
 import org.yangdai.kori.domain.repository.DataStoreRepository
 import org.yangdai.kori.presentation.util.Constants
@@ -33,10 +34,8 @@ class CloudSyncManager(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val engine = CloudSyncEngine(database, platformSupport)
     private val syncMutex = Mutex()
-
-    init {
-        transportRegistry.bindOneDriveTokenUpdater(this)
-    }
+    private val launchCheckMutex = Mutex()
+    private val configLoaded = CompletableDeferred<Unit>()
 
     private var debouncedSyncJob: Job? = null
     private var oneDriveSignInJob: Job? = null
@@ -136,36 +135,59 @@ class CloudSyncManager(
         )
     }
 
-    val configFlow: StateFlow<CloudSyncConfig> = combine(
-        sharedFlow,
-        webDavFlow,
-        gitHubFlow,
-        oneDriveFlow
-    ) { shared, webDav, gitHub, oneDrive ->
-        CloudSyncConfig(
-            activeProvider = shared.activeProvider,
-            enabled = shared.enabled,
-            autoSyncEnabled = shared.autoSyncEnabled,
-            wifiOnly = shared.wifiOnly,
-            webDav = webDav,
-            gitHub = gitHub,
-            oneDrive = oneDrive
-        )
-    }.stateIn(
-        scope = scope,
-        started = SharingStarted.Eagerly,
-        initialValue = readConfigBlocking()
-    )
+    private val _configFlow = MutableStateFlow(CloudSyncConfig())
+    val configFlow: StateFlow<CloudSyncConfig> = _configFlow.asStateFlow()
 
-    private val _uiState = MutableStateFlow(
-        readInitialUiStateBlocking(readActiveProviderBlocking())
-    )
+    private val _uiState = MutableStateFlow(SyncUiState())
     val uiState: StateFlow<SyncUiState> = _uiState.asStateFlow()
 
-    private fun readActiveProviderBlocking(): CloudSyncProvider =
-        resolveActiveProvider(
-            dataStoreRepository.getString(Constants.Preferences.CLOUD_SYNC_PROVIDER, CloudSyncProvider.WEBDAV.id)
-        )
+    init {
+        transportRegistry.bindOneDriveTokenUpdater(this)
+        scope.launch {
+            combine(
+                sharedFlow,
+                webDavFlow,
+                gitHubFlow,
+                oneDriveFlow
+            ) { shared, webDav, gitHub, oneDrive ->
+                CloudSyncConfig(
+                    activeProvider = shared.activeProvider,
+                    enabled = shared.enabled,
+                    autoSyncEnabled = shared.autoSyncEnabled,
+                    wifiOnly = shared.wifiOnly,
+                    webDav = webDav,
+                    gitHub = gitHub,
+                    oneDrive = oneDrive
+                )
+            }.collect { config ->
+                _configFlow.value = config
+                if (!configLoaded.isCompleted) {
+                    configLoaded.complete(Unit)
+                }
+            }
+        }
+        scope.launch {
+            configLoaded.await()
+            val provider = configFlow.value.activeProvider
+            val savedTime = dataStoreRepository.stringFlow(lastSyncTimeKey(provider), "").first()
+            val savedSummary = dataStoreRepository.stringFlow(lastSyncSummaryKey(provider), "").first()
+            if (savedTime.isNotEmpty() || savedSummary.isNotEmpty()) {
+                _uiState.update { current ->
+                    if (current.status == SyncStatus.IDLE &&
+                        current.lastSyncTimeIso.isEmpty() &&
+                        current.lastSummary.isEmpty()
+                    ) {
+                        current.copy(
+                            lastSyncTimeIso = savedTime,
+                            lastSummary = savedSummary
+                        )
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+    }
 
     private fun lastSyncTimeKey(provider: CloudSyncProvider): String = when (provider) {
         CloudSyncProvider.WEBDAV -> Constants.Preferences.WEBDAV_LAST_SYNC_TIME
@@ -179,64 +201,8 @@ class CloudSyncManager(
         CloudSyncProvider.ONEDRIVE -> Constants.Preferences.ONEDRIVE_LAST_SYNC_SUMMARY
     }
 
-    private fun readInitialUiStateBlocking(provider: CloudSyncProvider): SyncUiState = SyncUiState(
-        lastSyncTimeIso = dataStoreRepository.getString(lastSyncTimeKey(provider), ""),
-        lastSummary = dataStoreRepository.getString(lastSyncSummaryKey(provider), "")
-    )
-
-    private fun readConfigBlocking(): CloudSyncConfig {
-        val activeProvider = readActiveProviderBlocking()
-        val encWebDavPass = dataStoreRepository.getString(Constants.Preferences.WEBDAV_PASSWORD_ENC, "")
-        val encGitHubToken = dataStoreRepository.getString(Constants.Preferences.GITHUB_TOKEN_ENC, "")
-        val encOneDriveAccess = dataStoreRepository.getString(Constants.Preferences.ONEDRIVE_ACCESS_TOKEN_ENC, "")
-        val encOneDriveRefresh = dataStoreRepository.getString(Constants.Preferences.ONEDRIVE_REFRESH_TOKEN_ENC, "")
-        val storedOneDriveClientId = dataStoreRepository.getString(Constants.Preferences.ONEDRIVE_CLIENT_ID, "")
-
-        return CloudSyncConfig(
-            activeProvider = activeProvider,
-            enabled = dataStoreRepository.getBoolean(Constants.Preferences.WEBDAV_ENABLED, false),
-            autoSyncEnabled = dataStoreRepository.getBoolean(Constants.Preferences.WEBDAV_AUTO_SYNC, true),
-            wifiOnly = dataStoreRepository.getBoolean(Constants.Preferences.WEBDAV_WIFI_ONLY, false),
-            webDav = WebDavConfig(
-                serverUrl = dataStoreRepository.getString(Constants.Preferences.WEBDAV_SERVER_URL, ""),
-                remoteDir = dataStoreRepository.getString(
-                    Constants.Preferences.WEBDAV_REMOTE_DIR,
-                    WebDavConfig.DEFAULT_REMOTE_DIR
-                ).ifBlank { WebDavConfig.DEFAULT_REMOTE_DIR },
-                username = dataStoreRepository.getString(Constants.Preferences.WEBDAV_USERNAME, ""),
-                password = platformSupport.decryptSecret(encWebDavPass)
-            ),
-            gitHub = GitHubSyncConfig(
-                repository = dataStoreRepository.getString(Constants.Preferences.GITHUB_REPOSITORY, ""),
-                branch = dataStoreRepository.getString(
-                    Constants.Preferences.GITHUB_BRANCH,
-                    GitHubSyncConfig.DEFAULT_BRANCH
-                ).ifBlank { GitHubSyncConfig.DEFAULT_BRANCH },
-                remoteDir = dataStoreRepository.getString(
-                    Constants.Preferences.GITHUB_REMOTE_DIR,
-                    GitHubSyncConfig.DEFAULT_REMOTE_DIR
-                ),
-                token = platformSupport.decryptSecret(encGitHubToken)
-            ),
-            oneDrive = OneDriveSyncConfig(
-                clientId = storedOneDriveClientId.ifBlank { platformSupport.defaultOneDriveClientId },
-                remoteDir = dataStoreRepository.getString(
-                    Constants.Preferences.ONEDRIVE_REMOTE_DIR,
-                    OneDriveSyncConfig.DEFAULT_REMOTE_DIR
-                ),
-                accountEmail = dataStoreRepository.getString(Constants.Preferences.ONEDRIVE_ACCOUNT_EMAIL, ""),
-                accessToken = platformSupport.decryptSecret(encOneDriveAccess),
-                refreshToken = platformSupport.decryptSecret(encOneDriveRefresh),
-                accessTokenExpiresAtMs = dataStoreRepository.getString(
-                    Constants.Preferences.ONEDRIVE_TOKEN_EXPIRES_AT,
-                    "0"
-                ).toLongOrNull() ?: 0L
-            )
-        )
-    }
-
     private suspend fun getOrCreateDeviceId(): String {
-        val existing = dataStoreRepository.getString(Constants.Preferences.WEBDAV_DEVICE_ID, "")
+        val existing = dataStoreRepository.stringFlow(Constants.Preferences.WEBDAV_DEVICE_ID, "").first()
         if (existing.isNotBlank()) return existing
         val created = Uuid.random().toString()
         dataStoreRepository.putString(Constants.Preferences.WEBDAV_DEVICE_ID, created)
@@ -261,6 +227,7 @@ class CloudSyncManager(
      * safe 3-way merge without false deletions.
      */
     suspend fun selectProvider(provider: CloudSyncProvider) {
+        configLoaded.await()
         val current = configFlow.value.activeProvider
         if (current == provider) return
         syncMutex.lock()
@@ -268,8 +235,8 @@ class CloudSyncManager(
             database.syncRecordDao().deleteAllRecords()
             dataStoreRepository.putString(Constants.Preferences.CLOUD_SYNC_PROVIDER, provider.id)
             rateLimitCooldownUntilMs = 0L
-            val nextTime = dataStoreRepository.getString(lastSyncTimeKey(provider), "")
-            val nextSummary = dataStoreRepository.getString(lastSyncSummaryKey(provider), "")
+            val nextTime = dataStoreRepository.stringFlow(lastSyncTimeKey(provider), "").first()
+            val nextSummary = dataStoreRepository.stringFlow(lastSyncSummaryKey(provider), "").first()
             _uiState.update {
                 it.copy(
                     status = SyncStatus.IDLE,
@@ -287,6 +254,7 @@ class CloudSyncManager(
     }
 
     private suspend fun activateProviderIfChanged(targetProvider: CloudSyncProvider) {
+        configLoaded.await()
         val current = configFlow.value.activeProvider
         if (current != targetProvider) {
             syncMutex.lock()
@@ -296,8 +264,8 @@ class CloudSyncManager(
             } finally {
                 syncMutex.unlock()
             }
-            val nextTime = dataStoreRepository.getString(lastSyncTimeKey(targetProvider), "")
-            val nextSummary = dataStoreRepository.getString(lastSyncSummaryKey(targetProvider), "")
+            val nextTime = dataStoreRepository.stringFlow(lastSyncTimeKey(targetProvider), "").first()
+            val nextSummary = dataStoreRepository.stringFlow(lastSyncSummaryKey(targetProvider), "").first()
             _uiState.update {
                 it.copy(
                     status = SyncStatus.IDLE,
@@ -468,6 +436,7 @@ class CloudSyncManager(
     }
 
     suspend fun signOutOneDrive() {
+        configLoaded.await()
         oneDriveOAuthLauncher.cancelPendingSignIn()
         dataStoreRepository.putString(Constants.Preferences.ONEDRIVE_ACCOUNT_EMAIL, "")
         dataStoreRepository.putString(Constants.Preferences.ONEDRIVE_ACCESS_TOKEN_ENC, "")
@@ -537,30 +506,44 @@ class CloudSyncManager(
     }
 
     fun triggerAutoSyncOnLaunch(force: Boolean = false) {
-        val cfg = configFlow.value
-        if (!cfg.isReadyToSync || !cfg.autoSyncEnabled) return
-        val nowMs = Clock.System.now().toEpochMilliseconds()
-        if (!force && nowMs < rateLimitCooldownUntilMs) return
-        if (!force && nowMs - lastAutoSyncAttemptMs < LAUNCH_SYNC_COOLDOWN_MS) return
-        lastAutoSyncAttemptMs = nowMs
         scope.launch {
-            executeSync(isManual = false)
+            configLoaded.await()
+            val shouldRun = launchCheckMutex.withLock {
+                val cfg = configFlow.value
+                if (!cfg.isReadyToSync || !cfg.autoSyncEnabled) return@withLock false
+                val nowMs = Clock.System.now().toEpochMilliseconds()
+                if (!force && nowMs < rateLimitCooldownUntilMs) return@withLock false
+                if (!force && nowMs - lastAutoSyncAttemptMs < LAUNCH_SYNC_COOLDOWN_MS) return@withLock false
+                lastAutoSyncAttemptMs = nowMs
+                true
+            }
+            if (shouldRun) {
+                executeSync(isManual = false)
+            }
         }
     }
 
     override fun onLocalDataMutated() {
-        val cfg = configFlow.value
-        if (!cfg.isReadyToSync || !cfg.autoSyncEnabled) return
-        if (Clock.System.now().toEpochMilliseconds() < rateLimitCooldownUntilMs) return
+        if (configLoaded.isCompleted) {
+            val cfg = configFlow.value
+            if (!cfg.isReadyToSync || !cfg.autoSyncEnabled) return
+            if (Clock.System.now().toEpochMilliseconds() < rateLimitCooldownUntilMs) return
+        }
         scheduleDebouncedAutoSync()
     }
 
     fun scheduleDebouncedAutoSync(delayMs: Long = AUTO_SYNC_DEBOUNCE_MS) {
-        val cfg = configFlow.value
-        if (!cfg.isReadyToSync || !cfg.autoSyncEnabled) return
-        if (Clock.System.now().toEpochMilliseconds() < rateLimitCooldownUntilMs) return
+        if (configLoaded.isCompleted) {
+            val cfg = configFlow.value
+            if (!cfg.isReadyToSync || !cfg.autoSyncEnabled) return
+            if (Clock.System.now().toEpochMilliseconds() < rateLimitCooldownUntilMs) return
+        }
         debouncedSyncJob?.cancel()
         debouncedSyncJob = scope.launch {
+            configLoaded.await()
+            val cfg = configFlow.value
+            if (!cfg.isReadyToSync || !cfg.autoSyncEnabled) return@launch
+            if (Clock.System.now().toEpochMilliseconds() < rateLimitCooldownUntilMs) return@launch
             delay(delayMs)
             executeSync(isManual = false)
         }
@@ -579,6 +562,7 @@ class CloudSyncManager(
     }
 
     private suspend fun executeSync(isManual: Boolean) {
+        configLoaded.await()
         val cfg = configFlow.value
         if (!cfg.isConfigured) {
             if (isManual) {

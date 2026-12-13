@@ -101,7 +101,7 @@ class MyAppWidget : GlanceAppWidget() {
                 override fun onLocalDataMutated() = Unit
             }
         )
-        val dataStoreRepository = DataStoreRepositoryImpl(context.dataStore)
+        val dataStoreRepository = DataStoreRepositoryImpl(context.dataStore, eagerPreload = false)
 
         provideContent {
             val notes by noteRepository.getAllNotes().collectAsState(initial = emptyList())

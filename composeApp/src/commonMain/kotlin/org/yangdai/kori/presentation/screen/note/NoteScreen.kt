@@ -63,6 +63,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -104,7 +106,12 @@ import kori.composeapp.generated.resources.snapshots
 import kori.composeapp.generated.resources.uncategorized
 import kori.composeapp.generated.resources.unpin
 import kori.composeapp.generated.resources.word_count_suffix
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import org.yangdai.kori.OS
@@ -149,6 +156,24 @@ import org.yangdai.kori.presentation.navigation.UiEvent
 import org.yangdai.kori.presentation.util.rememberIsScreenWidthExpanded
 
 private val NotePinYellow = Color(0xFFF5A623)
+
+private const val SYNC_INITIAL_CHAR_COUNT_HTML_LIMIT = 4_000
+private const val CHAR_COUNT_EDIT_DEBOUNCE_MS = 200L
+
+private fun computeNoteCharCount(
+    noteType: NoteType,
+    titleText: String,
+    rawContent: String
+): Int {
+    val plain = when (noteType) {
+        NoteType.RICH_TEXT -> htmlToPlainText(rawContent)
+        NoteType.Drawing -> ""
+        else -> rawContent
+    }
+    val titleLen = titleText.count { !it.isWhitespace() }
+    val bodyLen = plain.count { !it.isWhitespace() }
+    return titleLen + bodyLen
+}
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -271,18 +296,47 @@ fun NoteScreen(
         }
     }
 
-    val charCount by remember(editingState.noteType) {
-        derivedStateOf {
-            val raw = viewModel.contentState.text.toString()
-            val plain = when (editingState.noteType) {
-                NoteType.RICH_TEXT -> htmlToPlainText(raw)
-                NoteType.Drawing -> ""
-                else -> raw
+    var charCount by remember(editingState.id) {
+        val initial = if (editingState.isLoaded) {
+            Snapshot.withoutReadObservation {
+                val raw = viewModel.contentState.text.toString()
+                if (editingState.noteType != NoteType.RICH_TEXT || raw.length <= SYNC_INITIAL_CHAR_COUNT_HTML_LIMIT) {
+                    computeNoteCharCount(
+                        noteType = editingState.noteType,
+                        titleText = viewModel.titleState.text.toString(),
+                        rawContent = raw
+                    )
+                } else {
+                    0
+                }
             }
-            val titleLen = viewModel.titleState.text.toString().count { !it.isWhitespace() }
-            val bodyLen = plain.count { !it.isWhitespace() }
-            titleLen + bodyLen
+        } else {
+            0
         }
+        mutableIntStateOf(initial)
+    }
+
+    LaunchedEffect(editingState.id, editingState.noteType, editingState.isLoaded) {
+        if (!editingState.isLoaded) return@LaunchedEffect
+        var isFirstEmission = true
+        snapshotFlow {
+            viewModel.titleState.text.toString() to viewModel.contentState.text.toString()
+        }
+            .distinctUntilChanged()
+            .collectLatest { (titleText, rawContent) ->
+                if (isFirstEmission) {
+                    isFirstEmission = false
+                } else {
+                    delay(CHAR_COUNT_EDIT_DEBOUNCE_MS)
+                }
+                charCount = withContext(Dispatchers.Default) {
+                    computeNoteCharCount(
+                        noteType = editingState.noteType,
+                        titleText = titleText,
+                        rawContent = rawContent
+                    )
+                }
+            }
     }
 
     val formattedMetaDate = remember(editingState.updatedAt, editingState.createdAt) {
