@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -378,6 +379,7 @@ fun MainScreenContent(
         lastNotesItemHolder.item = currentDrawerItem
     }
     val notesDrawerItemForPager = if (isNotesSection) currentDrawerItem else lastNotesItemHolder.item
+    val folderFilterListState = rememberLazyListState()
     val motionStyle = LocalAppConfig.current.motionStyle
 
     BackHandler(
@@ -1355,6 +1357,7 @@ fun MainScreenContent(
                                 folderHierarchy = folderHierarchy,
                                 selectedDrawerItem = notesDrawerItemForPager,
                                 pagerState = folderPagerState,
+                                listState = folderFilterListState,
                                 onSelectAll = {
                                     if (textFieldState.text.isNotEmpty()) {
                                         textFieldState.clearText()

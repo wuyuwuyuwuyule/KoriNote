@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -28,7 +29,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +47,7 @@ import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.all_pill
 import kori.composeapp.generated.resources.manage_folders
 import kori.composeapp.generated.resources.uncategorized
+import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.defaultFolderColor
@@ -57,13 +62,13 @@ fun FolderFilterBar(
     folderHierarchy: List<FolderTreeNode>,
     selectedDrawerItem: DrawerItem,
     pagerState: PagerState? = null,
+    listState: LazyListState = rememberLazyListState(),
     onSelectAll: () -> Unit,
     onSelectUncategorized: () -> Unit,
     onSelectFolder: (FolderEntity) -> Unit,
     onManageFoldersClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val listState = rememberLazyListState()
     val isDark = LocalAppConfig.current.darkMode
     val unselectedContainerColor = if (isDark) {
         MaterialTheme.colorScheme.surfaceContainerLow
@@ -91,12 +96,26 @@ fun FolderFilterBar(
         }
     }
 
+    var hasCompletedInitialSync by remember { mutableStateOf(false) }
+
     LaunchedEffect(activeTabIndex, folderHierarchy.size) {
+        val isInitialSync = !hasCompletedInitialSync
+        hasCompletedInitialSync = true
+
+        if (listState.layoutInfo.visibleItemsInfo.isEmpty()) {
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.isNotEmpty() }
+                .first { it }
+        }
+
         // LazyRow index 0 is the manage-folders icon button, so tab i maps to list index i + 1
         val targetListIndex = activeTabIndex + 1
         if (targetListIndex <= 1) {
             if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
-                listState.animateScrollToItem(0)
+                if (isInitialSync) {
+                    listState.scrollToItem(0)
+                } else {
+                    listState.animateScrollToItem(0)
+                }
             }
             return@LaunchedEffect
         }
@@ -110,10 +129,17 @@ fun FolderFilterBar(
             itemInfo.offset >= viewportStart + margin &&
             itemInfo.offset + itemInfo.size <= viewportEnd - margin
         if (!isComfortablyVisible) {
-            listState.animateScrollToItem(
-                index = targetListIndex,
-                scrollOffset = -(viewportWidth / 3)
-            )
+            if (isInitialSync) {
+                listState.scrollToItem(
+                    index = targetListIndex,
+                    scrollOffset = -(viewportWidth / 3)
+                )
+            } else {
+                listState.animateScrollToItem(
+                    index = targetListIndex,
+                    scrollOffset = -(viewportWidth / 3)
+                )
+            }
         }
     }
 

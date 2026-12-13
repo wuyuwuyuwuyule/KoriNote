@@ -33,7 +33,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.subfolder_all_pill
 import kori.composeapp.generated.resources.subfolder_direct_pill
+import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.defaultFolderColor
 import org.yangdai.kori.domain.model.FolderTreeNode
@@ -100,10 +104,24 @@ fun SubFolderFilterBar(
         }
     }
 
+    var hasCompletedInitialSync by remember(node.folder.id) { mutableStateOf(false) }
+
     LaunchedEffect(activeListIndex, node.folder.id) {
+        val isInitialSync = !hasCompletedInitialSync
+        hasCompletedInitialSync = true
+
+        if (listState.layoutInfo.visibleItemsInfo.isEmpty()) {
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.isNotEmpty() }
+                .first { it }
+        }
+
         if (activeListIndex <= 0) {
             if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
-                listState.animateScrollToItem(0)
+                if (isInitialSync) {
+                    listState.scrollToItem(0)
+                } else {
+                    listState.animateScrollToItem(0)
+                }
             }
             return@LaunchedEffect
         }
@@ -115,10 +133,17 @@ fun SubFolderFilterBar(
             itemInfo.offset >= layoutInfo.viewportStartOffset + margin &&
             itemInfo.offset + itemInfo.size <= layoutInfo.viewportEndOffset - margin
         if (!isComfortablyVisible) {
-            listState.animateScrollToItem(
-                index = activeListIndex,
-                scrollOffset = -(viewportWidth / 4)
-            )
+            if (isInitialSync) {
+                listState.scrollToItem(
+                    index = activeListIndex,
+                    scrollOffset = -(viewportWidth / 4)
+                )
+            } else {
+                listState.animateScrollToItem(
+                    index = activeListIndex,
+                    scrollOffset = -(viewportWidth / 4)
+                )
+            }
         }
     }
 
