@@ -211,6 +211,9 @@ let scrollTouchStartY = 0
 let scrollTouchMoved = false
 let scrollTouchResetTimer: number | null = null
 let prevSelectionTrack = { nonEmpty: false, from: 0, to: 0 }
+let lastNativeScrollAt = 0
+let lastSelectionAutoScrollAt = 0
+let isAssistScrolling = false
 
 // DOM refs
 const appEl = document.getElementById('app')!
@@ -2212,8 +2215,9 @@ function scheduleNotifyContentChanged() {
 
 function syncEditorBottomPadding() {
   if (!isAndroidHost || !editorScrollEl) return
-  const pad = Math.max(24, Math.ceil(currentBottomInset + 24))
-  editorScrollEl.style.paddingBottom = `${pad}px`
+  const inset = Math.max(0, Math.ceil(currentBottomInset))
+  editorScrollEl.style.marginBottom = inset > 0 ? `${inset}px` : ''
+  editorScrollEl.style.paddingBottom = '24px'
 }
 
 function ensureCaretVisible(smooth = false) {
@@ -2226,7 +2230,7 @@ function ensureCaretVisible(smooth = false) {
     const head = editor.state.selection.head
     const coords = editor.view.coordsAtPos(head)
     const scrollRect = editorScrollEl.getBoundingClientRect()
-    const visibleBottom = scrollRect.bottom - currentBottomInset - 20
+    const visibleBottom = scrollRect.bottom - 20
     const visibleTop = scrollRect.top + 16
     if (coords.bottom > visibleBottom) {
       editorScrollEl.scrollBy({
@@ -2521,6 +2525,9 @@ function attachScrollAndOutlineObservers() {
   editorScrollEl.addEventListener(
     'scroll',
     () => {
+      if (!isAssistScrolling) {
+        lastNativeScrollAt = performance.now()
+      }
       if (scrollMetricsRafId !== null) return
       scrollMetricsRafId = requestAnimationFrame(() => {
         scrollMetricsRafId = null
@@ -2567,17 +2574,26 @@ function maybeAutoScrollSelectionDown() {
   const extendedDown = sel.to > prevTo || (sel.from > prevFrom && sel.to === prevTo)
   if (!extendedDown) return
 
+  // Strictly rate-limited gentle assist (~18px / 100ms) that yields whenever Chromium's
+  // native autoscroll is already active, eliminating any runaway selectionchange feedback loop.
+  const now = performance.now()
+  if (now - lastSelectionAutoScrollAt < 100 || now - lastNativeScrollAt < 110) return
+
   const movingPos = sel.to > prevTo ? sel.to : sel.from
   try {
     const coords = editor.view.coordsAtPos(movingPos)
     const scrollRect = editorScrollEl.getBoundingClientRect()
-    const effectiveBottom = Math.max(currentBottomInset, currentNavInset)
-    const visibleBottom = scrollRect.bottom - effectiveBottom - 44
+    const visibleBottom = scrollRect.bottom - 24
     if (coords.bottom > visibleBottom) {
       const maxScroll = Math.max(0, editorScrollEl.scrollHeight - editorScrollEl.clientHeight)
       if (editorScrollEl.scrollTop < maxScroll) {
-        const delta = Math.min(72, Math.max(24, Math.ceil(coords.bottom - visibleBottom + 18)))
+        const delta = Math.min(20, Math.max(12, Math.ceil(coords.bottom - visibleBottom + 6)))
+        lastSelectionAutoScrollAt = now
+        isAssistScrolling = true
         editorScrollEl.scrollTop = Math.min(maxScroll, editorScrollEl.scrollTop + delta)
+        requestAnimationFrame(() => {
+          isAssistScrolling = false
+        })
       }
     }
   } catch {
@@ -2874,8 +2890,12 @@ function resetForPool() {
   document.documentElement.style.setProperty('--nav-inset', '0px')
   if (editorScrollEl) {
     editorScrollEl.scrollTop = 0
+    editorScrollEl.style.marginBottom = ''
     editorScrollEl.style.paddingBottom = ''
   }
+  lastNativeScrollAt = 0
+  lastSelectionAutoScrollAt = 0
+  isAssistScrolling = false
 
   setLoadingAttr(true)
 

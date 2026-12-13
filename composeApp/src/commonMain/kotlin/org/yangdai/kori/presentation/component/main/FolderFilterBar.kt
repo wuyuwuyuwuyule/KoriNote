@@ -1,5 +1,6 @@
 package org.yangdai.kori.presentation.component.main
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -38,6 +39,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -55,6 +57,8 @@ import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.all_pill
 import kori.composeapp.generated.resources.manage_folders
 import kori.composeapp.generated.resources.uncategorized
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.FolderEntity
@@ -259,33 +263,51 @@ private fun FolderFilterPill(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val isFingerScrolling by remember(pagerState) {
-        derivedStateOf { pagerState?.isScrollInProgress == true }
+    val latestFallbackSelected by rememberUpdatedState(fallbackSelected)
+    val latestMotionSpeed by rememberUpdatedState(motionSpeed)
+
+    val selectionAnimatable = remember(pagerState, tabIndex) {
+        val initial = if (pagerState == null) {
+            if (fallbackSelected) 1f else 0f
+        } else if (pagerState.isScrollInProgress) {
+            val position = pagerState.currentPage + pagerState.currentPageOffsetFraction
+            (1f - abs(position - tabIndex)).coerceIn(0f, 1f)
+        } else {
+            if (pagerState.currentPage == tabIndex) 1f else 0f
+        }
+        Animatable(initial)
     }
 
-    val rawSelectionFraction by remember(pagerState, tabIndex, fallbackSelected) {
-        derivedStateOf {
+    LaunchedEffect(pagerState, tabIndex) {
+        snapshotFlow {
             if (pagerState == null) {
-                if (fallbackSelected) 1f else 0f
+                Pair(false, if (latestFallbackSelected) 1f else 0f)
             } else if (pagerState.isScrollInProgress) {
                 val position = pagerState.currentPage + pagerState.currentPageOffsetFraction
-                (1f - abs(position - tabIndex)).coerceIn(0f, 1f)
+                Pair(true, (1f - abs(position - tabIndex)).coerceIn(0f, 1f))
             } else {
-                if (pagerState.currentPage == tabIndex) 1f else 0f
+                Pair(false, if (pagerState.currentPage == tabIndex) 1f else 0f)
             }
         }
+            .distinctUntilChanged()
+            .collectLatest { (isScrolling, target) ->
+                if (isScrolling) {
+                    selectionAnimatable.snapTo(target)
+                } else if (abs(selectionAnimatable.value - target) > 0.001f) {
+                    selectionAnimatable.animateTo(
+                        targetValue = target,
+                        animationSpec = tween(
+                            durationMillis = scaledMotionDuration(190, latestMotionSpeed),
+                            easing = FastOutSlowInEasing
+                        )
+                    )
+                } else {
+                    selectionAnimatable.snapTo(target)
+                }
+            }
     }
 
-    val animatedSelectionFraction by animateFloatAsState(
-        targetValue = rawSelectionFraction,
-        animationSpec = tween(
-            durationMillis = scaledMotionDuration(190, motionSpeed),
-            easing = FastOutSlowInEasing
-        ),
-        label = "folderPillSelection"
-    )
-
-    val selectionFraction = if (isFingerScrolling) rawSelectionFraction else animatedSelectionFraction
+    val selectionFraction = selectionAnimatable.value
 
     val pressScale by animateFloatAsState(
         targetValue = if (isPressed) 0.95f else 1f,

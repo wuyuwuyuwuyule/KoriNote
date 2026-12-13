@@ -159,6 +159,7 @@ import kori.composeapp.generated.resources.todo_undo_action
 import kori.composeapp.generated.resources.todo_view_action
 import kori.composeapp.generated.resources.total
 import kori.composeapp.generated.resources.unpin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -671,11 +672,16 @@ fun MainScreenContent(
                                     ),
                                     onClick = {
                                         val targetPinned = !allSelectedPinned
-                                        viewModel.setNotesPinned(selectedNotes.toSet(), targetPinned)
+                                        val idsToUpdate = selectedNotes.toSet()
+                                        selectedNotes.clear()
                                         scope.launch {
+                                            delay(70L)
+                                            viewModel.setNotesPinned(idsToUpdate, targetPinned)
+                                        }
+                                        scope.launch {
+                                            hostState.currentSnackbarData?.dismiss()
                                             hostState.showSnackbar(if (targetPinned) pinnedStr else unpinnedStr)
                                         }
-                                        selectedNotes.clear()
                                     }
                                 )
                                 TooltipIconButton(

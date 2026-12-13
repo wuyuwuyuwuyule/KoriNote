@@ -3,6 +3,7 @@ package org.yangdai.kori.presentation.component.main
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -41,6 +42,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -57,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.subfolder_all_pill
 import kori.composeapp.generated.resources.subfolder_direct_pill
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.defaultFolderColor
@@ -390,22 +394,40 @@ fun InteractiveSubFolderDock(
         }
     }
 
+    val latestMotionSpeed by rememberUpdatedState(motionSpeed)
+    val latestDockState by rememberUpdatedState(dockState)
+
     // Keep last visible subfolder node mounted while collapsing smoothly after a direct pill tap
     var retainedNode by remember { mutableStateOf<FolderTreeNode?>(dockState.activeNode) }
     if (dockState.activeNode != null) {
         retainedNode = dockState.activeNode
     }
 
-    val animatedExpandFraction by animateFloatAsState(
-        targetValue = dockState.expandFraction,
-        animationSpec = tween(
-            durationMillis = scaledMotionDuration(220, motionSpeed),
-            easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-        ),
-        label = "interactiveSubFolderDockExpand"
-    )
+    val expandAnimatable = remember(pagerState) { Animatable(dockState.expandFraction) }
 
-    val effectiveExpand = if (isFingerScrolling) dockState.expandFraction else animatedExpandFraction
+    LaunchedEffect(pagerState) {
+        snapshotFlow {
+            Pair(pagerState.isScrollInProgress, latestDockState.expandFraction)
+        }
+            .distinctUntilChanged()
+            .collectLatest { (isScrolling, target) ->
+                if (isScrolling) {
+                    expandAnimatable.snapTo(target)
+                } else if (abs(expandAnimatable.value - target) > 0.001f) {
+                    expandAnimatable.animateTo(
+                        targetValue = target,
+                        animationSpec = tween(
+                            durationMillis = scaledMotionDuration(220, latestMotionSpeed),
+                            easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                        )
+                    )
+                } else {
+                    expandAnimatable.snapTo(target)
+                }
+            }
+    }
+
+    val effectiveExpand = expandAnimatable.value
     val effectiveAlpha = if (isFingerScrolling) dockState.innerAlpha else 1f
     val displayNode = dockState.activeNode ?: retainedNode
 

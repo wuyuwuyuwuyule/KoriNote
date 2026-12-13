@@ -140,7 +140,7 @@ fun Page(
                 ) {
                     items(
                         notes,
-                        key = { it.id },
+                        key = { "${it.id}_${if (it.isPinned) 1 else 0}" },
                         contentType = { it.noteType }
                     ) { note ->
                         NoteItem(
