@@ -201,7 +201,7 @@ fun TemplateScreen(
             } else false
         },
         applyImePadding = !isAndroidRichText,
-        overlayBottomBar = isAndroidRichText,
+        overlayBottomBar = false,
         topBar = {
             SingleRowTopAppBar(
                 modifier = Modifier.pointerInput(Unit) {

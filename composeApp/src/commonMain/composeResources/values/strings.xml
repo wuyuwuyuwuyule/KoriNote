@@ -425,8 +425,6 @@
     <string name="motion_style_minimal_desc">Original lightweight axis slide and fade transition, clean and effortless</string>
     <string name="motion_style_silky_depth">Silky depth</string>
     <string name="motion_style_silky_depth_desc">Smooth depth push-in and full-travel glide exit with subtle background scaling</string>
-    <string name="motion_style_card_expand">Card expand</string>
-    <string name="motion_style_card_expand_desc">Container transform expanding smoothly from the tapped note card and collapsing back</string>
     <string name="motion_style_classic_slide">Classic full slide</string>
     <string name="motion_style_classic_slide_desc">Full-width horizontal slide with parallax background and steady damping</string>
     <string name="motion_speed">Motion speed</string>

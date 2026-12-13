@@ -25,10 +25,6 @@ const val INITIAL_OFFSET_FACTOR = 0.10f
 private val SilkyEnterEasing = CubicBezierEasing(0.20f, 0.88f, 0.24f, 1.0f)
 private val SilkyExitEasing = CubicBezierEasing(0.26f, 0.72f, 0.25f, 1.0f)
 
-// Card expand / container transform curves (Xiaomi Notes / iOS inspired)
-private val CardExpandEasing = CubicBezierEasing(0.20f, 0.90f, 0.22f, 1.0f)
-private val CardCollapseEasing = CubicBezierEasing(0.25f, 0.76f, 0.24f, 1.0f)
-
 // Classic full-width slide curves
 private val ClassicSlideEasing = CubicBezierEasing(0.20f, 0.92f, 0.22f, 1.0f)
 private val ClassicSlideExitEasing = CubicBezierEasing(0.26f, 0.74f, 0.24f, 1.0f)
@@ -48,8 +44,7 @@ private val Int.ForIncoming: Int
 
 fun appEnterTransition(
     style: AppMotionStyle,
-    motionSpeed: Float = DEFAULT_MOTION_SPEED,
-    cardOrigin: CardTransitionOrigin? = null
+    motionSpeed: Float = DEFAULT_MOTION_SPEED
 ): EnterTransition {
     val dur = scaledMotionDuration(style.transitionDurationMillis, motionSpeed)
     return when (style) {
@@ -73,27 +68,6 @@ fun appEnterTransition(
                     easing = LinearOutSlowInEasing
                 )
             )
-        }
-
-        AppMotionStyle.CARD_EXPAND -> {
-            if (cardOrigin != null) {
-                // Keep outer NavHost layer opaque for the full duration while CardExpandSurfaceDecorator
-                // performs the hardware-clipped solid container transform from card bounds -> full screen.
-                fadeIn(
-                    animationSpec = tween(durationMillis = dur, easing = CardExpandEasing),
-                    initialAlpha = 0.999f
-                )
-            } else {
-                scaleIn(
-                    animationSpec = tween(durationMillis = dur, easing = CardExpandEasing),
-                    initialScale = 0.92f
-                ) + fadeIn(
-                    animationSpec = tween(
-                        durationMillis = (dur * 0.52f).toInt().coerceAtLeast(50),
-                        easing = LinearOutSlowInEasing
-                    )
-                )
-            }
         }
 
         AppMotionStyle.CLASSIC_SLIDE -> {
@@ -128,15 +102,6 @@ fun appExitTransition(
             ) + fadeOut(
                 animationSpec = tween(durationMillis = dur, easing = SilkyEnterEasing),
                 targetAlpha = 0.86f
-            )
-        }
-
-        AppMotionStyle.CARD_EXPAND -> {
-            // Keep underlying MainScreen solid (no ghosting transparency) while gently receding;
-            // darkening scrim is drawn smoothly behind the expanding container in CardExpandSurfaceDecorator.
-            scaleOut(
-                animationSpec = tween(durationMillis = dur, easing = CardExpandEasing),
-                targetScale = 0.965f
             )
         }
 
@@ -180,14 +145,6 @@ fun appPopEnterTransition(
             )
         }
 
-        AppMotionStyle.CARD_EXPAND -> {
-            val easing = if (predictiveBackEnabled) PredictiveExitEasing else CardCollapseEasing
-            scaleIn(
-                animationSpec = tween(durationMillis = dur, easing = easing),
-                initialScale = 0.965f
-            )
-        }
-
         AppMotionStyle.CLASSIC_SLIDE -> {
             val easing = if (predictiveBackEnabled) PredictiveExitEasing else ClassicSlideExitEasing
             slideInHorizontally(
@@ -204,8 +161,7 @@ fun appPopEnterTransition(
 fun appPopExitTransition(
     style: AppMotionStyle,
     motionSpeed: Float = DEFAULT_MOTION_SPEED,
-    predictiveBackEnabled: Boolean = false,
-    cardOrigin: CardTransitionOrigin? = null
+    predictiveBackEnabled: Boolean = false
 ): ExitTransition {
     val dur = scaledMotionDuration(style.transitionDurationMillis, motionSpeed)
     return when (style) {
@@ -233,31 +189,6 @@ fun appPopExitTransition(
                     easing = SmoothFadeOutEasing
                 )
             )
-        }
-
-        AppMotionStyle.CARD_EXPAND -> {
-            val easing = if (predictiveBackEnabled) PredictiveExitEasing else CardCollapseEasing
-            if (cardOrigin != null) {
-                // Keep popped NoteScreen mounted and opaque for the full duration while
-                // CardExpandSurfaceDecorator shrinks the solid container back into the exact card slot.
-                fadeOut(
-                    animationSpec = tween(durationMillis = dur, easing = easing),
-                    targetAlpha = 0.999f
-                )
-            } else {
-                val fadeDelay = (dur * 0.28f).toInt()
-                val fadeDur = (dur - fadeDelay).coerceAtLeast(60)
-                scaleOut(
-                    animationSpec = tween(durationMillis = dur, easing = easing),
-                    targetScale = 0.92f
-                ) + fadeOut(
-                    animationSpec = tween(
-                        durationMillis = fadeDur,
-                        delayMillis = fadeDelay,
-                        easing = SmoothFadeOutEasing
-                    )
-                )
-            }
         }
 
         AppMotionStyle.CLASSIC_SLIDE -> {

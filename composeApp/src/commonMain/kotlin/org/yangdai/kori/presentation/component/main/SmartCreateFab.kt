@@ -39,7 +39,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -78,7 +77,6 @@ import kori.composeapp.generated.resources.todo_list_title
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.NoteType
-import org.yangdai.kori.presentation.navigation.LocalCardTransitionRegistry
 import org.yangdai.kori.presentation.theme.LocalAppConfig
 import org.yangdai.kori.presentation.theme.scaledMotionDuration
 import org.yangdai.kori.presentation.theme.scaledSpringStiffness
@@ -126,7 +124,6 @@ fun SmartCreateFab(
     val appConfig = LocalAppConfig.current
     val motionStyle = appConfig.motionStyle
     val motionSpeed = appConfig.motionSpeed
-    val cardTransitionRegistry = LocalCardTransitionRegistry.current
     val hitPaddingPx = with(density) { 8.dp.toPx() }
     val touchSlopPx = with(density) { 18.dp.toPx() }
 
@@ -137,9 +134,8 @@ fun SmartCreateFab(
     var isPressed by remember { mutableStateOf(false) }
     var isExpanded by remember { mutableStateOf(false) }
     var hoveredKey by remember { mutableStateOf<String?>(null) }
-    var fabRootOffset by remember { mutableStateOf(Offset.Zero) }
-    var fabRootBounds by remember { mutableStateOf<Rect?>(null) }
-    val bubbleRects = remember { mutableStateMapOf<String, Rect>() }
+    val fabRootOffsetRef = remember { object { var value = Offset.Zero } }
+    val bubbleRects = remember { HashMap<String, Rect>() }
 
     val drawingLabel = stringResource(Res.string.drawing)
     val markdownLabel = stringResource(Res.string.markdown)
@@ -340,8 +336,7 @@ fun SmartCreateFab(
                             role = Role.Button
                         }
                         .onGloballyPositioned { coords ->
-                            fabRootOffset = coords.positionInRoot()
-                            fabRootBounds = coords.boundsInRoot()
+                            fabRootOffsetRef.value = coords.positionInRoot()
                         }
                         .pointerInput(Unit) {
                             awaitEachGesture {
@@ -380,7 +375,6 @@ fun SmartCreateFab(
                                     // Completed before long-press threshold
                                     if (liftedEarly && !movedTooMuchEarly) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        fabRootBounds?.let { cardTransitionRegistry.recordOrigin(null, it) }
                                         latestOnCreateNote(latestDefaultType)
                                     }
                                     return@awaitEachGesture
@@ -407,8 +401,6 @@ fun SmartCreateFab(
                                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                                 when (chosenOption) {
                                                     is FabQuickOption.Note -> {
-                                                        val originRect = bubbleRects[chosenOption.key] ?: fabRootBounds
-                                                        originRect?.let { cardTransitionRegistry.recordOrigin(null, it) }
                                                         latestOnCreateNote(chosenOption.noteType)
                                                     }
                                                     is FabQuickOption.Todo -> latestOnCreateTodo?.invoke()
@@ -417,7 +409,7 @@ fun SmartCreateFab(
                                             break
                                         }
                                         change.consume()
-                                        val pointerInRoot = fabRootOffset + change.position
+                                        val pointerInRoot = fabRootOffsetRef.value + change.position
                                         val activeKeys = latestOptions.mapTo(HashSet()) { it.key }
                                         val matched = bubbleRects.entries.firstOrNull { (key, rect) ->
                                             if (key !in activeKeys) return@firstOrNull false

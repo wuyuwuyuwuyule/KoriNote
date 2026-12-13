@@ -52,15 +52,6 @@ enum class AppMotionStyle(
         smoothEmptyTransition = true,
         snackbarSpringReturn = true
     ),
-    CARD_EXPAND(
-        value = 3,
-        transitionDurationMillis = 340,
-        cardPressScale = 0.97f,
-        fabStaggerMillis = 26,
-        springDampingRatio = 0.78f,
-        smoothEmptyTransition = true,
-        snackbarSpringReturn = true
-    ),
     CLASSIC_SLIDE(
         value = 2,
         transitionDurationMillis = 330,
@@ -75,8 +66,6 @@ enum class AppMotionStyle(
         fun fromInt(value: Int): AppMotionStyle = when (value) {
             0, 1 -> SILKY_DEPTH
             2 -> CLASSIC_SLIDE
-            3 -> CARD_EXPAND
-            4 -> MINIMAL_ORIGINAL
             else -> MINIMAL_ORIGINAL
         }
 

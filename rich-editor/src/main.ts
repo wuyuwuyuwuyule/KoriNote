@@ -210,10 +210,7 @@ let scrollTouchStartX = 0
 let scrollTouchStartY = 0
 let scrollTouchMoved = false
 let scrollTouchResetTimer: number | null = null
-let prevSelectionTrack = { nonEmpty: false, from: 0, to: 0 }
-let lastNativeScrollAt = 0
-let lastSelectionAutoScrollAt = 0
-let isAssistScrolling = false
+let lastScrollClientHeight = 0
 
 // DOM refs
 const appEl = document.getElementById('app')!
@@ -2215,9 +2212,9 @@ function scheduleNotifyContentChanged() {
 
 function syncEditorBottomPadding() {
   if (!isAndroidHost || !editorScrollEl) return
-  const inset = Math.max(0, Math.ceil(currentBottomInset))
-  editorScrollEl.style.marginBottom = inset > 0 ? `${inset}px` : ''
-  editorScrollEl.style.paddingBottom = '24px'
+  const pad = Math.max(24, Math.ceil(currentBottomInset + 24))
+  editorScrollEl.style.marginBottom = ''
+  editorScrollEl.style.paddingBottom = `${pad}px`
 }
 
 function ensureCaretVisible(smooth = false) {
@@ -2225,12 +2222,11 @@ function ensureCaretVisible(smooth = false) {
   // Never programmatically scroll while the user has a non-empty text selection / is dragging handles,
   // as Chromium Android dismisses selection handles & ActionMode on programmatic scrollBy.
   if (!editor.state.selection.empty) return
-  if (currentBottomInset <= currentNavInset + 16) return
   try {
     const head = editor.state.selection.head
     const coords = editor.view.coordsAtPos(head)
     const scrollRect = editorScrollEl.getBoundingClientRect()
-    const visibleBottom = scrollRect.bottom - 20
+    const visibleBottom = scrollRect.bottom - currentBottomInset - 20
     const visibleTop = scrollRect.top + 16
     if (coords.bottom > visibleBottom) {
       editorScrollEl.scrollBy({
@@ -2525,9 +2521,6 @@ function attachScrollAndOutlineObservers() {
   editorScrollEl.addEventListener(
     'scroll',
     () => {
-      if (!isAssistScrolling) {
-        lastNativeScrollAt = performance.now()
-      }
       if (scrollMetricsRafId !== null) return
       scrollMetricsRafId = requestAnimationFrame(() => {
         scrollMetricsRafId = null
@@ -2546,58 +2539,20 @@ function attachScrollAndOutlineObservers() {
   )
 
   if (typeof ResizeObserver !== 'undefined') {
+    lastScrollClientHeight = editorScrollEl.clientHeight
     const ro = new ResizeObserver(() => {
+      const nextHeight = editorScrollEl.clientHeight
+      const shrank = lastScrollClientHeight > 0 && nextHeight < lastScrollClientHeight - 8
+      lastScrollClientHeight = nextHeight
       scheduleOutlineAndMetrics(false)
+      if (shrank && editor?.isFocused && editor.state.selection.empty) {
+        requestAnimationFrame(() => ensureCaretVisible(false))
+      }
     })
     ro.observe(editorScrollEl)
     if (editor?.view?.dom) {
       ro.observe(editor.view.dom as HTMLElement)
     }
-  }
-}
-
-function maybeAutoScrollSelectionDown() {
-  if (!isAndroidHost || !editor || !editorScrollEl) return
-  if (document.documentElement.classList.contains('kori-img-dragging')) return
-  const sel = editor.state.selection
-  if (!(sel instanceof TextSelection) || sel.empty) {
-    prevSelectionTrack = { nonEmpty: false, from: sel.from, to: sel.to }
-    return
-  }
-
-  const wasNonEmpty = prevSelectionTrack.nonEmpty
-  const prevFrom = prevSelectionTrack.from
-  const prevTo = prevSelectionTrack.to
-  prevSelectionTrack = { nonEmpty: true, from: sel.from, to: sel.to }
-
-  if (!wasNonEmpty || !inNativeSelectionChange) return
-  const extendedDown = sel.to > prevTo || (sel.from > prevFrom && sel.to === prevTo)
-  if (!extendedDown) return
-
-  // Strictly rate-limited gentle assist (~18px / 100ms) that yields whenever Chromium's
-  // native autoscroll is already active, eliminating any runaway selectionchange feedback loop.
-  const now = performance.now()
-  if (now - lastSelectionAutoScrollAt < 100 || now - lastNativeScrollAt < 110) return
-
-  const movingPos = sel.to > prevTo ? sel.to : sel.from
-  try {
-    const coords = editor.view.coordsAtPos(movingPos)
-    const scrollRect = editorScrollEl.getBoundingClientRect()
-    const visibleBottom = scrollRect.bottom - 24
-    if (coords.bottom > visibleBottom) {
-      const maxScroll = Math.max(0, editorScrollEl.scrollHeight - editorScrollEl.clientHeight)
-      if (editorScrollEl.scrollTop < maxScroll) {
-        const delta = Math.min(20, Math.max(12, Math.ceil(coords.bottom - visibleBottom + 6)))
-        lastSelectionAutoScrollAt = now
-        isAssistScrolling = true
-        editorScrollEl.scrollTop = Math.min(maxScroll, editorScrollEl.scrollTop + delta)
-        requestAnimationFrame(() => {
-          isAssistScrolling = false
-        })
-      }
-    }
-  } catch {
-    // ignore transient out-of-range coords
   }
 }
 
@@ -2607,7 +2562,6 @@ function cleanupStaleImageDragDom() {
   document.querySelectorAll('.img-dragging-source').forEach((el) => {
     el.classList.remove('img-dragging-source')
   })
-  prevSelectionTrack = { nonEmpty: false, from: 0, to: 0 }
   resetImageEditableLocks(editor)
 }
 
@@ -2893,9 +2847,7 @@ function resetForPool() {
     editorScrollEl.style.marginBottom = ''
     editorScrollEl.style.paddingBottom = ''
   }
-  lastNativeScrollAt = 0
-  lastSelectionAutoScrollAt = 0
-  isAssistScrolling = false
+  lastScrollClientHeight = 0
 
   setLoadingAttr(true)
 
@@ -3102,13 +3054,8 @@ function initEditor() {
       if (selectedImageInfo || selectedAttachmentInfo || isHrSelected) {
         setEditingActive(true)
       }
-      maybeAutoScrollSelectionDown()
       renderAllToolbarUI()
-      if (
-        isAndroidHost &&
-        currentBottomInset > currentNavInset + 16 &&
-        editor.state.selection.empty
-      ) {
+      if (isAndroidHost && editor.isFocused && editor.state.selection.empty) {
         requestAnimationFrame(() => ensureCaretVisible(false))
       }
     },
@@ -3119,7 +3066,7 @@ function initEditor() {
     onUpdate() {
       scheduleNotifyContentChanged()
       scheduleOutlineAndMetrics(false)
-      if (isAndroidHost && currentBottomInset > currentNavInset + 16) {
+      if (isAndroidHost && editor.isFocused && editor.state.selection.empty) {
         requestAnimationFrame(() => ensureCaretVisible(false))
       }
     },

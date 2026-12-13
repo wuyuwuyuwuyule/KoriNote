@@ -102,8 +102,6 @@ import kori.composeapp.generated.resources.motion_speed_fast
 import kori.composeapp.generated.resources.motion_speed_normal
 import kori.composeapp.generated.resources.motion_speed_slow
 import kori.composeapp.generated.resources.motion_style
-import kori.composeapp.generated.resources.motion_style_card_expand
-import kori.composeapp.generated.resources.motion_style_card_expand_desc
 import kori.composeapp.generated.resources.motion_style_classic_slide
 import kori.composeapp.generated.resources.motion_style_classic_slide_desc
 import kori.composeapp.generated.resources.motion_style_desc
@@ -547,11 +545,6 @@ fun ColumnScope.CommonStylePane(
                 AppMotionStyle.SILKY_DEPTH,
                 stringResource(Res.string.motion_style_silky_depth),
                 stringResource(Res.string.motion_style_silky_depth_desc)
-            ),
-            Triple(
-                AppMotionStyle.CARD_EXPAND,
-                stringResource(Res.string.motion_style_card_expand),
-                stringResource(Res.string.motion_style_card_expand_desc)
             ),
             Triple(
                 AppMotionStyle.CLASSIC_SLIDE,

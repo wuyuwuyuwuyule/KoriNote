@@ -338,7 +338,7 @@ fun NoteScreen(
             } else false
         },
         applyImePadding = !isAndroidRichText,
-        overlayBottomBar = isAndroidRichText || isMarkdownNote,
+        overlayBottomBar = isMarkdownNote,
         topBar = {
             SingleRowTopAppBar(
                 modifier = Modifier.pointerInput(editingState.noteType) {

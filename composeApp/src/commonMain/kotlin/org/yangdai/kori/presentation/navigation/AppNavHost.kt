@@ -4,12 +4,9 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -36,19 +33,12 @@ fun AppNavHost(
     val semanticsModifier =
         if (showPassScreen) Modifier.semantics(mergeDescendants = true) { hideFromAccessibility() }
         else Modifier
-    val cardTransitionRegistry = remember { CardTransitionRegistry() }
-    Surface(
-        modifier = Modifier.onSizeChanged { size ->
-            cardTransitionRegistry.updateRootSize(size.width, size.height)
-        }
-    ) {
-        CompositionLocalProvider(LocalCardTransitionRegistry provides cardTransitionRegistry) {
-            AppNavHostCore(
-                modifier = Modifier.fillMaxSize().blur(blur).then(semanticsModifier),
-                mainViewModel = mainViewModel,
-                navHostController = navHostController
-            )
-        }
+    Surface {
+        AppNavHostCore(
+            modifier = Modifier.fillMaxSize().blur(blur).then(semanticsModifier),
+            mainViewModel = mainViewModel,
+            navHostController = navHostController
+        )
     }
     val dataActionState by mainViewModel.dataActionState.collectAsStateWithLifecycle()
     ProgressDialog(dataActionState) { mainViewModel.cancelDataAction() }

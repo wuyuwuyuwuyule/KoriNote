@@ -23,7 +23,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -835,7 +834,6 @@ private fun RichEditorInsetsBridge(
     controller: RichTextEditorController
 ) {
     val density = LocalDensity.current
-    val imeInsets = WindowInsets.ime
     val navBarInsets = WindowInsets.navigationBars
 
     LaunchedEffect(webView, isEditorReady, density, controller) {
@@ -843,20 +841,17 @@ private fun RichEditorInsetsBridge(
         if (!isEditorReady) return@LaunchedEffect
         var lastBottomPx = -1
         var lastNavPx = -1
-        var hasDispatchedInitial = false
         snapshotFlow {
-            val imePx = imeInsets.getBottom(density)
             val navPx = navBarInsets.getBottom(density)
             val barPx = controller.bottomBarOcclusionPx
-            Pair(maxOf(barPx, imePx, navPx), navPx)
+            // EditorScaffold resizes the WebView directly above RichTextToolbarDock (+ IME)
+            // when the toolbar is visible, so CSS needs no extra bottom padding then.
+            // When the toolbar is hidden (e.g. read-only mode), pass navBar inset as paddingBottom
+            // so the last line scrolls cleanly clear of the system navigation bar.
+            val cssBottomPx = if (barPx > 0) 0 else navPx
+            Pair(cssBottomPx, navPx)
         }.collectLatest { (bottomPx, navPx) ->
             if (bottomPx == lastBottomPx && navPx == lastNavPx) return@collectLatest
-            // Wait briefly for IME / panel animations to settle so WebView isn't
-            // interrupted during 60/120fps native toolbar motion.
-            if (hasDispatchedInitial) {
-                delay(70L)
-            }
-            hasDispatchedInitial = true
             lastBottomPx = bottomPx
             lastNavPx = navPx
             val bottomCss = ((bottomPx * 100f) / density.density).roundToInt() / 100f

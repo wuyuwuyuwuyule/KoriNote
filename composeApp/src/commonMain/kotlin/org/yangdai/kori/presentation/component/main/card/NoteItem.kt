@@ -41,14 +41,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -65,8 +62,6 @@ import org.yangdai.kori.currentPlatformInfo
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.isDesktop
-import org.yangdai.kori.presentation.navigation.CardTransitionSnapshot
-import org.yangdai.kori.presentation.navigation.LocalCardTransitionRegistry
 import org.yangdai.kori.presentation.screen.settings.CardSize
 import org.yangdai.kori.presentation.theme.LocalAppConfig
 import org.yangdai.kori.presentation.theme.scaledMotionDuration
@@ -160,8 +155,6 @@ fun NoteCard(
     val isDark = appConfig.darkMode
     val motionStyle = appConfig.motionStyle
     val motionSpeed = appConfig.motionSpeed
-    val cardTransitionRegistry = LocalCardTransitionRegistry.current
-    var cardBounds by remember { mutableStateOf<Rect?>(null) }
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -260,31 +253,7 @@ fun NoteCard(
         val baseClickable = Modifier.combinedClickable(
             interactionSource = interactionSource,
             indication = LocalIndication.current,
-            onClick = {
-                if (!isSelectionMode) {
-                    cardBounds?.let { bounds ->
-                        cardTransitionRegistry.recordOrigin(
-                            noteId = note.id,
-                            boundsInRoot = bounds,
-                            cornerRadiusDp = 16f,
-                            snapshot = CardTransitionSnapshot(
-                                title = displayTitle,
-                                preview = note.resolvedPreview,
-                                timeLabel = timeLabel,
-                                isPinned = note.isPinned,
-                                specialTypeLabel = specialTypeLabel,
-                                containerColor = baseCardContainerColor,
-                                titleColor = titleColor,
-                                previewColor = previewColor,
-                                metaColor = secondaryMetaColor,
-                                maxPreviewLines = maxPreviewLines,
-                                showPreview = showPreviewLine
-                            )
-                        )
-                    }
-                }
-                onClick?.invoke()
-            },
+            onClick = { onClick?.invoke() },
             onLongClick = { onLongClick?.invoke() }
         )
         if (currentPlatformInfo.isDesktop() && onLongClick != null) {
@@ -309,11 +278,6 @@ fun NoteCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .onGloballyPositioned { coords ->
-                val bounds = coords.boundsInRoot()
-                cardBounds = bounds
-                cardTransitionRegistry.updateLiveBounds(note.id, bounds)
-            }
             .graphicsLayer {
                 if (pressScale != 1f) {
                     scaleX = pressScale

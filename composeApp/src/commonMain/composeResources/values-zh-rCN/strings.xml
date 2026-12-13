@@ -422,8 +422,6 @@
     <string name="motion_style_minimal_desc">保持原版轻量轴向位移淡入淡出转场，轻快克制</string>
     <string name="motion_style_silky_depth">润泽景深</string>
     <string name="motion_style_silky_depth_desc">顺滑推入与完整退场滑出，伴随底层轻柔景深缩放</string>
-    <string name="motion_style_card_expand">卡片展开</string>
-    <string name="motion_style_card_expand_desc">类小米笔记 / iOS 容器变换，笔记从点击的卡片圆角平滑展开与收回</string>
     <string name="motion_style_classic_slide">经典全幅侧滑</string>
     <string name="motion_style_classic_slide_desc">全屏宽度横向推入与底层视差位移，沉稳顺滑</string>
     <string name="motion_speed">动效速度</string>
