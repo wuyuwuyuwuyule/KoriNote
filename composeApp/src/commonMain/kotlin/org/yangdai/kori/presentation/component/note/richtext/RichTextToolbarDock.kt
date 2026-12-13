@@ -185,15 +185,22 @@ fun RichTextToolbarDock(
                     }
                 }
 
-                // 3. Main pinned toolbar strip
-                RichMainToolbarRow(
-                    pinnedTools = config.pinned,
-                    state = state,
-                    activePanel = activePanel,
-                    readOnly = readOnly,
-                    onToolClick = { tool -> handleToolTap(tool, fromSecondary = false, controller = controller) },
-                    onMoreClick = { controller.togglePanel(RichToolbarPanel.SECONDARY) }
-                )
+                // 3. Main pinned toolbar strip (hidden when only an image is selected so the bar stays clean)
+                val showMainToolbarRow = state.selectedImage == null || activePanel != null
+                AnimatedVisibility(
+                    visible = showMainToolbarRow,
+                    enter = expandVertically(tween(140)) + fadeIn(tween(110)),
+                    exit = shrinkVertically(tween(120)) + fadeOut(tween(90))
+                ) {
+                    RichMainToolbarRow(
+                        pinnedTools = config.pinned,
+                        state = state,
+                        activePanel = activePanel,
+                        readOnly = readOnly,
+                        onToolClick = { tool -> handleToolTap(tool, fromSecondary = false, controller = controller) },
+                        onMoreClick = { controller.togglePanel(RichToolbarPanel.SECONDARY) }
+                    )
+                }
             }
         }
     }

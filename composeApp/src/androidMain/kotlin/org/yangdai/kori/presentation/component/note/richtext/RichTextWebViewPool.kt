@@ -48,6 +48,9 @@ internal interface RichEditorBridgeCallbacks {
     fun onEditingStateChanged(editing: Boolean)
     fun onOutlineChanged(outlineJson: String)
     fun onScrollMetricsChanged(metricsJson: String)
+    fun onHideKeyboard()
+    fun onRequestKeyboard()
+    fun onHapticFeedback()
     fun onExternalLinkClick(url: String)
     fun onRenderProcessCrash()
 }
@@ -249,6 +252,39 @@ internal class DelegatingRichEditorJsBridge(
         mainHandler.post {
             if (activeSessionId == capturedSession) {
                 host?.onScrollMetricsChanged(metricsJson)
+            }
+        }
+    }
+
+    @Suppress("unused")
+    @JavascriptInterface
+    fun onHideKeyboard() {
+        val capturedSession = activeSessionId
+        mainHandler.post {
+            if (activeSessionId == capturedSession) {
+                host?.onHideKeyboard()
+            }
+        }
+    }
+
+    @Suppress("unused")
+    @JavascriptInterface
+    fun onRequestKeyboard() {
+        val capturedSession = activeSessionId
+        mainHandler.post {
+            if (activeSessionId == capturedSession) {
+                host?.onRequestKeyboard()
+            }
+        }
+    }
+
+    @Suppress("unused")
+    @JavascriptInterface
+    fun onHapticFeedback() {
+        val capturedSession = activeSessionId
+        mainHandler.post {
+            if (activeSessionId == capturedSession) {
+                host?.onHapticFeedback()
             }
         }
     }

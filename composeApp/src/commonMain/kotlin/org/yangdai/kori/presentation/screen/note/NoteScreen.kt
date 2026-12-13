@@ -303,13 +303,23 @@ fun NoteScreen(
         richEditorController.closePanel()
     }
 
-    val shouldShowRichToolbar = isAndroidRichText &&
-        editingState.isLoaded &&
-        !isReadView &&
-        !isTitleFocused &&
-        (richEditorController.isEditing ||
-            richEditorController.activePanel != null ||
-            richEditorController.toolbarState.hasContextSelection)
+    val shouldShowRichToolbar by remember(
+        isAndroidRichText,
+        editingState.isLoaded,
+        isReadView,
+        isTitleFocused,
+        richEditorController
+    ) {
+        derivedStateOf {
+            isAndroidRichText &&
+                editingState.isLoaded &&
+                !isReadView &&
+                !isTitleFocused &&
+                (richEditorController.isEditing ||
+                    richEditorController.activePanel != null ||
+                    richEditorController.toolbarState.hasContextSelection)
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
     EditorScaffold(

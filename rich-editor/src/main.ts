@@ -56,6 +56,9 @@ interface AndroidBridge {
   onEditingStateChanged?: (editing: boolean) => void
   onOutlineChanged?: (outlineJson: string) => void
   onScrollMetricsChanged?: (metricsJson: string) => void
+  onHideKeyboard?: () => void
+  onRequestKeyboard?: () => void
+  onHapticFeedback?: () => void
 }
 
 interface EditorTheme {
@@ -198,6 +201,12 @@ let lastEmittedScrollMetricsKey = ''
 let scrollMetricsRafId: number | null = null
 let outlineSyncTimer: number | null = null
 let headingFlashTimer: number | null = null
+let stateEmitTimer: number | null = null
+let inNativeSelectionChange = false
+let lastTrDocChanged = false
+let scrollTouchStartX = 0
+let scrollTouchStartY = 0
+let scrollTouchMoved = false
 
 // DOM refs
 const appEl = document.getElementById('app')!
@@ -363,11 +372,45 @@ function buildLayout() {
   editorScrollEl.className = 'editor-scroll'
   editorMountEl = document.createElement('div')
   editorScrollEl.appendChild(editorMountEl)
-  // Tapping blank space below the last block focuses the trailing paragraph without flickering scrollTop to 0
+
+  editorScrollEl.addEventListener(
+    'touchstart',
+    (e) => {
+      const t = e.touches[0]
+      if (!t) return
+      scrollTouchStartX = t.clientX
+      scrollTouchStartY = t.clientY
+      scrollTouchMoved = false
+    },
+    { passive: true }
+  )
+
+  editorScrollEl.addEventListener(
+    'touchmove',
+    (e) => {
+      const t = e.touches[0]
+      if (!t) return
+      if (Math.hypot(t.clientX - scrollTouchStartX, t.clientY - scrollTouchStartY) > 10) {
+        scrollTouchMoved = true
+      }
+    },
+    { passive: true }
+  )
+
+  // Handle tapping blank gaps above/between images (insert empty paragraph + open keyboard)
+  // and tapping blank space below the last block (focus trailing paragraph without scroll flicker)
   editorScrollEl.addEventListener('click', (e) => {
-    if (isReadOnly) return
+    if (isReadOnly || !editor || !editor.isEditable || scrollTouchMoved) return
     const target = e.target as HTMLElement | null
     if (!target) return
+    if (document.documentElement.classList.contains('kori-img-dragging')) return
+
+    if (tryInsertParagraphAtGap(e, target)) {
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
+
     const clickedBlankArea =
       target === editorScrollEl ||
       target === editorMountEl ||
@@ -730,6 +773,10 @@ function renderMainToolbar(forceRebuild = false) {
   moreBtnEl.classList.toggle('active', activePanel === 'secondary')
 }
 
+function requestSoftKeyboard() {
+  window.AndroidBridge?.onRequestKeyboard?.()
+}
+
 function focusEndWithoutFlicker() {
   if (!editor || isReadOnly) return
   const savedScrollTop = editorScrollEl.scrollTop
@@ -748,10 +795,163 @@ function focusEndWithoutFlicker() {
   view.dispatch(tr)
 
   ;(view.dom as HTMLElement).focus({ preventScroll: true })
+  setEditingActive(true)
+  requestSoftKeyboard()
   editorScrollEl.scrollTop = savedScrollTop
   requestAnimationFrame(() => {
     editorScrollEl.scrollTop = savedScrollTop
   })
+}
+
+function focusTextPosWithoutFlicker(textPos: number) {
+  if (!editor || isReadOnly) return
+  const savedScrollTop = editorScrollEl.scrollTop
+  const { state, view } = editor
+  const clamped = Math.max(0, Math.min(state.doc.content.size, textPos))
+  const tr = state.tr.setSelection(TextSelection.near(state.doc.resolve(clamped), 1))
+  view.dispatch(tr)
+  ;(view.dom as HTMLElement).focus({ preventScroll: true })
+  setEditingActive(true)
+  requestSoftKeyboard()
+  editorScrollEl.scrollTop = savedScrollTop
+  requestAnimationFrame(() => {
+    editorScrollEl.scrollTop = savedScrollTop
+  })
+}
+
+function insertEmptyParagraphAndFocus(insertPos: number) {
+  if (!editor || isReadOnly) return
+  const pType = editor.state.schema.nodes.paragraph
+  if (!pType) return
+  const savedScrollTop = editorScrollEl.scrollTop
+  const clampedPos = Math.max(0, Math.min(editor.state.doc.content.size, insertPos))
+  let tr = editor.state.tr.insert(clampedPos, pType.create())
+  tr = tr.setSelection(TextSelection.create(tr.doc, clampedPos + 1))
+  editor.view.dispatch(tr)
+  ;(editor.view.dom as HTMLElement).focus({ preventScroll: true })
+  setEditingActive(true)
+  requestSoftKeyboard()
+  editorScrollEl.scrollTop = savedScrollTop
+  requestAnimationFrame(() => {
+    editorScrollEl.scrollTop = savedScrollTop
+  })
+}
+
+function isAtomicMediaBlock(typeName: string): boolean {
+  return typeName === 'image' || typeName === 'horizontalRule' || typeName === 'fileAttachment'
+}
+
+/**
+ * When the user taps a blank vertical gap above the first image, between consecutive images
+ * (or adjacent to an image), or in the empty whitespace to the right of a narrower image,
+ * insert an empty paragraph there (or focus an existing empty paragraph) and open the keyboard.
+ */
+function tryInsertParagraphAtGap(e: MouseEvent, target: HTMLElement): boolean {
+  if (!editor || isReadOnly || !editor.isEditable) return false
+  if (
+    target.closest('img, .hr-node, .file-attachment-card, a, input, label, table, pre, button')
+  ) {
+    return false
+  }
+
+  const isContainerTarget =
+    target === editorScrollEl ||
+    target === editorMountEl ||
+    target === editor.view.dom ||
+    target.classList.contains('img-node')
+
+  if (!isContainerTarget) return false
+
+  const doc = editor.state.doc
+  const blocks: Array<{
+    pos: number
+    endPos: number
+    typeName: string
+    isEmptyParagraph: boolean
+    dom: HTMLElement
+    rect: DOMRect
+  }> = []
+
+  let offset = 0
+  for (let i = 0; i < doc.childCount; i++) {
+    const child = doc.child(i)
+    const dom = editor.view.nodeDOM(offset) as HTMLElement | null
+    if (dom && typeof dom.getBoundingClientRect === 'function') {
+      blocks.push({
+        pos: offset,
+        endPos: offset + child.nodeSize,
+        typeName: child.type.name,
+        isEmptyParagraph: child.type.name === 'paragraph' && child.content.size === 0,
+        dom,
+        rect: dom.getBoundingClientRect(),
+      })
+    }
+    offset += child.nodeSize
+  }
+
+  if (blocks.length === 0) return false
+  const y = e.clientY
+  const x = e.clientX
+
+  // Case 1: Tapped blank whitespace to the right of a narrower <img> inside its <figure>
+  if (target.classList.contains('img-node')) {
+    const imgEl = target.querySelector('img')
+    const idx = blocks.findIndex((b) => b.dom === target)
+    if (imgEl && idx >= 0) {
+      const imgRect = imgEl.getBoundingClientRect()
+      const block = blocks[idx]
+      if (y < imgRect.top - 2) {
+        if (idx === 0) {
+          insertEmptyParagraphAndFocus(0)
+          return true
+        }
+        const prev = blocks[idx - 1]
+        if (prev.isEmptyParagraph) {
+          focusTextPosWithoutFlicker(prev.pos + 1)
+        } else {
+          insertEmptyParagraphAndFocus(block.pos)
+        }
+        return true
+      }
+      if (x > imgRect.right + 12 || y > imgRect.bottom + 2) {
+        const next = blocks[idx + 1]
+        if (next && next.isEmptyParagraph) {
+          focusTextPosWithoutFlicker(next.pos + 1)
+        } else {
+          insertEmptyParagraphAndFocus(block.endPos)
+        }
+        return true
+      }
+    }
+    return false
+  }
+
+  // Case 2: Tapped above the very first block when the note starts with an image / atomic block
+  if (isAtomicMediaBlock(blocks[0].typeName) && y <= blocks[0].rect.top + 4) {
+    insertEmptyParagraphAndFocus(0)
+    return true
+  }
+
+  // Case 3: Tapped the vertical gap between two adjacent top-level blocks where either is an image/atomic block
+  for (let i = 0; i < blocks.length - 1; i++) {
+    const prev = blocks[i]
+    const next = blocks[i + 1]
+    if (y >= prev.rect.bottom - 2 && y <= next.rect.top + 2) {
+      if (isAtomicMediaBlock(prev.typeName) || isAtomicMediaBlock(next.typeName)) {
+        if (prev.isEmptyParagraph) {
+          focusTextPosWithoutFlicker(prev.pos + 1)
+        } else if (next.isEmptyParagraph) {
+          focusTextPosWithoutFlicker(next.pos + 1)
+        } else {
+          insertEmptyParagraphAndFocus(next.pos)
+        }
+        return true
+      }
+      break
+    }
+  }
+
+  return false
 }
 
 function syncNodeSelectionState() {
@@ -1617,12 +1817,42 @@ function buildEditorToolbarStateJson(): string {
   })
 }
 
-function emitEditorState(force = false) {
+function emitEditorStateNow(force = false) {
+  if (stateEmitTimer !== null) {
+    window.clearTimeout(stateEmitTimer)
+    stateEmitTimer = null
+  }
   if (!isAndroidHost || !window.AndroidBridge?.onEditorStateChanged) return
   const json = buildEditorToolbarStateJson()
   if (!force && json === lastEmittedToolbarStateJson) return
   lastEmittedToolbarStateJson = json
   window.AndroidBridge.onEditorStateChanged(json)
+}
+
+function emitEditorState(force = false) {
+  if (!isAndroidHost || !window.AndroidBridge?.onEditorStateChanged) return
+  // During active Android range selection handle drags (non-empty TextSelection with no doc change),
+  // debounce bridge updates so we never flood Compose recompositions on every dragged character.
+  if (
+    !force &&
+    editor &&
+    !lastTrDocChanged &&
+    editor.state.selection instanceof TextSelection &&
+    !editor.state.selection.empty &&
+    !selectedImageInfo &&
+    !selectedAttachmentInfo &&
+    !isHrSelected
+  ) {
+    if (stateEmitTimer !== null) {
+      window.clearTimeout(stateEmitTimer)
+    }
+    stateEmitTimer = window.setTimeout(() => {
+      stateEmitTimer = null
+      emitEditorStateNow(false)
+    }, 120)
+    return
+  }
+  emitEditorStateNow(force)
 }
 
 function execNativeCommand(raw: RichEditorCommandPayload | string) {
@@ -1774,7 +2004,15 @@ function execNativeCommand(raw: RichEditorCommandPayload | string) {
       break
     }
     case 'deleteSelection': {
-      editor.chain().focus().deleteSelection().run()
+      const sel = editor.state.selection
+      if (sel instanceof NodeSelection && sel.node.type.name === 'image') {
+        editor.commands.deleteSelection()
+        if (!editor.isFocused) {
+          setEditingActive(false)
+        }
+      } else {
+        editor.chain().focus().deleteSelection().run()
+      }
       break
     }
     case 'table': {
@@ -1896,6 +2134,9 @@ function syncEditorBottomPadding() {
 
 function ensureCaretVisible(smooth = false) {
   if (!isAndroidHost || !editor || !editor.isFocused || !editorScrollEl) return
+  // Never programmatically scroll while the user has a non-empty text selection / is dragging handles,
+  // as Chromium Android dismisses selection handles & ActionMode on programmatic scrollBy.
+  if (!editor.state.selection.empty) return
   if (currentBottomInset <= currentNavInset + 16) return
   try {
     const head = editor.state.selection.head
@@ -2224,6 +2465,138 @@ function attachScrollAndOutlineObservers() {
   }
 }
 
+function cleanupStaleImageDragDom() {
+  document.documentElement.classList.remove('kori-img-dragging')
+  document.querySelectorAll('.img-drag-ghost, .img-drop-indicator').forEach((el) => el.remove())
+  document.querySelectorAll('.img-dragging-source').forEach((el) => {
+    el.classList.remove('img-dragging-source')
+  })
+}
+
+function isNodeInsideNonEditable(node: Node | null, root: HTMLElement): boolean {
+  let cur: Node | null = node
+  while (cur && cur !== root) {
+    if (cur.nodeType === 1 && (cur as HTMLElement).contentEditable === 'false') {
+      return true
+    }
+    cur = cur.parentNode
+  }
+  return false
+}
+
+function isDomSelectionValidInsideEditor(viewDom: HTMLElement): boolean {
+  const sel = window.getSelection()
+  if (!sel || sel.rangeCount === 0 || !sel.anchorNode || !sel.focusNode) return false
+  if (!viewDom.contains(sel.anchorNode) || !viewDom.contains(sel.focusNode)) return false
+  if (isNodeInsideNonEditable(sel.anchorNode, viewDom)) return false
+  if (isNodeInsideNonEditable(sel.focusNode, viewDom)) return false
+  return true
+}
+
+/**
+ * Prevents ProseMirror's DOMSelState.sync() from rewriting window.getSelection()
+ * (via sel.collapse / sel.extend) during native Android Chromium selectionchange
+ * events (e.g. long-press word selection and dragging selection handles across paragraphs).
+ * Calling collapse()/extend() programmatically during a handle drag causes Android Chromium's
+ * TouchSelectionController to immediately drop both handles and dismiss the ActionMode toolbar.
+ */
+function installAndroidSelectionGuard(ed: Editor) {
+  const isAndroidEnv = isAndroidHost || /Android/i.test(navigator.userAgent)
+  if (!isAndroidEnv) return
+
+  const view = ed.view as unknown as {
+    dom: HTMLElement
+    state: EditorState
+    cursorWrapper: unknown
+    lastSelectedViewDesc?: { deselectNode?: () => void }
+    domObserver: {
+      stopped: (fn: () => void) => void
+      flush: (readSel?: boolean) => void
+    }
+    domSel?: {
+      active: boolean
+      synced: boolean
+      range: unknown
+      currentDocument: Document | null
+      onSelectionChange?: () => void
+      readRange: () => unknown
+      sync: (force?: boolean) => void
+    }
+  }
+
+  const domSel = view.domSel
+  if (!domSel || typeof domSel.sync !== 'function') return
+
+  let lastEditorFocusAt = 0
+  const origSync = domSel.sync.bind(domSel)
+  const origOnSelectionChange = domSel.onSelectionChange
+  const doc = view.dom.ownerDocument
+
+  if (typeof origOnSelectionChange === 'function') {
+    doc.removeEventListener('selectionchange', origOnSelectionChange)
+    const wrappedOnSelectionChange = () => {
+      inNativeSelectionChange = true
+      lastTrDocChanged = false
+      try {
+        origOnSelectionChange()
+      } finally {
+        inNativeSelectionChange = false
+      }
+    }
+    domSel.onSelectionChange = wrappedOnSelectionChange
+    if (domSel.currentDocument === doc) {
+      doc.addEventListener('selectionchange', wrappedOnSelectionChange)
+    }
+  }
+
+  domSel.sync = (force = false) => {
+    const sel = view.state.selection
+    const browserSel = window.getSelection()
+    const isPostFocusRangeGuard =
+      Date.now() - lastEditorFocusAt < 80 && Boolean(browserSel && !browserSel.isCollapsed)
+    if (
+      (inNativeSelectionChange || isPostFocusRangeGuard) &&
+      !force &&
+      !lastTrDocChanged &&
+      sel instanceof TextSelection &&
+      !view.cursorWrapper &&
+      isDomSelectionValidInsideEditor(view.dom)
+    ) {
+      view.domObserver.stopped(() => {
+        if (view.lastSelectedViewDesc) {
+          view.lastSelectedViewDesc.deselectNode?.()
+          view.lastSelectedViewDesc = undefined
+        }
+        if (sel.visible && view.dom.classList.contains('ProseMirror-hideselection')) {
+          view.dom.classList.remove('ProseMirror-hideselection')
+        }
+        domSel.synced = true
+        domSel.active = true
+        domSel.range = domSel.readRange()
+      })
+      return
+    }
+    origSync(force)
+  }
+
+  // When the user long-presses text while the editor is unfocused, Chromium focuses the editor
+  // and establishes a non-empty native selection simultaneously. Adopt that DOM selection immediately
+  // without rewriting DOM selection so ProseMirror's 20ms post-focus sync timer never collapses it.
+  view.dom.addEventListener('focus', () => {
+    lastEditorFocusAt = Date.now()
+    const browserSel = window.getSelection()
+    if (browserSel && !browserSel.isCollapsed && isDomSelectionValidInsideEditor(view.dom)) {
+      inNativeSelectionChange = true
+      lastTrDocChanged = false
+      try {
+        view.domObserver.flush(true)
+      } finally {
+        inNativeSelectionChange = false
+      }
+    }
+  })
+}
+
 function prepareForNote(raw: EditorBootstrapPayload | string) {
   const payload = parseBootstrapPayload(raw) || {}
   paintSeq++
@@ -2240,6 +2613,11 @@ function prepareForNote(raw: EditorBootstrapPayload | string) {
     window.clearTimeout(toastTimer)
     toastTimer = null
   }
+  if (stateEmitTimer !== null) {
+    window.clearTimeout(stateEmitTimer)
+    stateEmitTimer = null
+  }
+  cleanupStaleImageDragDom()
   if (toastEl) {
     toastEl.style.display = 'none'
   }
@@ -2313,6 +2691,11 @@ function resetForPool() {
     window.clearTimeout(toastTimer)
     toastTimer = null
   }
+  if (stateEmitTimer !== null) {
+    window.clearTimeout(stateEmitTimer)
+    stateEmitTimer = null
+  }
+  cleanupStaleImageDragDom()
   if (toastEl) {
     toastEl.style.display = 'none'
   }
@@ -2433,6 +2816,26 @@ function initEditor() {
     renderAllToolbarUI()
   })
 
+  window.addEventListener('kori:image-selected-no-kb', () => {
+    syncNodeSelectionState()
+    setEditingActive(true)
+    renderAllToolbarUI()
+    emitEditorStateNow(true)
+    window.AndroidBridge?.onHideKeyboard?.()
+  })
+
+  window.addEventListener('kori:hide-keyboard', () => {
+    window.AndroidBridge?.onHideKeyboard?.()
+  })
+
+  window.addEventListener('kori:haptic', () => {
+    if (window.AndroidBridge?.onHapticFeedback) {
+      window.AndroidBridge.onHapticFeedback()
+    } else if (typeof navigator.vibrate === 'function') {
+      navigator.vibrate(18)
+    }
+  })
+
   const initialContent = __PREVIEW_MODE__
     ? PREVIEW_SAMPLE_HTML
     : initialLoading
@@ -2539,11 +2942,16 @@ function initEditor() {
         setEditingActive(true)
       }
       renderAllToolbarUI()
-      if (isAndroidHost && currentBottomInset > currentNavInset + 16) {
+      if (
+        isAndroidHost &&
+        currentBottomInset > currentNavInset + 16 &&
+        editor.state.selection.empty
+      ) {
         requestAnimationFrame(() => ensureCaretVisible(false))
       }
     },
-    onTransaction() {
+    onTransaction({ transaction }) {
+      lastTrDocChanged = transaction.docChanged
       renderMainToolbar()
     },
     onUpdate() {
@@ -2597,6 +3005,7 @@ function initEditor() {
     }
   })
 
+  installAndroidSelectionGuard(editor)
   ensureTrailingParagraph()
   attachScrollAndOutlineObservers()
 
@@ -2667,8 +3076,21 @@ function initEditor() {
       selectedImageInfo = null
       selectedAttachmentInfo = null
       isHrSelected = false
+      cleanupStaleImageDragDom()
       if (contentChangeTimer !== null) {
         flushContentChanged()
+      }
+      if (editor && editor.state.selection instanceof NodeSelection) {
+        const viewAny = editor.view as unknown as {
+          lastSelectedViewDesc?: { deselectNode?: () => void }
+        }
+        viewAny.lastSelectedViewDesc?.deselectNode?.()
+        viewAny.lastSelectedViewDesc = undefined
+        const collapsePos = Math.min(editor.state.doc.content.size, editor.state.selection.from)
+        const tr = editor.state.tr
+          .setSelection(TextSelection.near(editor.state.doc.resolve(collapsePos), 1))
+          .setMeta('addToHistory', false)
+        editor.view.dispatch(tr)
       }
       ;(editor.view.dom as HTMLElement).blur()
       if (document.activeElement instanceof HTMLElement) {

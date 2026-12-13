@@ -8,6 +8,7 @@ import android.net.Uri
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.OpenableColumns
+import android.view.HapticFeedbackConstants
 import android.view.inputmethod.InputMethodManager
 import android.webkit.MimeTypeMap
 import android.webkit.WebView
@@ -182,6 +183,7 @@ actual fun RichTextEditor(
     var isFirstPaintReady by remember { mutableStateOf(false) }
     var clickedImageUrl by remember { mutableStateOf<String?>(null) }
     var lastSyncedHtml by remember { mutableStateOf<String?>(null) }
+    var lastAppliedBgColor by remember { mutableStateOf<Int?>(null) }
     var lastAppliedThemeJson by remember { mutableStateOf<String?>(null) }
     var lastAppliedReadOnly by remember { mutableStateOf<Boolean?>(null) }
     var lastAppliedToolbarJson by remember { mutableStateOf("") }
@@ -339,6 +341,23 @@ actual fun RichTextEditor(
                 latestController.updateScrollMetricsFromJson(metricsJson)
             }
 
+            override fun onHideKeyboard() {
+                val wv = pooledEntry?.webView ?: return
+                val imm = wv.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.hideSoftInputFromWindow(wv.windowToken, 0)
+            }
+
+            override fun onRequestKeyboard() {
+                val wv = pooledEntry?.webView ?: return
+                wv.requestFocus()
+                val imm = wv.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.showSoftInput(wv, InputMethodManager.SHOW_IMPLICIT)
+            }
+
+            override fun onHapticFeedback() {
+                pooledEntry?.webView?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            }
+
             override fun onExternalLinkClick(url: String) {
                 openExternalLink(latestContext, url)
             }
@@ -374,6 +393,7 @@ actual fun RichTextEditor(
 
                 activeBootstrapId = bootstrapId
                 activeBootstrapJson = bootstrapJson
+                lastAppliedBgColor = latestStyles.backgroundColorInt
                 lastAppliedThemeJson = themeJson
                 lastAppliedReadOnly = latestReadOnly
                 if (latestToolbarConfigJson.isNotBlank()) {
@@ -404,7 +424,10 @@ actual fun RichTextEditor(
                 entry.webView
             },
             update = { wv ->
-                wv.setBackgroundColor(styles.backgroundColorInt)
+                if (lastAppliedBgColor != styles.backgroundColorInt) {
+                    lastAppliedBgColor = styles.backgroundColorInt
+                    wv.setBackgroundColor(styles.backgroundColorInt)
+                }
                 val targetAlpha = if (isWebViewVisible) 1f else 0f
                 if (wv.alpha != targetAlpha) {
                     wv.alpha = targetAlpha

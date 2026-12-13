@@ -152,9 +152,15 @@ export const CustomHorizontalRule = HorizontalRule.extend({
 /**
  * Image node with:
  * - 4 aspect-ratio-preserving scale presets (50%, 75%, 100% original, 125% max)
- * - No accidental browser drag / horizontal swipe magnifier
- * - Tap-to-select cleanly synced with ProseMirror NodeSelection
+ * - Clean tap-to-select in edit mode WITHOUT opening the soft keyboard
+ * - Long-press drag-and-reorder across document blocks with floating ghost, drop line & edge auto-scroll
+ * - No accidental browser drag / horizontal swipe magnifier / long-press context menu
  */
+const IMAGE_LONG_PRESS_MS = 360
+const IMAGE_MOVE_SLOP_PX = 10
+const IMAGE_EDGE_SCROLL_ZONE_PX = 68
+const IMAGE_EDGE_SCROLL_MAX_PX = 13
+
 export const CustomImage = Image.extend({
   draggable: false,
 
@@ -236,38 +242,400 @@ export const CustomImage = Image.extend({
       img.addEventListener('load', () => applySize(false))
       img.addEventListener('dragstart', (e) => e.preventDefault())
 
-      // Distinguish a clean tap from a vertical/horizontal swipe so swiping on an image
-      // scrolls normally without triggering Android's text magnifier or unwanted selection.
+      const isPointOnImage = (clientX: number, clientY: number, margin = 12): boolean => {
+        const r = img.getBoundingClientRect()
+        return (
+          clientX >= r.left - margin &&
+          clientX <= r.right + margin &&
+          clientY >= r.top - 4 &&
+          clientY <= r.bottom + 4
+        )
+      }
+
+      const selectImageWithoutKeyboard = () => {
+        const pos = typeof getPos === 'function' ? getPos() : null
+        if (typeof pos !== 'number') return
+        const tr = editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos))
+        editor.view.dispatch(tr)
+        const dom = editor.view.dom as HTMLElement
+        if (document.activeElement === dom || editor.view.hasFocus()) {
+          dom.blur()
+        }
+        window.dispatchEvent(new CustomEvent('kori:image-selected-no-kb'))
+      }
+
+      // --- Touch tap + long-press drag-reorder state ---
       let startX = 0
       let startY = 0
+      let lastTouchX = 0
+      let lastTouchY = 0
       let moved = false
+      let longPressTimer: number | null = null
+      let isDragging = false
+      let suppressClickUntil = 0
+      let dragSrcPos: number | null = null
+      let dragSrcNodeSize = 1
+      let dragTargetPos: number | null = null
+      let ghostEl: HTMLDivElement | null = null
+      let ghostW = 140
+      let ghostH = 100
+      let indicatorEl: HTMLDivElement | null = null
+      let autoScrollRaf: number | null = null
 
-      figure.addEventListener(
+      const clearLongPressTimer = () => {
+        if (longPressTimer !== null) {
+          window.clearTimeout(longPressTimer)
+          longPressTimer = null
+        }
+      }
+
+      const stopAutoScroll = () => {
+        if (autoScrollRaf !== null) {
+          window.cancelAnimationFrame(autoScrollRaf)
+          autoScrollRaf = null
+        }
+      }
+
+      const getScrollContainer = (): HTMLElement | null => {
+        return (editor.view.dom.closest('.editor-scroll') as HTMLElement | null) || null
+      }
+
+      const computeDropTarget = (clientY: number): { insertPos: number; indicatorY: number } => {
+        const doc = editor.state.doc
+        const blocks: Array<{ pos: number; endPos: number; rect: DOMRect }> = []
+        let offset = 0
+        for (let i = 0; i < doc.childCount; i++) {
+          const child = doc.child(i)
+          const dom = editor.view.nodeDOM(offset) as HTMLElement | null
+          if (dom && typeof dom.getBoundingClientRect === 'function') {
+            blocks.push({
+              pos: offset,
+              endPos: offset + child.nodeSize,
+              rect: dom.getBoundingClientRect(),
+            })
+          }
+          offset += child.nodeSize
+        }
+
+        const scrollEl = getScrollContainer()
+        const scrollRect = scrollEl
+          ? scrollEl.getBoundingClientRect()
+          : { top: 0, bottom: window.innerHeight }
+        const bottomInsetRaw = parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue('--bottom-inset') || '0'
+        )
+        const visibleBottom = scrollRect.bottom - (Number.isFinite(bottomInsetRaw) ? bottomInsetRaw : 0)
+
+        if (blocks.length === 0) {
+          return { insertPos: 0, indicatorY: scrollRect.top + 12 }
+        }
+
+        let insertPos = blocks[blocks.length - 1].endPos
+        let indicatorY = blocks[blocks.length - 1].rect.bottom + 6
+
+        for (let i = 0; i < blocks.length; i++) {
+          const b = blocks[i]
+          const midY = (b.rect.top + b.rect.bottom) / 2
+          if (clientY < midY) {
+            insertPos = b.pos
+            indicatorY = i === 0 ? b.rect.top - 6 : (blocks[i - 1].rect.bottom + b.rect.top) / 2
+            break
+          }
+        }
+
+        const clampedY = Math.max(scrollRect.top + 4, Math.min(visibleBottom - 4, indicatorY))
+        return { insertPos, indicatorY: clampedY }
+      }
+
+      const updateGhostPosition = (clientX: number, clientY: number) => {
+        if (!ghostEl) return
+        const x = Math.max(10, Math.min(window.innerWidth - ghostW - 10, clientX - ghostW / 2))
+        const y = Math.max(8, Math.min(window.innerHeight - ghostH - 8, clientY - ghostH * 0.72))
+        ghostEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`
+      }
+
+      const updateDropIndicator = (clientY: number) => {
+        if (!indicatorEl) return
+        const { insertPos, indicatorY } = computeDropTarget(clientY)
+        dragTargetPos = insertPos
+
+        const editorRect = editor.view.dom.getBoundingClientRect()
+        indicatorEl.style.left = `${Math.round(editorRect.left)}px`
+        indicatorEl.style.width = `${Math.round(editorRect.width)}px`
+        indicatorEl.style.top = `${Math.round(indicatorY)}px`
+
+        const isNoOp =
+          dragSrcPos !== null &&
+          (insertPos === dragSrcPos || insertPos === dragSrcPos + dragSrcNodeSize)
+        indicatorEl.classList.toggle('is-origin', isNoOp)
+      }
+
+      const runAutoScrollTick = () => {
+        if (!isDragging) {
+          autoScrollRaf = null
+          return
+        }
+        const scrollEl = getScrollContainer()
+        if (scrollEl) {
+          const rect = scrollEl.getBoundingClientRect()
+          const bottomInsetRaw = parseFloat(
+            getComputedStyle(document.documentElement).getPropertyValue('--bottom-inset') || '0'
+          )
+          const visibleBottom = rect.bottom - (Number.isFinite(bottomInsetRaw) ? bottomInsetRaw : 0)
+          let delta = 0
+          if (lastTouchY < rect.top + IMAGE_EDGE_SCROLL_ZONE_PX) {
+            const ratio = Math.min(
+              1,
+              (rect.top + IMAGE_EDGE_SCROLL_ZONE_PX - lastTouchY) / IMAGE_EDGE_SCROLL_ZONE_PX
+            )
+            delta = -Math.ceil(ratio * IMAGE_EDGE_SCROLL_MAX_PX)
+          } else if (lastTouchY > visibleBottom - IMAGE_EDGE_SCROLL_ZONE_PX) {
+            const ratio = Math.min(
+              1,
+              (lastTouchY - (visibleBottom - IMAGE_EDGE_SCROLL_ZONE_PX)) /
+                IMAGE_EDGE_SCROLL_ZONE_PX
+            )
+            delta = Math.ceil(ratio * IMAGE_EDGE_SCROLL_MAX_PX)
+          }
+          if (delta !== 0) {
+            const prevTop = scrollEl.scrollTop
+            scrollEl.scrollTop += delta
+            if (scrollEl.scrollTop !== prevTop) {
+              updateDropIndicator(lastTouchY)
+            }
+          }
+        }
+        autoScrollRaf = window.requestAnimationFrame(runAutoScrollTick)
+      }
+
+      const cleanupDragVisuals = () => {
+        stopAutoScroll()
+        figure.classList.remove('img-dragging-source')
+        document.documentElement.classList.remove('kori-img-dragging')
+        if (ghostEl) {
+          ghostEl.remove()
+          ghostEl = null
+        }
+        if (indicatorEl) {
+          indicatorEl.remove()
+          indicatorEl = null
+        }
+        isDragging = false
+        dragSrcPos = null
+        dragTargetPos = null
+      }
+
+      const startImageDrag = () => {
+        if (!editor.isEditable) return
+        const pos = typeof getPos === 'function' ? getPos() : null
+        if (typeof pos !== 'number') return
+        const liveNode = editor.state.doc.nodeAt(pos)
+        if (!liveNode || liveNode.type.name !== 'image') return
+
+        isDragging = true
+        suppressClickUntil = Date.now() + 600
+        dragSrcPos = pos
+        dragSrcNodeSize = liveNode.nodeSize
+        dragTargetPos = pos
+
+        // Blur editor & dismiss soft keyboard so full viewport is visible for reordering
+        const dom = editor.view.dom as HTMLElement
+        if (document.activeElement === dom || editor.view.hasFocus()) {
+          dom.blur()
+        }
+        window.dispatchEvent(new CustomEvent('kori:hide-keyboard'))
+        window.dispatchEvent(new CustomEvent('kori:haptic'))
+
+        document.documentElement.classList.add('kori-img-dragging')
+        figure.classList.add('img-dragging-source')
+
+        // Build compact GPU-composited floating thumbnail ghost
+        const rect = img.getBoundingClientRect()
+        const aspect = rect.height > 0 && rect.width > 0 ? rect.width / rect.height : 1.33
+        const maxW = 168
+        const maxH = 136
+        if (aspect >= maxW / maxH) {
+          ghostW = maxW
+          ghostH = Math.max(58, Math.round(maxW / aspect))
+        } else {
+          ghostH = maxH
+          ghostW = Math.max(76, Math.round(maxH * aspect))
+        }
+
+        const ghost = document.createElement('div')
+        ghost.className = 'img-drag-ghost'
+        ghost.style.width = `${ghostW}px`
+        ghost.style.height = `${ghostH}px`
+
+        const ghostImg = document.createElement('img')
+        ghostImg.src = currentNode.attrs.src || ''
+        ghostImg.alt = ''
+        ghost.appendChild(ghostImg)
+
+        const badge = document.createElement('div')
+        badge.className = 'img-drag-ghost-badge'
+        badge.textContent = '拖动排序'
+        ghost.appendChild(badge)
+
+        document.body.appendChild(ghost)
+        ghostEl = ghost
+        updateGhostPosition(lastTouchX, lastTouchY)
+
+        const indicator = document.createElement('div')
+        indicator.className = 'img-drop-indicator'
+        document.body.appendChild(indicator)
+        indicatorEl = indicator
+        updateDropIndicator(lastTouchY)
+
+        autoScrollRaf = window.requestAnimationFrame(runAutoScrollTick)
+      }
+
+      const finishImageDrag = (commit: boolean) => {
+        if (!isDragging) return
+        const srcPos = dragSrcPos
+        const targetPos = dragTargetPos
+        suppressClickUntil = Date.now() + 450
+        cleanupDragVisuals()
+
+        if (!commit || srcPos === null || targetPos === null) {
+          return
+        }
+
+        const liveNode = editor.state.doc.nodeAt(srcPos)
+        if (!liveNode || liveNode.type.name !== 'image') return
+
+        const isSameSlot = targetPos === srcPos || targetPos === srcPos + liveNode.nodeSize
+        if (isSameSlot) {
+          selectImageWithoutKeyboard()
+          return
+        }
+
+        const tr = editor.state.tr
+        const nodeCopy = liveNode.type.create(liveNode.attrs, liveNode.content, liveNode.marks)
+        tr.delete(srcPos, srcPos + liveNode.nodeSize)
+        const mappedPos = tr.mapping.map(targetPos, targetPos > srcPos ? -1 : 1)
+        const clampedPos = Math.max(0, Math.min(tr.doc.content.size, mappedPos))
+        tr.insert(clampedPos, nodeCopy)
+        try {
+          tr.setSelection(NodeSelection.create(tr.doc, clampedPos))
+        } catch {
+          // ignore if selection cannot be placed on mappedPos
+        }
+        editor.view.dispatch(tr)
+
+        const dom = editor.view.dom as HTMLElement
+        if (document.activeElement === dom || editor.view.hasFocus()) {
+          dom.blur()
+        }
+        window.dispatchEvent(new CustomEvent('kori:image-selected-no-kb'))
+      }
+
+      // Suppress native browser long-press context menu on images in edit mode
+      figure.addEventListener('contextmenu', (e) => {
+        if (editor.isEditable) {
+          e.preventDefault()
+          e.stopPropagation()
+        }
+      })
+
+      // Prevent Chromium from moving focus / popping up soft keyboard when tapping the image
+      figure.addEventListener('mousedown', (e) => {
+        if (!editor.isEditable) return
+        if (e.target === img || isPointOnImage(e.clientX, e.clientY)) {
+          e.preventDefault()
+          e.stopPropagation()
+        }
+      })
+
+      img.addEventListener(
         'touchstart',
         (e) => {
+          if (e.touches.length !== 1) {
+            clearLongPressTimer()
+            if (isDragging) finishImageDrag(false)
+            return
+          }
           const t = e.touches[0]
-          if (!t) return
           startX = t.clientX
           startY = t.clientY
+          lastTouchX = t.clientX
+          lastTouchY = t.clientY
           moved = false
+
+          clearLongPressTimer()
+          if (editor.isEditable) {
+            longPressTimer = window.setTimeout(() => {
+              longPressTimer = null
+              if (!moved) {
+                startImageDrag()
+              }
+            }, IMAGE_LONG_PRESS_MS)
+          }
         },
         { passive: true }
       )
 
-      figure.addEventListener(
+      img.addEventListener(
         'touchmove',
         (e) => {
           const t = e.touches[0]
           if (!t) return
-          if (Math.abs(t.clientX - startX) > 8 || Math.abs(t.clientY - startY) > 8) {
+          lastTouchX = t.clientX
+          lastTouchY = t.clientY
+
+          if (isDragging) {
+            e.preventDefault()
+            e.stopPropagation()
+            updateGhostPosition(t.clientX, t.clientY)
+            updateDropIndicator(t.clientY)
+            return
+          }
+
+          if (Math.hypot(t.clientX - startX, t.clientY - startY) > IMAGE_MOVE_SLOP_PX) {
             moved = true
+            clearLongPressTimer()
+          }
+        },
+        { passive: false }
+      )
+
+      img.addEventListener(
+        'touchend',
+        (e) => {
+          clearLongPressTimer()
+          if (isDragging) {
+            e.preventDefault()
+            e.stopPropagation()
+            finishImageDrag(true)
+          }
+        },
+        { passive: false }
+      )
+
+      img.addEventListener(
+        'touchcancel',
+        () => {
+          clearLongPressTimer()
+          if (isDragging) {
+            finishImageDrag(false)
           }
         },
         { passive: true }
       )
 
       figure.addEventListener('click', (e) => {
-        if (moved) return
+        if (moved || Date.now() < suppressClickUntil) {
+          e.preventDefault()
+          e.stopPropagation()
+          return
+        }
+
+        const hitImage = e.target === img || isPointOnImage(e.clientX, e.clientY)
+        if (!hitImage) {
+          // Let blank whitespace taps to the right of a narrower image bubble up to gap-insert handler
+          return
+        }
+
         e.preventDefault()
         e.stopPropagation()
 
@@ -279,10 +647,7 @@ export const CustomImage = Image.extend({
           return
         }
 
-        const pos = typeof getPos === 'function' ? getPos() : null
-        if (typeof pos !== 'number') return
-        const tr = editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos))
-        editor.view.dispatch(tr)
+        selectImageWithoutKeyboard()
       })
 
       syncAttrs(false)
@@ -301,14 +666,31 @@ export const CustomImage = Image.extend({
         deselectNode() {
           figure.classList.remove('ProseMirror-selectednode')
         },
+        destroy() {
+          clearLongPressTimer()
+          if (animateTimer !== null) {
+            window.clearTimeout(animateTimer)
+            animateTimer = null
+          }
+          if (isDragging) {
+            cleanupDragVisuals()
+          }
+        },
         stopEvent(event) {
           // Stop drag and mouse/touch-selection events inside the image wrapper so mobile
           // browsers never spawn the text cursor magnifier over the image.
-          return (
+          if (
             event.type === 'dragstart' ||
-            event.type === 'mousedown' ||
-            event.type === 'selectstart'
-          )
+            event.type === 'selectstart' ||
+            event.type === 'contextmenu'
+          ) {
+            return true
+          }
+          if (event.type === 'mousedown') {
+            const me = event as MouseEvent
+            return event.target === img || isPointOnImage(me.clientX, me.clientY)
+          }
+          return false
         },
       }
     }
