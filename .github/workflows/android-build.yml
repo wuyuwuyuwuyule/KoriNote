@@ -204,11 +204,22 @@ jobs:
             release-apks/SHA256SUMS.txt
           retention-days: 30
 
+      - name: Stage Compose Compiler stability reports
+        run: |
+          mkdir -p compose-reports-staging
+          if [ -d composeApp/build/compose_compiler ]; then
+            for f in composeApp/build/compose_compiler/*; do
+              [ -f "$f" ] || continue
+              base="$(basename "$f" | tr ':' '_')"
+              cp "$f" "compose-reports-staging/${base}"
+            done
+          fi
+
       - name: Upload Compose Compiler stability reports
         uses: actions/upload-artifact@v4
         with:
           name: compose-compiler-reports-${{ steps.config.outputs.variant }}
-          path: composeApp/build/compose_compiler/
+          path: compose-reports-staging/
           if-no-files-found: ignore
           retention-days: 7
 
