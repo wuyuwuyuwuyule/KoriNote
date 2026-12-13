@@ -24,6 +24,8 @@ val HTMLTemplate = $$"""
                 color: {{TEXT_COLOR}};
                 background-color: {{BACKGROUND_COLOR}};
                 margin: 0 16px;
+                padding-bottom: 32px;
+                min-height: 100vh;
                 font-size: {{FONT_SCALE}};
             }
             img {
@@ -227,9 +229,28 @@ val HTMLTemplate = $$"""
               id="prism-dark-theme">
     </head>
     <body>
-    <main id="markdown-content"></main>
+    <main id="markdown-content">{{CONTENT}}</main>
 
     <script>
+        window.Prism = window.Prism || {};
+        window.Prism.manual = true;
+
+        const isDarkMode = '{{COLOR_SCHEME}}' === 'dark';
+        const scriptPromises = {};
+
+        function loadScriptOnce(src) {
+            if (scriptPromises[src]) return scriptPromises[src];
+            scriptPromises[src] = new Promise((resolve) => {
+                const script = document.createElement('script');
+                script.src = src;
+                script.async = true;
+                script.onload = () => resolve(true);
+                script.onerror = () => resolve(false);
+                document.body.appendChild(script);
+            });
+            return scriptPromises[src];
+        }
+
         const handlers = {
             processMediaItems: () => {
                 handlers.processCheckboxLists();
@@ -244,7 +265,11 @@ val HTMLTemplate = $$"""
                     img.setAttribute('loading', 'lazy');
                     let touchStartTime;
 
-                    img.onclick = () => window.imageInterface.onImageClick(img.src);
+                    img.onclick = () => {
+                        if (window.imageInterface && typeof window.imageInterface.onImageClick === 'function') {
+                            window.imageInterface.onImageClick(img.src);
+                        }
+                    };
                     img.oncontextmenu = e => { e.preventDefault(); return false; };
                     img.draggable = false;
 
@@ -367,11 +392,12 @@ val HTMLTemplate = $$"""
             }
         };
 
-        function updateMarkdownContent(newHtml) {
-            const contentElement = document.getElementById('markdown-content');
-            if (!contentElement) return;
+        let mermaidInitialized = false;
+        let renderEpoch = 0;
 
-            contentElement.innerHTML = newHtml || '';
+        function enhanceMarkdownContent(contentElement) {
+            if (!contentElement) return;
+            const epoch = ++renderEpoch;
 
             try {
                 handlers.processMediaItems();
@@ -379,60 +405,102 @@ val HTMLTemplate = $$"""
                 console.error("Error processing media items:", e);
             }
 
-            if (typeof Prism !== 'undefined') {
-                try {
-                    Prism.highlightAllUnder(contentElement);
-                } catch (e) {
-                    console.error("Error highlighting code blocks:", e);
-                }
-            }
-
-            if (typeof mermaid !== 'undefined') {
-                try {
-                    const mermaidNodes = contentElement.querySelectorAll('.mermaid');
-                    if (mermaidNodes.length > 0) {
-                        mermaid.run({ nodes: mermaidNodes });
+            if (contentElement.querySelector('pre code')) {
+                const runPrism = () => {
+                    if (epoch !== renderEpoch) return;
+                    if (typeof Prism !== 'undefined') {
+                        try {
+                            Prism.highlightAllUnder(contentElement);
+                        } catch (e) {
+                            console.error("Error highlighting code blocks:", e);
+                        }
                     }
-                } catch (e) {
-                    console.error("Error re-rendering Mermaid diagrams:", e);
+                };
+                if (typeof Prism !== 'undefined') {
+                    runPrism();
+                } else {
+                    loadScriptOnce('/assets/prism/prism.js').then(runPrism);
                 }
             }
 
-            if (typeof katex !== 'undefined') {
-                try {
-                    const mathElements = contentElement.querySelectorAll('span.math');
-                    mathElements.forEach(function(element) {
-                        katex.render(element.textContent || '', element, {
-                            throwOnError: false
-                        });
-                    });
-                } catch (e) {
-                    console.error("Error rendering KaTeX math:", e);
+            if (contentElement.querySelector('.mermaid')) {
+                const runMermaid = () => {
+                    if (epoch !== renderEpoch) return;
+                    if (typeof mermaid !== 'undefined') {
+                        try {
+                            if (!mermaidInitialized) {
+                                mermaid.initialize({
+                                    startOnLoad: false,
+                                    theme: isDarkMode ? 'dark' : 'default',
+                                    suppressErrorRendering: true
+                                });
+                                mermaidInitialized = true;
+                            }
+                            const mermaidNodes = contentElement.querySelectorAll('.mermaid');
+                            if (mermaidNodes.length > 0) {
+                                mermaid.run({ nodes: mermaidNodes });
+                            }
+                        } catch (e) {
+                            console.error("Error re-rendering Mermaid diagrams:", e);
+                        }
+                    }
+                };
+                if (typeof mermaid !== 'undefined') {
+                    runMermaid();
+                } else {
+                    loadScriptOnce('/assets/mermaid.min.js').then(runMermaid);
+                }
+            }
+
+            if (contentElement.querySelector('span.math')) {
+                const runKatex = () => {
+                    if (epoch !== renderEpoch) return;
+                    if (typeof katex !== 'undefined') {
+                        try {
+                            const mathElements = contentElement.querySelectorAll('span.math');
+                            mathElements.forEach(function(element) {
+                                katex.render(element.textContent || '', element, {
+                                    throwOnError: false
+                                });
+                            });
+                        } catch (e) {
+                            console.error("Error rendering KaTeX math:", e);
+                        }
+                    }
+                };
+                if (typeof katex !== 'undefined') {
+                    runKatex();
+                } else {
+                    loadScriptOnce('/assets/katex/katex.min.js').then(runKatex);
                 }
             }
         }
 
-        document.addEventListener('DOMContentLoaded', () => {
+        function updateMarkdownContent(newHtml) {
+            const contentElement = document.getElementById('markdown-content');
+            if (!contentElement) return;
+            contentElement.innerHTML = newHtml || '';
+            enhanceMarkdownContent(contentElement);
+        }
+
+        (function initMarkdownViewer() {
             const lightTheme = document.getElementById('prism-light-theme');
             const darkTheme = document.getElementById('prism-dark-theme');
-            const isDarkMode = '{{COLOR_SCHEME}}' === 'dark';
-            lightTheme.disabled = isDarkMode;
-            darkTheme.disabled = !isDarkMode;
+            if (lightTheme) lightTheme.disabled = isDarkMode;
+            if (darkTheme) darkTheme.disabled = !isDarkMode;
 
-            if (typeof mermaid !== 'undefined') {
-                mermaid.initialize({
-                    startOnLoad: false,
-                    theme: isDarkMode ? 'dark' : 'default',
-                    suppressErrorRendering: true
-                });
+            const contentElement = document.getElementById('markdown-content');
+            enhanceMarkdownContent(contentElement);
+
+            if (window.markdownInterface && typeof window.markdownInterface.onPageReady === 'function') {
+                try {
+                    window.markdownInterface.onPageReady('{{LOAD_ID}}');
+                } catch (e) {
+                    console.error("Error notifying page ready:", e);
+                }
             }
-        });
+        })();
     </script>
-
-    <script src="/assets/mermaid.min.js"></script>
-    <script src="/assets/katex/katex.min.js"></script>
-    <script src="/assets/katex/auto-render.min.js"></script>
-    <script src="/assets/prism/prism.js"></script>
 
     </body>
     </html>

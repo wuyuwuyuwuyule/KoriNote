@@ -2,6 +2,7 @@ package org.yangdai.kori.presentation.component.main
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
@@ -105,6 +106,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -181,6 +183,19 @@ import org.yangdai.kori.presentation.navigation.Screen
 import org.yangdai.kori.presentation.screen.main.MainViewModel
 import org.yangdai.kori.presentation.theme.LocalAppConfig
 import org.yangdai.kori.presentation.util.rememberIsScreenWidthExpanded
+
+private enum class MainSection {
+    NOTES,
+    TODO,
+    TRASH
+}
+
+private data class MainTopBarKey(
+    val isSelectionMode: Boolean,
+    val section: MainSection
+)
+
+private class LastNotesDrawerItemHolder(var item: DrawerItem = DrawerItem.AllNotes)
 
 data class Digit(val digitChar: Char, val fullNumber: Int, val place: Int) {
     override fun equals(other: Any?): Boolean {
@@ -349,11 +364,28 @@ fun MainScreenContent(
     var isDraggingTodo by remember { mutableStateOf(false) }
 
     val isNotesSection = currentDrawerItem !is DrawerItem.Trash && currentDrawerItem !is DrawerItem.Todo
+    val currentMainSection = when (currentDrawerItem) {
+        is DrawerItem.Todo -> MainSection.TODO
+        is DrawerItem.Trash -> MainSection.TRASH
+        else -> MainSection.NOTES
+    }
+    val lastNotesItemHolder = remember {
+        LastNotesDrawerItemHolder(
+            if (isNotesSection) currentDrawerItem else DrawerItem.AllNotes
+        )
+    }
+    if (isNotesSection) {
+        lastNotesItemHolder.item = currentDrawerItem
+    }
+    val notesDrawerItemForPager = if (isNotesSection) currentDrawerItem else lastNotesItemHolder.item
+    val motionStyle = LocalAppConfig.current.motionStyle
 
     BackHandler(
-        enabled = currentDrawerItem is DrawerItem.Todo && !showQuickAddTodo && editingTodo == null
+        enabled = !isSelectionMode &&
+            ((currentDrawerItem is DrawerItem.Todo && !showQuickAddTodo && editingTodo == null) ||
+                (currentDrawerItem is DrawerItem.Trash && !showSortSheet))
     ) {
-        viewModel.returnToNotesFromTodo()
+        viewModel.returnToNotesSection()
     }
 
     val todoDeletedMsg = stringResource(Res.string.todo_deleted_snackbar)
@@ -475,17 +507,80 @@ fun MainScreenContent(
     Scaffold(
         topBar = {
             AnimatedContent(
-                targetState = isSelectionMode,
+                targetState = MainTopBarKey(
+                    isSelectionMode = isSelectionMode,
+                    section = currentMainSection
+                ),
                 transitionSpec = {
-                    (fadeIn(animationSpec = tween(durationMillis = 180)) togetherWith
-                        fadeOut(animationSpec = tween(durationMillis = 140)))
-                        .using(SizeTransform(clip = false))
+                    val easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                    if (initialState.isSelectionMode != targetState.isSelectionMode) {
+                        (fadeIn(animationSpec = tween(durationMillis = 180)) togetherWith
+                            fadeOut(animationSpec = tween(durationMillis = 140)))
+                            .using(SizeTransform(clip = false))
+                    } else {
+                        val dur = motionStyle.transitionDurationMillis.coerceIn(220, 320)
+                        val returningToNotes =
+                            initialState.section != MainSection.NOTES && targetState.section == MainSection.NOTES
+                        val enteringSubSection =
+                            initialState.section == MainSection.NOTES && targetState.section != MainSection.NOTES
+                        val enterFadeDur = (dur * 0.85f).fastRoundToInt()
+                        val exitSlideDur = (dur * 0.85f).fastRoundToInt()
+                        val exitFadeDur = (dur * 0.65f).fastRoundToInt()
+                        when {
+                            returningToNotes -> {
+                                (slideInHorizontally(
+                                    animationSpec = tween(durationMillis = dur, easing = easing),
+                                    initialOffsetX = { -(it * 0.08f).fastRoundToInt() }
+                                ) + fadeIn(
+                                    animationSpec = tween(durationMillis = enterFadeDur, easing = easing)
+                                )) togetherWith (slideOutHorizontally(
+                                    animationSpec = tween(durationMillis = exitSlideDur, easing = easing),
+                                    targetOffsetX = { (it * 0.14f).fastRoundToInt() }
+                                ) + fadeOut(
+                                    animationSpec = tween(durationMillis = exitFadeDur)
+                                ))
+                            }
+
+                            enteringSubSection -> {
+                                (slideInHorizontally(
+                                    animationSpec = tween(durationMillis = dur, easing = easing),
+                                    initialOffsetX = { (it * 0.14f).fastRoundToInt() }
+                                ) + fadeIn(
+                                    animationSpec = tween(durationMillis = enterFadeDur, easing = easing)
+                                )) togetherWith (slideOutHorizontally(
+                                    animationSpec = tween(durationMillis = exitSlideDur, easing = easing),
+                                    targetOffsetX = { -(it * 0.08f).fastRoundToInt() }
+                                ) + fadeOut(
+                                    animationSpec = tween(durationMillis = exitFadeDur)
+                                ))
+                            }
+
+                            else -> {
+                                val dir = if (targetState.section.ordinal >= initialState.section.ordinal) 1 else -1
+                                (slideInHorizontally(
+                                    animationSpec = tween(durationMillis = dur, easing = easing),
+                                    initialOffsetX = { dir * (it * 0.10f).fastRoundToInt() }
+                                ) + fadeIn(
+                                    animationSpec = tween(durationMillis = enterFadeDur, easing = easing)
+                                )) togetherWith (slideOutHorizontally(
+                                    animationSpec = tween(durationMillis = exitSlideDur, easing = easing),
+                                    targetOffsetX = { -dir * (it * 0.10f).fastRoundToInt() }
+                                ) + fadeOut(
+                                    animationSpec = tween(durationMillis = exitFadeDur)
+                                ))
+                            }
+                        }.using(SizeTransform(clip = false))
+                    }
                 },
                 label = "mainTopBarTransition"
-            ) { isSelecting ->
+            ) { topBarKey ->
+                val isSelecting = topBarKey.isSelectionMode
+                val barSection = topBarKey.section
+                val barIsNotesSection = barSection == MainSection.NOTES
+                val barIsTrashSection = barSection == MainSection.TRASH
                 if (isSelecting) {
                     SingleRowTopAppBar(
-                        modifier = if (isNotesSection) Modifier.padding(vertical = 8.dp) else Modifier,
+                        modifier = if (barIsNotesSection) Modifier.padding(vertical = 8.dp) else Modifier,
                         title = {
                             Row(
                                 modifier = Modifier.animateContentSize(),
@@ -524,7 +619,7 @@ fun MainScreenContent(
                             }
                         },
                         actions = {
-                            if (isNotesSection) {
+                            if (barIsNotesSection) {
                                 val pinnedNoteIds by viewModel.pinnedNoteIds.collectAsStateWithLifecycle()
                                 val allSelectedPinned by remember(pinnedNoteIds) {
                                     derivedStateOf {
@@ -573,7 +668,7 @@ fun MainScreenContent(
                                 )
                             }
 
-                            if (currentDrawerItem is DrawerItem.Trash) {
+                            if (barIsTrashSection) {
                                 val restoredStr =
                                     pluralStringResource(
                                         Res.plurals.snackbar_restored,
@@ -591,7 +686,7 @@ fun MainScreenContent(
                                 )
                             }
 
-                            val deleteForever = currentDrawerItem is DrawerItem.Trash
+                            val deleteForever = barIsTrashSection
                             val deletedForeverStr = pluralStringResource(
                                 Res.plurals.snackbar_deleted_forever,
                                 selectedNotes.size,
@@ -632,7 +727,7 @@ fun MainScreenContent(
                             .copy(containerColor = Color.Transparent)
                     )
                 } else {
-                    if (isNotesSection) {
+                    if (barIsNotesSection) {
                         val searchHistorySet by viewModel.searchHistorySet.collectAsStateWithLifecycle()
                         TopSearchBar(searchBarState = searchBarState, inputField = inputField) {
                             if (searchHistorySet.isEmpty()) return@TopSearchBar
@@ -681,7 +776,7 @@ fun MainScreenContent(
                                 }
                             }
                         }
-                    } else if (currentDrawerItem is DrawerItem.Todo) {
+                    } else if (barSection == MainSection.TODO) {
                         val activeCount = remember(allTodos) { allTodos.count { !it.isCompleted } }
                         val completedItems = remember(allTodos) { allTodos.filter { it.isCompleted } }
                         SingleRowTopAppBar(
@@ -943,21 +1038,126 @@ fun MainScreenContent(
             MaterialTheme.colorScheme.surfaceContainerLow
         }
 
+        val canvasShape = if (isWideScreen) RoundedCornerShape(topStart = 12.dp)
+        else RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .clip(canvasShape)
                     .background(
                         color = canvasColor,
-                        shape = if (isWideScreen) RoundedCornerShape(topStart = 12.dp)
-                        else RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+                        shape = canvasShape
                     )
             ) {
                 val density = LocalDensity.current
                 val layoutDirection = LocalLayoutDirection.current
                 val velocityThresholdPx = with(density) { 400.dp.toPx() }
 
-                if (currentDrawerItem is DrawerItem.Todo) {
+                AnimatedContent(
+                    targetState = currentMainSection,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        val easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                        val dur = motionStyle.transitionDurationMillis.coerceIn(220, 320)
+                        val returningToNotes =
+                            initialState != MainSection.NOTES && targetState == MainSection.NOTES
+                        val enteringSubSection =
+                            initialState == MainSection.NOTES && targetState != MainSection.NOTES
+                        when {
+                            returningToNotes -> {
+                                // Native pop-back feel: outgoing Todo/Trash slides right & fades away
+                                // on top of the emerging Notes page.
+                                ContentTransform(
+                                    targetContentEnter = slideInHorizontally(
+                                        animationSpec = tween(durationMillis = dur, easing = easing),
+                                        initialOffsetX = { -(it * 0.08f).fastRoundToInt() }
+                                    ) + scaleIn(
+                                        animationSpec = tween(durationMillis = dur, easing = easing),
+                                        initialScale = 0.97f
+                                    ) + fadeIn(
+                                        animationSpec = tween(
+                                            durationMillis = (dur * 0.85f).fastRoundToInt(),
+                                            easing = easing
+                                        ),
+                                        initialAlpha = 0.72f
+                                    ),
+                                    initialContentExit = slideOutHorizontally(
+                                        animationSpec = tween(durationMillis = dur, easing = easing),
+                                        targetOffsetX = { (it * 0.28f).fastRoundToInt() }
+                                    ) + scaleOut(
+                                        animationSpec = tween(durationMillis = dur, easing = easing),
+                                        targetScale = 0.985f
+                                    ) + fadeOut(
+                                        animationSpec = tween(durationMillis = (dur * 0.72f).fastRoundToInt())
+                                    ),
+                                    targetContentZIndex = -1f,
+                                    sizeTransform = SizeTransform(clip = false)
+                                )
+                            }
+
+                            enteringSubSection -> {
+                                // Forward entry: Todo/Trash slides smoothly in from right over receding Notes.
+                                ContentTransform(
+                                    targetContentEnter = slideInHorizontally(
+                                        animationSpec = tween(durationMillis = dur, easing = easing),
+                                        initialOffsetX = { (it * 0.24f).fastRoundToInt() }
+                                    ) + scaleIn(
+                                        animationSpec = tween(durationMillis = dur, easing = easing),
+                                        initialScale = 0.985f
+                                    ) + fadeIn(
+                                        animationSpec = tween(
+                                            durationMillis = (dur * 0.75f).fastRoundToInt(),
+                                            easing = easing
+                                        )
+                                    ),
+                                    initialContentExit = slideOutHorizontally(
+                                        animationSpec = tween(durationMillis = dur, easing = easing),
+                                        targetOffsetX = { -(it * 0.07f).fastRoundToInt() }
+                                    ) + scaleOut(
+                                        animationSpec = tween(durationMillis = dur, easing = easing),
+                                        targetScale = 0.97f
+                                    ) + fadeOut(
+                                        animationSpec = tween(durationMillis = (dur * 0.75f).fastRoundToInt()),
+                                        targetAlpha = 0.78f
+                                    ),
+                                    targetContentZIndex = 1f,
+                                    sizeTransform = SizeTransform(clip = false)
+                                )
+                            }
+
+                            else -> {
+                                val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                ContentTransform(
+                                    targetContentEnter = slideInHorizontally(
+                                        animationSpec = tween(durationMillis = dur, easing = easing),
+                                        initialOffsetX = { dir * (it * 0.16f).fastRoundToInt() }
+                                    ) + fadeIn(
+                                        animationSpec = tween(
+                                            durationMillis = (dur * 0.8f).fastRoundToInt(),
+                                            easing = easing
+                                        )
+                                    ),
+                                    initialContentExit = slideOutHorizontally(
+                                        animationSpec = tween(
+                                            durationMillis = (dur * 0.85f).fastRoundToInt(),
+                                            easing = easing
+                                        ),
+                                        targetOffsetX = { -dir * (it * 0.16f).fastRoundToInt() }
+                                    ) + fadeOut(
+                                        animationSpec = tween(durationMillis = (dur * 0.65f).fastRoundToInt())
+                                    ),
+                                    targetContentZIndex = 1f,
+                                    sizeTransform = SizeTransform(clip = false)
+                                )
+                            }
+                        }
+                    },
+                    label = "mainSectionTransition"
+                ) { section ->
+                when (section) {
+                MainSection.TODO -> {
                     val completedItems = remember(allTodos) { allTodos.filter { it.isCompleted } }
                     val clearedCompletedMsg = stringResource(
                         Res.string.todo_cleared_completed_snackbar,
@@ -976,6 +1176,7 @@ fun MainScreenContent(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .background(canvasColor)
                             .draggable(
                                 orientation = Orientation.Horizontal,
                                 state = todoDragState,
@@ -1007,7 +1208,8 @@ fun MainScreenContent(
                             onDraggingChange = { dragging -> isDraggingTodo = dragging }
                         )
                     }
-                } else if (currentDrawerItem is DrawerItem.Trash) {
+                }
+                MainSection.TRASH -> {
                     val trashNotes by viewModel.trashNotes.collectAsStateWithLifecycle()
                     var trashPullingDrawer by remember { mutableStateOf(false) }
                     val trashDragState = rememberDraggableState { delta ->
@@ -1022,6 +1224,7 @@ fun MainScreenContent(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .background(canvasColor)
                             .draggable(
                                 orientation = Orientation.Horizontal,
                                 state = trashDragState,
@@ -1048,7 +1251,8 @@ fun MainScreenContent(
                             isSelectionMode = isSelectionMode
                         )
                     }
-                } else {
+                }
+                MainSection.NOTES -> {
                     val allNoteCards by viewModel.allNoteCards.collectAsStateWithLifecycle()
                     val uncategorizedNoteCards by viewModel.uncategorizedNoteCards.collectAsStateWithLifecycle()
                     val notesByFolderId by viewModel.noteCardsByFolderId.collectAsStateWithLifecycle()
@@ -1070,8 +1274,8 @@ fun MainScreenContent(
                         }
                     }
 
-                    val targetPageIndex = remember(currentDrawerItem, pagerTabs) {
-                        val idx = pagerTabs.indexOfFirst { it.id == currentDrawerItem.id }
+                    val targetPageIndex = remember(notesDrawerItemForPager, pagerTabs) {
+                        val idx = pagerTabs.indexOfFirst { it.id == notesDrawerItemForPager.id }
                         if (idx >= 0) idx else 0
                     }
 
@@ -1080,6 +1284,7 @@ fun MainScreenContent(
                         pageCount = { pagerTabs.size }
                     )
 
+                    val latestIsNotesSection by rememberUpdatedState(isNotesSection)
                     val latestCurrentDrawerItem by rememberUpdatedState(currentDrawerItem)
                     val latestPagerTabs by rememberUpdatedState(pagerTabs)
                     val latestIsSelectionMode by rememberUpdatedState(isSelectionMode)
@@ -1136,6 +1341,7 @@ fun MainScreenContent(
                             .distinctUntilChanged()
                             .drop(1)
                             .collect { settled ->
+                                if (!latestIsNotesSection) return@collect
                                 val item = latestPagerTabs.getOrNull(settled) ?: return@collect
                                 if (item.id != latestCurrentDrawerItem.id) {
                                     onSelectDrawerItem(item)
@@ -1147,7 +1353,7 @@ fun MainScreenContent(
                         if (!showSearchRes) {
                             FolderFilterBar(
                                 folderHierarchy = folderHierarchy,
-                                selectedDrawerItem = currentDrawerItem,
+                                selectedDrawerItem = notesDrawerItemForPager,
                                 pagerState = folderPagerState,
                                 onSelectAll = {
                                     if (textFieldState.text.isNotEmpty()) {
@@ -1355,6 +1561,8 @@ fun MainScreenContent(
                             }
                         }
                     }
+                }
+                }
                 }
             }
 

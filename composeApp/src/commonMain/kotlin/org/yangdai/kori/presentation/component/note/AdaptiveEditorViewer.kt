@@ -1,7 +1,10 @@
 package org.yangdai.kori.presentation.component.note
 
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.visible
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
@@ -100,8 +104,13 @@ fun ColumnScope.AdaptiveEditorViewer(
 
     val pageOffset by animateFloatAsState(
         targetValue = if (isReadView) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = 260,
+            easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+        ),
         label = "pageOffset"
     )
+    val surfaceColor = MaterialTheme.colorScheme.surface
 
     Layout(
         modifier = Modifier
@@ -118,7 +127,10 @@ fun ColumnScope.AdaptiveEditorViewer(
 
                 if (showEditor) {
                     editor(
-                        Modifier.layoutId("editor").fillMaxSize()
+                        Modifier
+                            .layoutId("editor")
+                            .fillMaxSize()
+                            .then(if (!showDualPane) Modifier.background(surfaceColor) else Modifier)
                             .visible(showDualPane || pageOffset < 0.99f)
                     )
                 }
@@ -199,15 +211,17 @@ fun ColumnScope.AdaptiveEditorViewer(
                 viewerPlaceable?.placeRelative(editorWidth + handleWidth, 0)
             }
         } else {
-            val editorPlaceable = editorMeasurable?.measure(constraints)
+            val editorPlaceable = if (pageOffset < 0.99f) editorMeasurable?.measure(constraints) else null
             val viewerPlaceable = viewerMeasurable?.measure(constraints)
 
             layout(width, height) {
-                val currentEditorX = -(width * pageOffset).fastRoundToInt()
-                val currentViewerX = (width * (1f - pageOffset)).fastRoundToInt()
-
-                editorPlaceable?.placeRelative(currentEditorX, 0)
-                viewerPlaceable?.placeRelative(currentViewerX, 0)
+                // Always keep viewer anchored at (0, 0) inside visible viewport bounds so Android
+                // WebView never mounts offscreen with an empty visible rect (which causes blank renders).
+                viewerPlaceable?.placeRelative(0, 0, zIndex = 0f)
+                if (editorPlaceable != null) {
+                    val currentEditorX = -(width * pageOffset).fastRoundToInt()
+                    editorPlaceable.placeRelative(currentEditorX, 0, zIndex = 1f)
+                }
             }
         }
     }

@@ -255,7 +255,7 @@ class MainViewModel(
         selectSubFolder(folder.id, SubFolderSelection.All)
     }
 
-    fun returnToNotesFromTodo() {
+    fun returnToNotesSection() {
         val target = when (val previous = lastNotesDrawerItem) {
             is DrawerItem.Folder -> {
                 val matched = foldersWithNoteCounts.value
@@ -268,6 +268,8 @@ class MainViewModel(
         }
         selectDrawerItem(target)
     }
+
+    fun returnToNotesFromTodo() = returnToNotesSection()
 
     fun selectSubFolder(parentFolderId: String, selection: SubFolderSelection) {
         _selectedSubFolderByParent.update { current ->
