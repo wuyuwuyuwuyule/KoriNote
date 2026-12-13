@@ -39,6 +39,8 @@ import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.FormatSize
+import androidx.compose.material.icons.outlined.Gesture
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.Checkbox
@@ -94,7 +96,14 @@ import kori.composeapp.generated.resources.font_system
 import kori.composeapp.generated.resources.import_local_font
 import kori.composeapp.generated.resources.interaction
 import kori.composeapp.generated.resources.light
+import kori.composeapp.generated.resources.motion_speed
+import kori.composeapp.generated.resources.motion_speed_desc
+import kori.composeapp.generated.resources.motion_speed_fast
+import kori.composeapp.generated.resources.motion_speed_normal
+import kori.composeapp.generated.resources.motion_speed_slow
 import kori.composeapp.generated.resources.motion_style
+import kori.composeapp.generated.resources.motion_style_card_expand
+import kori.composeapp.generated.resources.motion_style_card_expand_desc
 import kori.composeapp.generated.resources.motion_style_classic_slide
 import kori.composeapp.generated.resources.motion_style_classic_slide_desc
 import kori.composeapp.generated.resources.motion_style_desc
@@ -102,10 +111,8 @@ import kori.composeapp.generated.resources.motion_style_minimal
 import kori.composeapp.generated.resources.motion_style_minimal_desc
 import kori.composeapp.generated.resources.motion_style_silky_depth
 import kori.composeapp.generated.resources.motion_style_silky_depth_desc
-import kori.composeapp.generated.resources.motion_style_snappy_depth
-import kori.composeapp.generated.resources.motion_style_snappy_depth_desc
-import kori.composeapp.generated.resources.motion_style_zoom_focus
-import kori.composeapp.generated.resources.motion_style_zoom_focus_desc
+import kori.composeapp.generated.resources.predictive_back
+import kori.composeapp.generated.resources.predictive_back_desc
 import kori.composeapp.generated.resources.scrollbar_haptic
 import kori.composeapp.generated.resources.scrollbar_haptic_desc
 import kori.composeapp.generated.resources.subfolder_anim_expand_under_bar
@@ -143,6 +150,8 @@ import org.yangdai.kori.presentation.theme.LightGreenColors
 import org.yangdai.kori.presentation.theme.LightOrangeColors
 import org.yangdai.kori.presentation.theme.LightRedColors
 import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.MAX_MOTION_SPEED
+import org.yangdai.kori.presentation.theme.MIN_MOTION_SPEED
 import org.yangdai.kori.presentation.theme.rememberLocalFontActions
 import org.yangdai.kori.presentation.util.Constants
 import kotlin.math.roundToInt
@@ -530,29 +539,24 @@ fun ColumnScope.CommonStylePane(
         )
         val motionStyleOptions = listOf(
             Triple(
+                AppMotionStyle.MINIMAL_ORIGINAL,
+                stringResource(Res.string.motion_style_minimal),
+                stringResource(Res.string.motion_style_minimal_desc)
+            ),
+            Triple(
                 AppMotionStyle.SILKY_DEPTH,
                 stringResource(Res.string.motion_style_silky_depth),
                 stringResource(Res.string.motion_style_silky_depth_desc)
             ),
             Triple(
-                AppMotionStyle.SNAPPY_DEPTH,
-                stringResource(Res.string.motion_style_snappy_depth),
-                stringResource(Res.string.motion_style_snappy_depth_desc)
+                AppMotionStyle.CARD_EXPAND,
+                stringResource(Res.string.motion_style_card_expand),
+                stringResource(Res.string.motion_style_card_expand_desc)
             ),
             Triple(
                 AppMotionStyle.CLASSIC_SLIDE,
                 stringResource(Res.string.motion_style_classic_slide),
                 stringResource(Res.string.motion_style_classic_slide_desc)
-            ),
-            Triple(
-                AppMotionStyle.ZOOM_FOCUS,
-                stringResource(Res.string.motion_style_zoom_focus),
-                stringResource(Res.string.motion_style_zoom_focus_desc)
-            ),
-            Triple(
-                AppMotionStyle.MINIMAL_ORIGINAL,
-                stringResource(Res.string.motion_style_minimal),
-                stringResource(Res.string.motion_style_minimal_desc)
             )
         )
         motionStyleOptions.forEachIndexed { index, (style, title, desc) ->
@@ -592,7 +596,126 @@ fun ColumnScope.CommonStylePane(
                 )
             }
         }
+
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        )
+
+        val currentSpeed = stylePaneState.motionSpeed.coerceIn(MIN_MOTION_SPEED, MAX_MOTION_SPEED)
+        val speedHundredths = (currentSpeed * 100f).roundToInt()
+        val speedLabel = if (speedHundredths % 10 == 0) {
+            "${speedHundredths / 100}.${(speedHundredths % 100) / 10}x"
+        } else {
+            "${speedHundredths / 100}.${(speedHundredths % 100).toString().padStart(2, '0')}x"
+        }
+        ListItem(
+            headlineContent = { Text(stringResource(Res.string.motion_speed)) },
+            supportingContent = { Text(stringResource(Res.string.motion_speed_desc)) },
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Outlined.Speed,
+                    contentDescription = null
+                )
+            },
+            trailingContent = {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = speedLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        )
+
+        val speedSliderState = rememberSliderState(
+            value = currentSpeed,
+            valueRange = MIN_MOTION_SPEED..MAX_MOTION_SPEED,
+            steps = 19
+        )
+        LaunchedEffect(currentSpeed) {
+            if (!speedSliderState.isDragging && speedSliderState.value != currentSpeed) {
+                speedSliderState.value = currentSpeed
+            }
+        }
+        speedSliderState.onValueChange = { rawValue ->
+            val snapped = ((rawValue * 20f).roundToInt() / 20f).coerceIn(MIN_MOTION_SPEED, MAX_MOTION_SPEED)
+            if (snapped != speedSliderState.value) {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+                speedSliderState.value = snapped
+                mainViewModel.putPreferenceValue(Constants.Preferences.APP_MOTION_SPEED, snapped)
+            }
+        }
+        val speedInteractionSource = remember { MutableInteractionSource() }
+        Slider(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            state = speedSliderState,
+            interactionSource = speedInteractionSource,
+            thumb = {
+                SliderDefaults.Thumb(
+                    interactionSource = speedInteractionSource,
+                    sliderState = speedSliderState
+                )
+            },
+            track = { SliderDefaults.CenteredTrack(sliderState = speedSliderState) }
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(Res.string.motion_speed_slow),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = stringResource(Res.string.motion_speed_normal),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = stringResource(Res.string.motion_speed_fast),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
+
+    Spacer(Modifier.height(10.dp))
+
+    DetailPaneItem(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        title = stringResource(Res.string.predictive_back),
+        description = stringResource(Res.string.predictive_back_desc),
+        icon = Icons.Outlined.Gesture,
+        trailingContent = {
+            Switch(
+                checked = stylePaneState.predictiveBackEnabled,
+                onCheckedChange = { checked ->
+                    if (checked) {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                    } else {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.ToggleOff)
+                    }
+                    mainViewModel.putPreferenceValue(
+                        Constants.Preferences.PREDICTIVE_BACK_ENABLED,
+                        checked
+                    )
+                }
+            )
+        }
+    )
 
     Spacer(Modifier.height(10.dp))
 

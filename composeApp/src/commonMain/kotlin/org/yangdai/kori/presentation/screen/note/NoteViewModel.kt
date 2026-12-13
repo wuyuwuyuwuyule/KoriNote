@@ -104,36 +104,57 @@ class NoteViewModel(
         } else {
             val id = route.id.ifEmpty { savedId }
             cloudSyncManager.setActiveEditingNoteId(id)
-            _noteEditingState.value = NoteEditingState(
-                id = id,
-                noteType = resolvedRouteNoteType,
-                isNewNote = false,
-                isLoaded = false
-            )
-            viewModelScope.launch {
-                val note = noteRepository.getNoteById(id)
-                if (note != null) {
-                    titleState.setTextAndPlaceCursorAtEnd(note.title)
-                    contentState.setTextAndPlaceCursorAtEnd(note.content)
-                    _noteEditingState.update {
-                        it.copy(
-                            id = note.id,
-                            createdAt = note.createdAt,
-                            updatedAt = note.updatedAt,
-                            isPinned = note.isPinned,
-                            isDeleted = note.isDeleted,
-                            folderId = note.folderId,
-                            noteType = note.noteType,
-                            isTemplate = note.isTemplate,
-                            isLoaded = true
-                        )
-                    }
-                    oNote = note
-                } else {
-                    _noteEditingState.update { it.copy(isLoaded = true) }
-                }
+            val cachedNote = NoteLaunchCache.consume(id)
+            if (cachedNote != null) {
+                titleState.setTextAndPlaceCursorAtEnd(cachedNote.title)
+                contentState.setTextAndPlaceCursorAtEnd(cachedNote.content)
                 titleState.undoState.clearHistory()
                 contentState.undoState.clearHistory()
+                oNote = cachedNote
+                _noteEditingState.value = NoteEditingState(
+                    id = cachedNote.id,
+                    createdAt = cachedNote.createdAt,
+                    updatedAt = cachedNote.updatedAt,
+                    isPinned = cachedNote.isPinned,
+                    isDeleted = cachedNote.isDeleted,
+                    folderId = cachedNote.folderId,
+                    noteType = cachedNote.noteType,
+                    isTemplate = cachedNote.isTemplate,
+                    isNewNote = false,
+                    isLoaded = true
+                )
+            } else {
+                _noteEditingState.value = NoteEditingState(
+                    id = id,
+                    noteType = resolvedRouteNoteType,
+                    isNewNote = false,
+                    isLoaded = false
+                )
+                viewModelScope.launch {
+                    val note = noteRepository.getNoteById(id)
+                    if (note != null) {
+                        titleState.setTextAndPlaceCursorAtEnd(note.title)
+                        contentState.setTextAndPlaceCursorAtEnd(note.content)
+                        _noteEditingState.update {
+                            it.copy(
+                                id = note.id,
+                                createdAt = note.createdAt,
+                                updatedAt = note.updatedAt,
+                                isPinned = note.isPinned,
+                                isDeleted = note.isDeleted,
+                                folderId = note.folderId,
+                                noteType = note.noteType,
+                                isTemplate = note.isTemplate,
+                                isLoaded = true
+                            )
+                        }
+                        oNote = note
+                    } else {
+                        _noteEditingState.update { it.copy(isLoaded = true) }
+                    }
+                    titleState.undoState.clearHistory()
+                    contentState.undoState.clearHistory()
+                }
             }
         }
     }

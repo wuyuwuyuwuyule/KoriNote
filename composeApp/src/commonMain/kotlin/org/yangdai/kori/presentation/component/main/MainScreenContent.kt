@@ -110,6 +110,7 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -165,8 +166,10 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.TodoEntity
+import org.yangdai.kori.domain.model.FolderTreeNode
 import org.yangdai.kori.domain.model.SubFolderSelection
 import org.yangdai.kori.domain.sort.NoteSortType
+import org.yangdai.kori.presentation.screen.note.NoteLaunchCache
 import org.yangdai.kori.presentation.screen.settings.SubFolderBarAnimationMode
 import org.yangdai.kori.presentation.component.LocalTopAppBarPadding
 import org.yangdai.kori.presentation.component.PlatformStyleTopAppBarTitle
@@ -176,6 +179,7 @@ import org.yangdai.kori.presentation.component.dialog.ActiveDateFilterBar
 import org.yangdai.kori.presentation.component.dialog.DateFilterBottomSheet
 import org.yangdai.kori.presentation.component.dialog.FoldersDialog
 import org.yangdai.kori.presentation.component.dialog.NoteSortOptionBottomSheet
+import org.yangdai.kori.presentation.component.main.card.NoteCardUiModel
 import org.yangdai.kori.presentation.component.main.card.NoteItemProperties
 import org.yangdai.kori.presentation.component.main.todo.TodoDetailSheet
 import org.yangdai.kori.presentation.component.main.todo.TodoPage
@@ -183,6 +187,8 @@ import org.yangdai.kori.presentation.component.main.todo.TodoQuickAddSheet
 import org.yangdai.kori.presentation.navigation.Screen
 import org.yangdai.kori.presentation.screen.main.MainViewModel
 import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.scaledMotionDuration
+import org.yangdai.kori.presentation.theme.scaledSpringStiffness
 import org.yangdai.kori.presentation.util.rememberIsScreenWidthExpanded
 
 private enum class MainSection {
@@ -194,6 +200,11 @@ private enum class MainSection {
 private data class MainTopBarKey(
     val isSelectionMode: Boolean,
     val section: MainSection
+)
+
+private data class FolderTapTransition(
+    val outgoingTab: DrawerItem,
+    val direction: Int
 )
 
 private class LastNotesDrawerItemHolder(var item: DrawerItem = DrawerItem.AllNotes)
@@ -380,7 +391,19 @@ fun MainScreenContent(
     }
     val notesDrawerItemForPager = if (isNotesSection) currentDrawerItem else lastNotesItemHolder.item
     val folderFilterListState = rememberLazyListState()
-    val motionStyle = LocalAppConfig.current.motionStyle
+    val appConfig = LocalAppConfig.current
+    val motionStyle = appConfig.motionStyle
+    val motionSpeed = appConfig.motionSpeed
+
+    val openNoteById: (String) -> Unit = { noteId ->
+        val cached = viewModel.findCachedNote(noteId)
+        NoteLaunchCache.prime(cached)
+        if (cached != null) {
+            navigateToScreen(Screen.Note(id = noteId, noteType = cached.noteType.ordinal))
+        } else {
+            navigateToScreen(Screen.Note(id = noteId))
+        }
+    }
 
     BackHandler(
         enabled = !isSelectionMode &&
@@ -516,11 +539,11 @@ fun MainScreenContent(
                 transitionSpec = {
                     val easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
                     if (initialState.isSelectionMode != targetState.isSelectionMode) {
-                        (fadeIn(animationSpec = tween(durationMillis = 180)) togetherWith
-                            fadeOut(animationSpec = tween(durationMillis = 140)))
+                        (fadeIn(animationSpec = tween(durationMillis = scaledMotionDuration(180, motionSpeed))) togetherWith
+                            fadeOut(animationSpec = tween(durationMillis = scaledMotionDuration(140, motionSpeed))))
                             .using(SizeTransform(clip = false))
                     } else {
-                        val dur = motionStyle.transitionDurationMillis.coerceIn(220, 320)
+                        val dur = scaledMotionDuration(motionStyle.transitionDurationMillis.coerceIn(220, 320), motionSpeed)
                         val returningToNotes =
                             initialState.section != MainSection.NOTES && targetState.section == MainSection.NOTES
                         val enteringSubSection =
@@ -967,26 +990,28 @@ fun MainScreenContent(
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(bottom = 86.dp)
             ) { snackbarData ->
-                val motionStyle = LocalAppConfig.current.motionStyle
+                val snackAppConfig = LocalAppConfig.current
+                val snackMotionStyle = snackAppConfig.motionStyle
+                val snackMotionSpeed = snackAppConfig.motionSpeed
                 val offsetY = remember(snackbarData) { Animatable(0f) }
                 Snackbar(
                     snackbarData,
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .offset { IntOffset(0, offsetY.value.fastRoundToInt()) }
-                        .pointerInput(motionStyle) {
+                        .pointerInput(snackMotionStyle, snackMotionSpeed) {
                             detectVerticalDragGestures(
                                 onDragEnd = {
                                     if (offsetY.value > 24.dp.toPx()) {
                                         snackbarData.dismiss()
                                     } else {
                                         scope.launch {
-                                            if (motionStyle.snackbarSpringReturn) {
+                                            if (snackMotionStyle.snackbarSpringReturn) {
                                                 offsetY.animateTo(
                                                     targetValue = 0f,
                                                     animationSpec = spring(
-                                                        dampingRatio = (motionStyle.springDampingRatio - 0.06f).coerceAtLeast(0.62f),
-                                                        stiffness = 650f
+                                                        dampingRatio = (snackMotionStyle.springDampingRatio - 0.06f).coerceAtLeast(0.62f),
+                                                        stiffness = scaledSpringStiffness(650f, snackMotionSpeed)
                                                     )
                                                 )
                                             } else {
@@ -997,12 +1022,12 @@ fun MainScreenContent(
                                 },
                                 onDragCancel = {
                                     scope.launch {
-                                        if (motionStyle.snackbarSpringReturn) {
+                                        if (snackMotionStyle.snackbarSpringReturn) {
                                             offsetY.animateTo(
                                                 targetValue = 0f,
                                                 animationSpec = spring(
-                                                    dampingRatio = (motionStyle.springDampingRatio - 0.06f).coerceAtLeast(0.62f),
-                                                    stiffness = 650f
+                                                    dampingRatio = (snackMotionStyle.springDampingRatio - 0.06f).coerceAtLeast(0.62f),
+                                                    stiffness = scaledSpringStiffness(650f, snackMotionSpeed)
                                                 )
                                             )
                                         } else {
@@ -1062,7 +1087,7 @@ fun MainScreenContent(
                     modifier = Modifier.fillMaxSize(),
                     transitionSpec = {
                         val easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-                        val dur = motionStyle.transitionDurationMillis.coerceIn(220, 320)
+                        val dur = scaledMotionDuration(motionStyle.transitionDurationMillis.coerceIn(220, 320), motionSpeed)
                         val returningToNotes =
                             initialState != MainSection.NOTES && targetState == MainSection.NOTES
                         val enteringSubSection =
@@ -1330,10 +1355,55 @@ fun MainScreenContent(
                             }
                     }
 
+                    // Direct subfolder-style slide+fade transition for folder pill taps & drawer picks
+                    // so jumping across subfolder-bearing tabs never scrolls through or flashes intermediate pages.
+                    var folderTapTransition by remember { mutableStateOf<FolderTapTransition?>(null) }
+                    val folderTapProgress = remember { Animatable(1f) }
+                    val latestMotionSpeed by rememberUpdatedState(motionSpeed)
+
+                    LaunchedEffect(folderPagerState) {
+                        snapshotFlow { folderPagerState.isScrollInProgress }
+                            .distinctUntilChanged()
+                            .collect { scrolling ->
+                                if (scrolling && folderTapTransition != null) {
+                                    folderTapTransition = null
+                                    folderTapProgress.snapTo(1f)
+                                }
+                            }
+                    }
+
                     // Sync external selection (FolderFilterBar pill tap or left drawer) -> HorizontalPager
                     LaunchedEffect(targetPageIndex, pagerTabs.size) {
                         if (targetPageIndex in 0 until pagerTabs.size && folderPagerState.currentPage != targetPageIndex) {
-                            folderPagerState.animateScrollToPage(targetPageIndex)
+                            val previousIndex = folderPagerState.currentPage
+                            val outgoingTab = pagerTabs.getOrNull(previousIndex)
+                            val direction = if (targetPageIndex >= previousIndex) 1 else -1
+                            val activeTransition = outgoingTab?.let {
+                                FolderTapTransition(
+                                    outgoingTab = it,
+                                    direction = direction
+                                )
+                            }
+                            if (activeTransition != null) {
+                                folderTapTransition = activeTransition
+                                folderTapProgress.snapTo(0f)
+                            }
+                            folderPagerState.scrollToPage(targetPageIndex)
+                            if (activeTransition != null) {
+                                try {
+                                    folderTapProgress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(
+                                            durationMillis = scaledMotionDuration(220, latestMotionSpeed),
+                                            easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                                        )
+                                    )
+                                } finally {
+                                    if (folderTapTransition === activeTransition) {
+                                        folderTapTransition = null
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1410,155 +1480,81 @@ fun MainScreenContent(
                                 keyword = textFieldState.text.toString(),
                                 isFiltered = true,
                                 notes = searchResultCards,
-                                navigateToNote = { navigateToScreen(Screen.Note(it)) },
+                                navigateToNote = openNoteById,
                                 selectedNotes = selectedNotes,
                                 noteItemProperties = noteItemProperties,
                                 isSelectionMode = isSelectionMode
                             )
                         } else {
-                            HorizontalPager(
-                                state = folderPagerState,
+                            val activeTapTransition = folderTapTransition
+                            val tapProgressValue = folderTapProgress.value
+                            Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .nestedScroll(drawerPullConnection),
-                                userScrollEnabled = !isSelectionMode &&
-                                    (drawerState.isFullyClosed || drawerState.isNestedScrollDragging),
-                                beyondViewportPageCount = 0,
-                                key = { index -> pagerTabs.getOrNull(index)?.id ?: index.toString() }
-                            ) { pageIndex ->
-                                val tab = pagerTabs.getOrNull(pageIndex)
-                                val folderNode = (tab as? DrawerItem.Folder)?.let { folderNodeById[it.folder.id] }
-                                val subSelection = if (folderNode != null && folderNode.hasChildren) {
-                                    selectedSubFolderByParent[folderNode.folder.id] ?: SubFolderSelection.All
-                                } else {
-                                    SubFolderSelection.All
-                                }
-
-                                val pageNotes = remember(
-                                    tab,
-                                    folderNode,
-                                    subSelection,
-                                    allNoteCards,
-                                    uncategorizedNoteCards,
-                                    notesByFolderId
-                                ) {
-                                    when (tab) {
-                                        DrawerItem.AllNotes, null -> allNoteCards
-                                        DrawerItem.Uncategorized -> uncategorizedNoteCards
-                                        is DrawerItem.Folder -> {
-                                            if (folderNode == null || !folderNode.hasChildren) {
-                                                notesByFolderId[tab.folder.id].orEmpty()
-                                            } else {
-                                                when (subSelection) {
-                                                    SubFolderSelection.All -> {
-                                                        val groupIds = buildSet(folderNode.children.size + 1) {
-                                                            add(folderNode.folder.id)
-                                                            folderNode.children.forEach { add(it.folder.id) }
-                                                        }
-                                                        allNoteCards.filter { it.folderId in groupIds }
-                                                    }
-
-                                                    SubFolderSelection.DirectOnly -> {
-                                                        notesByFolderId[folderNode.folder.id].orEmpty()
-                                                    }
-
-                                                    is SubFolderSelection.SubFolder -> {
-                                                        notesByFolderId[subSelection.folderId].orEmpty()
-                                                    }
-                                                }
+                            ) {
+                                if (activeTapTransition != null && tapProgressValue < 0.999f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                val p = tapProgressValue.coerceIn(0f, 1f)
+                                                alpha = (1f - (p / 0.72f)).coerceIn(0f, 1f)
+                                                translationX = -activeTapTransition.direction * (size.width / 6f) * p
                                             }
-                                        }
-
-                                        else -> emptyList()
+                                    ) {
+                                        FolderTabPageContent(
+                                            tab = activeTapTransition.outgoingTab,
+                                            folderNodeById = folderNodeById,
+                                            selectedSubFolderByParent = selectedSubFolderByParent,
+                                            subFolderBarAnimationMode = stylePaneState.subFolderBarAnimationMode,
+                                            allNoteCards = allNoteCards,
+                                            uncategorizedNoteCards = uncategorizedNoteCards,
+                                            notesByFolderId = notesByFolderId,
+                                            motionSpeed = motionSpeed,
+                                            selectedNotes = selectedNotes,
+                                            noteItemProperties = noteItemProperties,
+                                            isSelectionMode = isSelectionMode,
+                                            onSelectSubFolder = { _, _ -> },
+                                            onOpenNote = {}
+                                        )
                                     }
                                 }
 
-                                if (folderNode != null && folderNode.hasChildren) {
-                                    Column(modifier = Modifier.fillMaxSize()) {
-                                        if (stylePaneState.subFolderBarAnimationMode == SubFolderBarAnimationMode.FOLLOW_PAGE) {
-                                            SubFolderFilterBar(
-                                                node = folderNode,
-                                                selection = subSelection,
-                                                onSelect = { sel ->
-                                                    viewModel.selectSubFolder(folderNode.folder.id, sel)
-                                                }
-                                            )
-                                        }
-                                        val subTabIndexOf: (SubFolderSelection) -> Int = { sel ->
-                                            when (sel) {
-                                                SubFolderSelection.All -> 0
-                                                is SubFolderSelection.SubFolder -> {
-                                                    val idx = folderNode.children.indexOfFirst { it.folder.id == sel.folderId }
-                                                    if (idx >= 0) idx + 1 else 0
-                                                }
-                                                SubFolderSelection.DirectOnly -> folderNode.children.size + 1
+                                HorizontalPager(
+                                    state = folderPagerState,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            if (activeTapTransition != null && tapProgressValue < 0.999f) {
+                                                val p = tapProgressValue.coerceIn(0f, 1f)
+                                                alpha = (p / 0.86f).coerceIn(0f, 1f)
+                                                translationX = activeTapTransition.direction * (size.width / 6f) * (1f - p)
                                             }
                                         }
-                                        AnimatedContent(
-                                            targetState = subSelection,
-                                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                                            transitionSpec = {
-                                                val fromIdx = subTabIndexOf(initialState)
-                                                val toIdx = subTabIndexOf(targetState)
-                                                val direction = if (toIdx >= fromIdx) 1 else -1
-                                                val easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-                                                ((slideInHorizontally(
-                                                    animationSpec = tween(durationMillis = 220, easing = easing),
-                                                    initialOffsetX = { fullWidth -> direction * (fullWidth / 6) }
-                                                ) + fadeIn(
-                                                    animationSpec = tween(durationMillis = 190, easing = easing)
-                                                )) togetherWith (slideOutHorizontally(
-                                                    animationSpec = tween(durationMillis = 180, easing = easing),
-                                                    targetOffsetX = { fullWidth -> -direction * (fullWidth / 6) }
-                                                ) + fadeOut(
-                                                    animationSpec = tween(durationMillis = 140)
-                                                ))).using(SizeTransform(clip = false))
-                                            },
-                                            label = "subFolderPageTransition"
-                                        ) { animatedSub ->
-                                            val animatedNotes = remember(
-                                                folderNode,
-                                                animatedSub,
-                                                allNoteCards,
-                                                notesByFolderId
-                                            ) {
-                                                when (animatedSub) {
-                                                    SubFolderSelection.All -> {
-                                                        val groupIds = buildSet(folderNode.children.size + 1) {
-                                                            add(folderNode.folder.id)
-                                                            folderNode.children.forEach { add(it.folder.id) }
-                                                        }
-                                                        allNoteCards.filter { it.folderId in groupIds }
-                                                    }
-
-                                                    SubFolderSelection.DirectOnly -> {
-                                                        notesByFolderId[folderNode.folder.id].orEmpty()
-                                                    }
-
-                                                    is SubFolderSelection.SubFolder -> {
-                                                        notesByFolderId[animatedSub.folderId].orEmpty()
-                                                    }
-                                                }
-                                            }
-                                            Page(
-                                                topPadding = 4.dp,
-                                                notes = animatedNotes,
-                                                navigateToNote = { navigateToScreen(Screen.Note(it)) },
-                                                selectedNotes = selectedNotes,
-                                                noteItemProperties = noteItemProperties,
-                                                isSelectionMode = isSelectionMode
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    Page(
-                                        topPadding = 6.dp,
-                                        notes = pageNotes,
-                                        navigateToNote = { navigateToScreen(Screen.Note(it)) },
+                                        .nestedScroll(drawerPullConnection),
+                                    userScrollEnabled = !isSelectionMode &&
+                                        (drawerState.isFullyClosed || drawerState.isNestedScrollDragging),
+                                    beyondViewportPageCount = 0,
+                                    key = { index -> pagerTabs.getOrNull(index)?.id ?: index.toString() }
+                                ) { pageIndex ->
+                                    val tab = pagerTabs.getOrNull(pageIndex)
+                                    FolderTabPageContent(
+                                        tab = tab,
+                                        folderNodeById = folderNodeById,
+                                        selectedSubFolderByParent = selectedSubFolderByParent,
+                                        subFolderBarAnimationMode = stylePaneState.subFolderBarAnimationMode,
+                                        allNoteCards = allNoteCards,
+                                        uncategorizedNoteCards = uncategorizedNoteCards,
+                                        notesByFolderId = notesByFolderId,
+                                        motionSpeed = motionSpeed,
                                         selectedNotes = selectedNotes,
                                         noteItemProperties = noteItemProperties,
-                                        isSelectionMode = isSelectionMode
+                                        isSelectionMode = isSelectionMode,
+                                        onSelectSubFolder = { parentId, sel ->
+                                            viewModel.selectSubFolder(parentId, sel)
+                                        },
+                                        onOpenNote = openNoteById
                                     )
                                 }
                             }
@@ -1704,6 +1700,165 @@ fun MainScreenContent(
                 viewModel.moveNotesToFolder(selectedNotes.toSet(), folderId)
                 selectedNotes.clear()
             }
+        )
+    }
+}
+
+@Composable
+private fun FolderTabPageContent(
+    tab: DrawerItem?,
+    folderNodeById: Map<String, FolderTreeNode>,
+    selectedSubFolderByParent: Map<String, SubFolderSelection>,
+    subFolderBarAnimationMode: SubFolderBarAnimationMode,
+    allNoteCards: List<NoteCardUiModel>,
+    uncategorizedNoteCards: List<NoteCardUiModel>,
+    notesByFolderId: Map<String?, List<NoteCardUiModel>>,
+    motionSpeed: Float,
+    selectedNotes: MutableSet<String>,
+    noteItemProperties: NoteItemProperties,
+    isSelectionMode: Boolean,
+    onSelectSubFolder: (parentId: String, selection: SubFolderSelection) -> Unit,
+    onOpenNote: (String) -> Unit
+) {
+    val folderNode = (tab as? DrawerItem.Folder)?.let { folderNodeById[it.folder.id] }
+    val subSelection = if (folderNode != null && folderNode.hasChildren) {
+        selectedSubFolderByParent[folderNode.folder.id] ?: SubFolderSelection.All
+    } else {
+        SubFolderSelection.All
+    }
+
+    val pageNotes = remember(
+        tab,
+        folderNode,
+        subSelection,
+        allNoteCards,
+        uncategorizedNoteCards,
+        notesByFolderId
+    ) {
+        when (tab) {
+            DrawerItem.AllNotes, null -> allNoteCards
+            DrawerItem.Uncategorized -> uncategorizedNoteCards
+            is DrawerItem.Folder -> {
+                if (folderNode == null || !folderNode.hasChildren) {
+                    notesByFolderId[tab.folder.id].orEmpty()
+                } else {
+                    when (subSelection) {
+                        SubFolderSelection.All -> {
+                            val groupIds = buildSet(folderNode.children.size + 1) {
+                                add(folderNode.folder.id)
+                                folderNode.children.forEach { add(it.folder.id) }
+                            }
+                            allNoteCards.filter { it.folderId in groupIds }
+                        }
+
+                        SubFolderSelection.DirectOnly -> {
+                            notesByFolderId[folderNode.folder.id].orEmpty()
+                        }
+
+                        is SubFolderSelection.SubFolder -> {
+                            notesByFolderId[subSelection.folderId].orEmpty()
+                        }
+                    }
+                }
+            }
+
+            else -> emptyList()
+        }
+    }
+
+    if (folderNode != null && folderNode.hasChildren) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (subFolderBarAnimationMode == SubFolderBarAnimationMode.FOLLOW_PAGE) {
+                SubFolderFilterBar(
+                    node = folderNode,
+                    selection = subSelection,
+                    onSelect = { sel -> onSelectSubFolder(folderNode.folder.id, sel) }
+                )
+            }
+            val subTabIndexOf: (SubFolderSelection) -> Int = { sel ->
+                when (sel) {
+                    SubFolderSelection.All -> 0
+                    is SubFolderSelection.SubFolder -> {
+                        val idx = folderNode.children.indexOfFirst { it.folder.id == sel.folderId }
+                        if (idx >= 0) idx + 1 else 0
+                    }
+
+                    SubFolderSelection.DirectOnly -> folderNode.children.size + 1
+                }
+            }
+            AnimatedContent(
+                targetState = subSelection,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = {
+                    val fromIdx = subTabIndexOf(initialState)
+                    val toIdx = subTabIndexOf(targetState)
+                    val direction = if (toIdx >= fromIdx) 1 else -1
+                    val easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                    ((slideInHorizontally(
+                        animationSpec = tween(
+                            durationMillis = scaledMotionDuration(220, motionSpeed),
+                            easing = easing
+                        ),
+                        initialOffsetX = { fullWidth -> direction * (fullWidth / 6) }
+                    ) + fadeIn(
+                        animationSpec = tween(
+                            durationMillis = scaledMotionDuration(190, motionSpeed),
+                            easing = easing
+                        )
+                    )) togetherWith (slideOutHorizontally(
+                        animationSpec = tween(
+                            durationMillis = scaledMotionDuration(180, motionSpeed),
+                            easing = easing
+                        ),
+                        targetOffsetX = { fullWidth -> -direction * (fullWidth / 6) }
+                    ) + fadeOut(
+                        animationSpec = tween(durationMillis = scaledMotionDuration(140, motionSpeed))
+                    ))).using(SizeTransform(clip = false))
+                },
+                label = "subFolderPageTransition"
+            ) { animatedSub ->
+                val animatedNotes = remember(
+                    folderNode,
+                    animatedSub,
+                    allNoteCards,
+                    notesByFolderId
+                ) {
+                    when (animatedSub) {
+                        SubFolderSelection.All -> {
+                            val groupIds = buildSet(folderNode.children.size + 1) {
+                                add(folderNode.folder.id)
+                                folderNode.children.forEach { add(it.folder.id) }
+                            }
+                            allNoteCards.filter { it.folderId in groupIds }
+                        }
+
+                        SubFolderSelection.DirectOnly -> {
+                            notesByFolderId[folderNode.folder.id].orEmpty()
+                        }
+
+                        is SubFolderSelection.SubFolder -> {
+                            notesByFolderId[animatedSub.folderId].orEmpty()
+                        }
+                    }
+                }
+                Page(
+                    topPadding = 4.dp,
+                    notes = animatedNotes,
+                    navigateToNote = onOpenNote,
+                    selectedNotes = selectedNotes,
+                    noteItemProperties = noteItemProperties,
+                    isSelectionMode = isSelectionMode
+                )
+            }
+        }
+    } else {
+        Page(
+            topPadding = 6.dp,
+            notes = pageNotes,
+            navigateToNote = onOpenNote,
+            selectedNotes = selectedNotes,
+            noteItemProperties = noteItemProperties,
+            isSelectionMode = isSelectionMode
         )
     }
 }

@@ -78,7 +78,10 @@ import kori.composeapp.generated.resources.todo_list_title
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.NoteType
+import org.yangdai.kori.presentation.navigation.LocalCardTransitionRegistry
 import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.scaledMotionDuration
+import org.yangdai.kori.presentation.theme.scaledSpringStiffness
 
 private const val LONG_PRESS_THRESHOLD_MS = 385L
 
@@ -120,7 +123,10 @@ fun SmartCreateFab(
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val motionStyle = LocalAppConfig.current.motionStyle
+    val appConfig = LocalAppConfig.current
+    val motionStyle = appConfig.motionStyle
+    val motionSpeed = appConfig.motionSpeed
+    val cardTransitionRegistry = LocalCardTransitionRegistry.current
     val hitPaddingPx = with(density) { 8.dp.toPx() }
     val touchSlopPx = with(density) { 18.dp.toPx() }
 
@@ -132,6 +138,7 @@ fun SmartCreateFab(
     var isExpanded by remember { mutableStateOf(false) }
     var hoveredKey by remember { mutableStateOf<String?>(null) }
     var fabRootOffset by remember { mutableStateOf(Offset.Zero) }
+    var fabRootBounds by remember { mutableStateOf<Rect?>(null) }
     val bubbleRects = remember { mutableStateMapOf<String, Rect>() }
 
     val drawingLabel = stringResource(Res.string.drawing)
@@ -179,10 +186,10 @@ fun SmartCreateFab(
             // Format bubbles expanded above FAB during long-press
             AnimatedVisibility(
                 visible = isExpanded,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(140)) + scaleOut(
+                enter = fadeIn(tween(scaledMotionDuration(150, motionSpeed))),
+                exit = fadeOut(tween(scaledMotionDuration(140, motionSpeed))) + scaleOut(
                     targetScale = 0.92f,
-                    animationSpec = tween(140),
+                    animationSpec = tween(scaledMotionDuration(140, motionSpeed)),
                     transformOrigin = TransformOrigin(1f, 1f)
                 )
             ) {
@@ -207,25 +214,21 @@ fun SmartCreateFab(
                         val isHovered = hoveredKey == option.key
                         val isDefault = (option as? FabQuickOption.Note)?.noteType == latestDefaultType
                         val orderFromBottom = quickOptions.lastIndex - index
-                        val staggerMs = motionStyle.fabStaggerMillis
+                        val staggerMs = scaledMotionDuration(motionStyle.fabStaggerMillis, motionSpeed, minMillis = 8)
                         val appearProgress = remember(option.key) {
-                            Animatable(if (staggerMs > 0) 0f else 1f)
+                            Animatable(0f)
                         }
-                        LaunchedEffect(isExpanded, staggerMs) {
+                        LaunchedEffect(isExpanded, staggerMs, motionSpeed) {
                             if (isExpanded) {
-                                if (staggerMs > 0) {
-                                    appearProgress.snapTo(0f)
-                                    delay(orderFromBottom * staggerMs.toLong())
-                                    appearProgress.animateTo(
-                                        targetValue = 1f,
-                                        animationSpec = spring(
-                                            dampingRatio = motionStyle.springDampingRatio,
-                                            stiffness = 680f
-                                        )
+                                appearProgress.snapTo(0f)
+                                delay(orderFromBottom * staggerMs.toLong())
+                                appearProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = motionStyle.springDampingRatio,
+                                        stiffness = scaledSpringStiffness(680f, motionSpeed)
                                     )
-                                } else {
-                                    appearProgress.snapTo(1f)
-                                }
+                                )
                             }
                         }
 
@@ -233,7 +236,7 @@ fun SmartCreateFab(
                             targetValue = if (isHovered) 1.08f else 1f,
                             animationSpec = spring(
                                 dampingRatio = (motionStyle.springDampingRatio - 0.14f).coerceAtLeast(0.55f),
-                                stiffness = 950f
+                                stiffness = scaledSpringStiffness(950f, motionSpeed)
                             ),
                             label = "FabBubbleScale"
                         )
@@ -307,20 +310,20 @@ fun SmartCreateFab(
                 val fabScale by animateFloatAsState(
                     targetValue = when {
                         isExpanded -> 0.90f
-                        isPressed && motionStyle.cardPressScale < 0.999f -> 0.93f
+                        isPressed -> 0.93f
                         else -> 1f
                     },
                     animationSpec = spring(
                         dampingRatio = motionStyle.springDampingRatio,
-                        stiffness = 900f
+                        stiffness = scaledSpringStiffness(900f, motionSpeed)
                     ),
                     label = "SmartFabScale"
                 )
                 val plusRotation by animateFloatAsState(
-                    targetValue = if (isExpanded && motionStyle.fabStaggerMillis > 0) 45f else 0f,
+                    targetValue = if (isExpanded) 45f else 0f,
                     animationSpec = spring(
                         dampingRatio = motionStyle.springDampingRatio,
-                        stiffness = 650f
+                        stiffness = scaledSpringStiffness(650f, motionSpeed)
                     ),
                     label = "SmartFabPlusRotation"
                 )
@@ -338,6 +341,7 @@ fun SmartCreateFab(
                         }
                         .onGloballyPositioned { coords ->
                             fabRootOffset = coords.positionInRoot()
+                            fabRootBounds = coords.boundsInRoot()
                         }
                         .pointerInput(Unit) {
                             awaitEachGesture {
@@ -376,6 +380,7 @@ fun SmartCreateFab(
                                     // Completed before long-press threshold
                                     if (liftedEarly && !movedTooMuchEarly) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        fabRootBounds?.let { cardTransitionRegistry.recordOrigin(null, it) }
                                         latestOnCreateNote(latestDefaultType)
                                     }
                                     return@awaitEachGesture
@@ -401,7 +406,11 @@ fun SmartCreateFab(
                                             if (chosenOption != null) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                                 when (chosenOption) {
-                                                    is FabQuickOption.Note -> latestOnCreateNote(chosenOption.noteType)
+                                                    is FabQuickOption.Note -> {
+                                                        val originRect = bubbleRects[chosenOption.key] ?: fabRootBounds
+                                                        originRect?.let { cardTransitionRegistry.recordOrigin(null, it) }
+                                                        latestOnCreateNote(chosenOption.noteType)
+                                                    }
                                                     is FabQuickOption.Todo -> latestOnCreateTodo?.invoke()
                                                 }
                                             }

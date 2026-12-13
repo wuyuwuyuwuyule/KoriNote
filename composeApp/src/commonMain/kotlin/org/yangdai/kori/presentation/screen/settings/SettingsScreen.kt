@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.backhandler.PredictiveBackHandler
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -63,7 +64,10 @@ import org.yangdai.kori.presentation.component.dialog.DialogShape
 import org.yangdai.kori.presentation.component.setting.SettingsDetailPane
 import org.yangdai.kori.presentation.component.setting.SettingsListPane
 import org.yangdai.kori.presentation.screen.main.MainViewModel
+import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.scaledMotionDuration
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -78,8 +82,13 @@ fun SettingsScreen(mainViewModel: MainViewModel, navigateUp: () -> Unit) {
         }
     }
 
+    val appConfig = LocalAppConfig.current
+    val motionSpeed = appConfig.motionSpeed
+    val predictiveBackEnabled = appConfig.predictiveBackEnabled
+
     var isVisible by rememberSaveable { mutableStateOf(false) }
     val visibilityProgress = remember { Animatable(if (isVisible) 1f else 0f) }
+    val backProgress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         isVisible = true
         mainViewModel.consumePendingSettingsSection()?.let { sectionId ->
@@ -88,15 +97,34 @@ fun SettingsScreen(mainViewModel: MainViewModel, navigateUp: () -> Unit) {
     }
     LaunchedEffect(isVisible) {
         if (isVisible) {
-            visibilityProgress.animateTo(1f, tween(easing = LinearOutSlowInEasing))
+            visibilityProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = scaledMotionDuration(280, motionSpeed),
+                    easing = LinearOutSlowInEasing
+                )
+            )
         } else {
-            visibilityProgress.animateTo(0f)
+            val remainingFraction = (1f - backProgress.value * 0.5f).coerceIn(0.35f, 1f)
+            val exitDuration = (scaledMotionDuration(250, motionSpeed) * remainingFraction)
+                .roundToInt()
+                .coerceAtLeast(80)
+            visibilityProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = exitDuration,
+                    easing = LinearOutSlowInEasing
+                )
+            )
             navigateUp()
         }
     }
 
-    val backProgress = remember { Animatable(0f) }
-    PredictiveBackHandler(enabled = !navigator.canNavigateBack()) { progress ->
+    BackHandler(enabled = !predictiveBackEnabled && !navigator.canNavigateBack()) {
+        isVisible = false
+    }
+
+    PredictiveBackHandler(enabled = predictiveBackEnabled && !navigator.canNavigateBack()) { progress ->
         try {
             progress.collect { backEvent ->
                 backProgress.snapTo(backEvent.progress)
@@ -104,7 +132,13 @@ fun SettingsScreen(mainViewModel: MainViewModel, navigateUp: () -> Unit) {
             isVisible = false
         } catch (_: CancellationException) {
             coroutineScope.launch {
-                backProgress.animateTo(0f)
+                backProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = scaledMotionDuration(200, motionSpeed),
+                        easing = LinearOutSlowInEasing
+                    )
+                )
             }
         }
     }

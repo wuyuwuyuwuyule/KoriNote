@@ -1,7 +1,14 @@
 package org.yangdai.kori.presentation.component.main
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +61,8 @@ import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.defaultFolderColor
 import org.yangdai.kori.domain.model.FolderTreeNode
 import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.scaledMotionDuration
+import org.yangdai.kori.presentation.theme.scaledSpringStiffness
 import kotlin.math.abs
 
 private val PillPinYellow = Color(0xFFF5A623)
@@ -243,18 +253,48 @@ private fun FolderFilterPill(
     unselectedContainerColor: Color,
     onClick: () -> Unit
 ) {
-    val selectionFraction by remember(pagerState, tabIndex, fallbackSelected) {
+    val appConfig = LocalAppConfig.current
+    val motionStyle = appConfig.motionStyle
+    val motionSpeed = appConfig.motionSpeed
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val isFingerScrolling by remember(pagerState) {
+        derivedStateOf { pagerState?.isScrollInProgress == true }
+    }
+
+    val rawSelectionFraction by remember(pagerState, tabIndex, fallbackSelected) {
         derivedStateOf {
             if (pagerState == null) {
                 if (fallbackSelected) 1f else 0f
-            } else if (abs(pagerState.targetPage - pagerState.settledPage) > 1) {
-                if (pagerState.targetPage == tabIndex) 1f else 0f
-            } else {
+            } else if (pagerState.isScrollInProgress) {
                 val position = pagerState.currentPage + pagerState.currentPageOffsetFraction
                 (1f - abs(position - tabIndex)).coerceIn(0f, 1f)
+            } else {
+                if (pagerState.currentPage == tabIndex) 1f else 0f
             }
         }
     }
+
+    val animatedSelectionFraction by animateFloatAsState(
+        targetValue = rawSelectionFraction,
+        animationSpec = tween(
+            durationMillis = scaledMotionDuration(190, motionSpeed),
+            easing = FastOutSlowInEasing
+        ),
+        label = "folderPillSelection"
+    )
+
+    val selectionFraction = if (isFingerScrolling) rawSelectionFraction else animatedSelectionFraction
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.95f else 1f,
+        animationSpec = spring(
+            dampingRatio = if (isPressed) 0.88f else motionStyle.springDampingRatio,
+            stiffness = scaledSpringStiffness(if (isPressed) 1400f else 900f, motionSpeed)
+        ),
+        label = "folderPillPressScale"
+    )
 
     val containerColor = lerp(
         start = unselectedContainerColor,
@@ -272,9 +312,20 @@ private fun FolderFilterPill(
         shape = shape,
         color = containerColor,
         modifier = Modifier
+            .graphicsLayer {
+                if (pressScale != 1f) {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+            }
             .height(34.dp)
             .clip(shape)
-            .clickable(role = Role.Tab, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Tab,
+                onClick = onClick
+            )
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp),

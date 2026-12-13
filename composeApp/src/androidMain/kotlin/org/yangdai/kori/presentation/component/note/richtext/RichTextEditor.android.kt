@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.OpenableColumns
@@ -181,6 +182,8 @@ actual fun RichTextEditor(
     val webView = pooledEntry?.webView
     var isEditorReady by remember { mutableStateOf(false) }
     var isFirstPaintReady by remember { mutableStateOf(false) }
+    val mountTimeMs = remember { SystemClock.uptimeMillis() }
+    var hasStartedReveal by remember { mutableStateOf(false) }
     var clickedImageUrl by remember { mutableStateOf<String?>(null) }
     var lastSyncedHtml by remember { mutableStateOf<String?>(null) }
     var lastAppliedBgColor by remember { mutableStateOf<Int?>(null) }
@@ -271,7 +274,17 @@ actual fun RichTextEditor(
             override fun onFirstPaintReady() {
                 isFirstPaintReady = true
                 if (latestIsLoaded) {
-                    pooledEntry?.webView?.alpha = 1f
+                    val wv = pooledEntry?.webView ?: return
+                    if (!hasStartedReveal) {
+                        hasStartedReveal = true
+                        val elapsedMs = SystemClock.uptimeMillis() - mountTimeMs
+                        wv.animate().cancel()
+                        if (elapsedMs <= 90L) {
+                            wv.alpha = 1f
+                        } else {
+                            wv.animate().alpha(1f).setDuration(90L).start()
+                        }
+                    }
                 }
             }
 
@@ -431,9 +444,21 @@ actual fun RichTextEditor(
                     lastAppliedBgColor = styles.backgroundColorInt
                     wv.setBackgroundColor(styles.backgroundColorInt)
                 }
-                val targetAlpha = if (isWebViewVisible) 1f else 0f
-                if (wv.alpha != targetAlpha) {
-                    wv.alpha = targetAlpha
+                if (!isWebViewVisible) {
+                    hasStartedReveal = false
+                    if (wv.alpha != 0f) {
+                        wv.animate().cancel()
+                        wv.alpha = 0f
+                    }
+                } else if (!hasStartedReveal) {
+                    hasStartedReveal = true
+                    val elapsedMs = SystemClock.uptimeMillis() - mountTimeMs
+                    wv.animate().cancel()
+                    if (elapsedMs <= 90L) {
+                        wv.alpha = 1f
+                    } else {
+                        wv.animate().alpha(1f).setDuration(90L).start()
+                    }
                 }
             }
         )

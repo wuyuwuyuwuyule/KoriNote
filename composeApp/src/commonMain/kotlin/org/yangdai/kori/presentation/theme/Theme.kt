@@ -34,7 +34,9 @@ data class AppConfig(
     val fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     val customFontPath: String = "",
     val scrollbarHapticEnabled: Boolean = true,
-    val motionStyle: AppMotionStyle = AppMotionStyle.SILKY_DEPTH
+    val motionStyle: AppMotionStyle = AppMotionStyle.MINIMAL_ORIGINAL,
+    val motionSpeed: Float = DEFAULT_MOTION_SPEED,
+    val predictiveBackEnabled: Boolean = false
 )
 
 val LocalAppConfig = staticCompositionLocalOf { AppConfig() }
@@ -173,7 +175,9 @@ expect fun KoriTheme(
     fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     customFontPath: String = "",
     scrollbarHapticEnabled: Boolean = true,
-    motionStyle: AppMotionStyle = AppMotionStyle.SILKY_DEPTH,
+    motionStyle: AppMotionStyle = AppMotionStyle.MINIMAL_ORIGINAL,
+    motionSpeed: Float = DEFAULT_MOTION_SPEED,
+    predictiveBackEnabled: Boolean = false,
     content: @Composable () -> Unit
 )
 
@@ -187,7 +191,9 @@ fun ExpressiveTheme(
     fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     customFontPath: String = "",
     scrollbarHapticEnabled: Boolean = true,
-    motionStyle: AppMotionStyle = AppMotionStyle.SILKY_DEPTH,
+    motionStyle: AppMotionStyle = AppMotionStyle.MINIMAL_ORIGINAL,
+    motionSpeed: Float = DEFAULT_MOTION_SPEED,
+    predictiveBackEnabled: Boolean = false,
     content: @Composable () -> Unit
 ) {
     // 首帧零动画直接渲染目标颜色方案；后续切换主题时通过单 Animatable 平滑过渡
@@ -249,7 +255,9 @@ fun ExpressiveTheme(
             fontFamily = fontFamily,
             customFontPath = customFontPath,
             scrollbarHapticEnabled = scrollbarHapticEnabled,
-            motionStyle = motionStyle
+            motionStyle = motionStyle,
+            motionSpeed = sanitizeMotionSpeed(motionSpeed),
+            predictiveBackEnabled = predictiveBackEnabled
         )
     ) {
         MaterialExpressiveTheme(

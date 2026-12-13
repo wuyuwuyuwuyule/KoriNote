@@ -54,6 +54,7 @@ import org.yangdai.kori.presentation.component.main.card.NoteCardUiModel
 import org.yangdai.kori.presentation.component.main.card.NoteItem
 import org.yangdai.kori.presentation.component.main.card.NoteItemProperties
 import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.scaledMotionDuration
 
 @Composable
 fun Page(
@@ -76,7 +77,9 @@ fun Page(
         }
     }
     val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val motionStyle = LocalAppConfig.current.motionStyle
+    val appConfig = LocalAppConfig.current
+    val motionStyle = appConfig.motionStyle
+    val motionSpeed = appConfig.motionSpeed
 
     AnimatedContent(
         targetState = notes.isEmpty(),
@@ -84,10 +87,12 @@ fun Page(
         transitionSpec = {
             if (motionStyle.smoothEmptyTransition) {
                 val easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-                (fadeIn(tween(200, easing = easing)) + scaleIn(
+                val enterDur = scaledMotionDuration(200, motionSpeed)
+                val exitDur = scaledMotionDuration(140, motionSpeed)
+                (fadeIn(tween(enterDur, easing = easing)) + scaleIn(
                     initialScale = 0.97f,
-                    animationSpec = tween(200, easing = easing)
-                )) togetherWith fadeOut(tween(140))
+                    animationSpec = tween(enterDur, easing = easing)
+                )) togetherWith fadeOut(tween(exitDur))
             } else {
                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
             }

@@ -40,11 +40,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -61,8 +64,10 @@ import org.yangdai.kori.currentPlatformInfo
 import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.isDesktop
+import org.yangdai.kori.presentation.navigation.LocalCardTransitionRegistry
 import org.yangdai.kori.presentation.screen.settings.CardSize
 import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.scaledSpringStiffness
 
 private val NoteCardShape = RoundedCornerShape(16.dp)
 private val PinGoldColor = Color(0xFFF5A623)
@@ -137,6 +142,9 @@ fun NoteCard(
     val appConfig = LocalAppConfig.current
     val isDark = appConfig.darkMode
     val motionStyle = appConfig.motionStyle
+    val motionSpeed = appConfig.motionSpeed
+    val cardTransitionRegistry = LocalCardTransitionRegistry.current
+    var cardBounds by remember { mutableStateOf<Rect?>(null) }
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -149,7 +157,7 @@ fun NoteCard(
         targetValue = targetPressScale,
         animationSpec = spring(
             dampingRatio = if (isPressed) 0.88f else motionStyle.springDampingRatio,
-            stiffness = if (isPressed) 1400f else 850f
+            stiffness = scaledSpringStiffness(if (isPressed) 1400f else 850f, motionSpeed)
         ),
         label = "noteCardPressScale"
     )
@@ -202,7 +210,12 @@ fun NoteCard(
         val baseClickable = Modifier.combinedClickable(
             interactionSource = interactionSource,
             indication = LocalIndication.current,
-            onClick = { onClick?.invoke() },
+            onClick = {
+                if (!isSelectionMode) {
+                    cardBounds?.let { cardTransitionRegistry.recordOrigin(note.id, it) }
+                }
+                onClick?.invoke()
+            },
             onLongClick = { onLongClick?.invoke() }
         )
         if (currentPlatformInfo.isDesktop() && onLongClick != null) {
@@ -227,6 +240,9 @@ fun NoteCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                cardBounds = coords.boundsInRoot()
+            }
             .graphicsLayer {
                 if (pressScale != 1f) {
                     scaleX = pressScale

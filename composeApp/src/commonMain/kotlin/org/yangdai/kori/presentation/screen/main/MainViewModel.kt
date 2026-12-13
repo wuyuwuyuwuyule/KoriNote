@@ -80,6 +80,9 @@ import org.yangdai.kori.presentation.screen.settings.EditorPaneState
 import org.yangdai.kori.presentation.screen.settings.OpenNoteBackupData
 import org.yangdai.kori.presentation.screen.settings.SecurityPaneState
 import org.yangdai.kori.presentation.screen.settings.AppMotionStyle
+import org.yangdai.kori.presentation.screen.settings.AppMotionStyle.Companion.toInt
+import org.yangdai.kori.presentation.theme.DEFAULT_MOTION_SPEED
+import org.yangdai.kori.presentation.theme.sanitizeMotionSpeed
 import org.yangdai.kori.presentation.screen.settings.StylePaneState
 import org.yangdai.kori.presentation.screen.settings.SubFolderBarAnimationMode
 import org.yangdai.kori.presentation.screen.settings.TemplatePaneState
@@ -947,7 +950,12 @@ class MainViewModel(
         return noteId
     }
 
+    fun findCachedNote(noteId: String): NoteEntity? =
+        allNotes.value.firstOrNull { it.id == noteId }
+
     /*----*/
+
+    private val defaultMotionStyleInt = AppMotionStyle.MINIMAL_ORIGINAL.toInt()
 
     private val initialStylePaneState: StylePaneState = StylePaneState(
         theme = AppTheme.fromInt(dataStoreRepository.getInt(Constants.Preferences.APP_THEME, 0)),
@@ -962,7 +970,14 @@ class MainViewModel(
             dataStoreRepository.getInt(Constants.Preferences.SUB_FOLDER_BAR_ANIMATION_MODE, 0)
         ),
         motionStyle = AppMotionStyle.fromInt(
-            dataStoreRepository.getInt(Constants.Preferences.APP_MOTION_STYLE, 0)
+            dataStoreRepository.getInt(Constants.Preferences.APP_MOTION_STYLE, defaultMotionStyleInt)
+        ),
+        motionSpeed = sanitizeMotionSpeed(
+            dataStoreRepository.getFloat(Constants.Preferences.APP_MOTION_SPEED, DEFAULT_MOTION_SPEED)
+        ),
+        predictiveBackEnabled = dataStoreRepository.getBoolean(
+            Constants.Preferences.PREDICTIVE_BACK_ENABLED,
+            false
         )
     )
 
@@ -990,24 +1005,29 @@ class MainViewModel(
         combine(
             dataStoreRepository.booleanFlow(Constants.Preferences.SCROLLBAR_HAPTIC_ENABLED, true),
             dataStoreRepository.intFlow(Constants.Preferences.SUB_FOLDER_BAR_ANIMATION_MODE, 0),
-            dataStoreRepository.intFlow(Constants.Preferences.APP_MOTION_STYLE, 0)
-        ) { scrollbarHapticEnabled, subFolderBarAnimationMode, motionStyle ->
-            Triple(
-                scrollbarHapticEnabled,
-                SubFolderBarAnimationMode.fromInt(subFolderBarAnimationMode),
-                AppMotionStyle.fromInt(motionStyle)
+            dataStoreRepository.intFlow(Constants.Preferences.APP_MOTION_STYLE, defaultMotionStyleInt),
+            dataStoreRepository.floatFlow(Constants.Preferences.APP_MOTION_SPEED, DEFAULT_MOTION_SPEED),
+            dataStoreRepository.booleanFlow(Constants.Preferences.PREDICTIVE_BACK_ENABLED, false)
+        ) { scrollbarHapticEnabled, subFolderBarAnimationMode, motionStyle, motionSpeed, predictiveBackEnabled ->
+            InteractionMotionPrefs(
+                scrollbarHapticEnabled = scrollbarHapticEnabled,
+                subFolderBarAnimationMode = SubFolderBarAnimationMode.fromInt(subFolderBarAnimationMode),
+                motionStyle = AppMotionStyle.fromInt(motionStyle),
+                motionSpeed = sanitizeMotionSpeed(motionSpeed),
+                predictiveBackEnabled = predictiveBackEnabled
             )
         }
-    ) { base, fontTriple, interactionTriple ->
+    ) { base, fontTriple, interaction ->
         val (fontFamily, customFontPath, customFontName) = fontTriple
-        val (scrollbarHapticEnabled, subFolderBarAnimationMode, motionStyle) = interactionTriple
         base.copy(
             fontFamily = fontFamily,
             customFontPath = customFontPath,
             customFontName = customFontName,
-            scrollbarHapticEnabled = scrollbarHapticEnabled,
-            subFolderBarAnimationMode = subFolderBarAnimationMode,
-            motionStyle = motionStyle
+            scrollbarHapticEnabled = interaction.scrollbarHapticEnabled,
+            subFolderBarAnimationMode = interaction.subFolderBarAnimationMode,
+            motionStyle = interaction.motionStyle,
+            motionSpeed = interaction.motionSpeed,
+            predictiveBackEnabled = interaction.predictiveBackEnabled
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, initialStylePaneState)
 
@@ -1356,3 +1376,11 @@ class MainViewModel(
         }
     }
 }
+
+private data class InteractionMotionPrefs(
+    val scrollbarHapticEnabled: Boolean,
+    val subFolderBarAnimationMode: SubFolderBarAnimationMode,
+    val motionStyle: AppMotionStyle,
+    val motionSpeed: Float,
+    val predictiveBackEnabled: Boolean
+)

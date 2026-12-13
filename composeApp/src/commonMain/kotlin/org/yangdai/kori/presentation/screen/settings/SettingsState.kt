@@ -28,27 +28,36 @@ enum class SubFolderBarAnimationMode(private val value: Int) {
 enum class AppMotionStyle(
     private val value: Int,
     val transitionDurationMillis: Int,
-    val cardPressScale: Float,
-    val fabStaggerMillis: Int,
-    val springDampingRatio: Float,
-    val smoothEmptyTransition: Boolean,
-    val snackbarSpringReturn: Boolean
+    val cardPressScale: Float = 0.975f,
+    val fabStaggerMillis: Int = 26,
+    val springDampingRatio: Float = 0.76f,
+    val smoothEmptyTransition: Boolean = true,
+    val snackbarSpringReturn: Boolean = true
 ) {
-    SILKY_DEPTH(
-        value = 0,
-        transitionDurationMillis = 310,
+    MINIMAL_ORIGINAL(
+        value = 4,
+        transitionDurationMillis = 300,
         cardPressScale = 0.975f,
-        fabStaggerMillis = 28,
+        fabStaggerMillis = 26,
         springDampingRatio = 0.76f,
         smoothEmptyTransition = true,
         snackbarSpringReturn = true
     ),
-    SNAPPY_DEPTH(
-        value = 1,
-        transitionDurationMillis = 250,
-        cardPressScale = 0.965f,
-        fabStaggerMillis = 20,
-        springDampingRatio = 0.68f,
+    SILKY_DEPTH(
+        value = 0,
+        transitionDurationMillis = 320,
+        cardPressScale = 0.975f,
+        fabStaggerMillis = 26,
+        springDampingRatio = 0.76f,
+        smoothEmptyTransition = true,
+        snackbarSpringReturn = true
+    ),
+    CARD_EXPAND(
+        value = 3,
+        transitionDurationMillis = 340,
+        cardPressScale = 0.97f,
+        fabStaggerMillis = 26,
+        springDampingRatio = 0.78f,
         smoothEmptyTransition = true,
         snackbarSpringReturn = true
     ),
@@ -60,28 +69,17 @@ enum class AppMotionStyle(
         springDampingRatio = 0.80f,
         smoothEmptyTransition = true,
         snackbarSpringReturn = true
-    ),
-    ZOOM_FOCUS(
-        value = 3,
-        transitionDurationMillis = 270,
-        cardPressScale = 0.970f,
-        fabStaggerMillis = 25,
-        springDampingRatio = 0.74f,
-        smoothEmptyTransition = true,
-        snackbarSpringReturn = true
-    ),
-    MINIMAL_ORIGINAL(
-        value = 4,
-        transitionDurationMillis = 300,
-        cardPressScale = 1.0f,
-        fabStaggerMillis = 0,
-        springDampingRatio = 1.0f,
-        smoothEmptyTransition = false,
-        snackbarSpringReturn = false
     );
 
     companion object {
-        fun fromInt(value: Int) = entries.firstOrNull { it.value == value } ?: SILKY_DEPTH
+        fun fromInt(value: Int): AppMotionStyle = when (value) {
+            0, 1 -> SILKY_DEPTH
+            2 -> CLASSIC_SLIDE
+            3 -> CARD_EXPAND
+            4 -> MINIMAL_ORIGINAL
+            else -> MINIMAL_ORIGINAL
+        }
+
         fun AppMotionStyle.toInt() = value
     }
 }
@@ -97,7 +95,9 @@ data class StylePaneState(
     val customFontName: String = "",
     val scrollbarHapticEnabled: Boolean = true,
     val subFolderBarAnimationMode: SubFolderBarAnimationMode = SubFolderBarAnimationMode.FOLLOW_PAGE,
-    val motionStyle: AppMotionStyle = AppMotionStyle.SILKY_DEPTH
+    val motionStyle: AppMotionStyle = AppMotionStyle.MINIMAL_ORIGINAL,
+    val motionSpeed: Float = 1.0f,
+    val predictiveBackEnabled: Boolean = false
 )
 
 @Immutable

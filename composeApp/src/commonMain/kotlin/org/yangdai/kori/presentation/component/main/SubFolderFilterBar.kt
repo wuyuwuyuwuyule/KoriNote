@@ -1,11 +1,17 @@
 package org.yangdai.kori.presentation.component.main
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -57,6 +63,8 @@ import org.yangdai.kori.data.local.entity.defaultFolderColor
 import org.yangdai.kori.domain.model.FolderTreeNode
 import org.yangdai.kori.domain.model.SubFolderSelection
 import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.scaledMotionDuration
+import org.yangdai.kori.presentation.theme.scaledSpringStiffness
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -226,11 +234,14 @@ private fun SubFolderMiniPill(
     selectedText: Color,
     onClick: () -> Unit
 ) {
-    val motionStyle = LocalAppConfig.current.motionStyle
+    val appConfig = LocalAppConfig.current
+    val motionStyle = appConfig.motionStyle
+    val motionSpeed = appConfig.motionSpeed
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val pillColorAnimSpec = remember { tween<Color>(durationMillis = 190, easing = FastOutSlowInEasing) }
+    val pillColorDur = scaledMotionDuration(190, motionSpeed)
+    val pillColorAnimSpec = remember(pillColorDur) { tween<Color>(durationMillis = pillColorDur, easing = FastOutSlowInEasing) }
     val containerColor by animateColorAsState(
         targetValue = if (selected) selectedBg else unselectedBg,
         animationSpec = pillColorAnimSpec,
@@ -248,14 +259,14 @@ private fun SubFolderMiniPill(
     )
     val borderWidth by animateDpAsState(
         targetValue = if (selected) 1.dp else 0.75.dp,
-        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = pillColorDur, easing = FastOutSlowInEasing),
         label = "subPillBorderWidth"
     )
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed && motionStyle.cardPressScale < 0.999f) 0.94f else 1f,
+        targetValue = if (isPressed) 0.94f else 1f,
         animationSpec = spring(
             dampingRatio = if (isPressed) 0.88f else motionStyle.springDampingRatio,
-            stiffness = if (isPressed) 1400f else 900f
+            stiffness = scaledSpringStiffness(if (isPressed) 1400f else 900f, motionSpeed)
         ),
         label = "subPillPressScale"
     )
@@ -326,6 +337,11 @@ fun InteractiveSubFolderDock(
     onSelectSubFolder: (parentId: String, selection: SubFolderSelection) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val motionSpeed = LocalAppConfig.current.motionSpeed
+    val isFingerScrolling by remember(pagerState) {
+        derivedStateOf { pagerState.isScrollInProgress }
+    }
+
     val dockState by remember(pagerTabs, folderNodeById, pagerState) {
         derivedStateOf {
             if (pagerTabs.isEmpty()) {
@@ -374,8 +390,29 @@ fun InteractiveSubFolderDock(
         }
     }
 
-    val node = dockState.activeNode
-    if (node == null && dockState.expandFraction <= 0.001f) {
+    // Keep last visible subfolder node mounted while collapsing smoothly after a direct pill tap
+    var retainedNode by remember { mutableStateOf<FolderTreeNode?>(dockState.activeNode) }
+    if (dockState.activeNode != null) {
+        retainedNode = dockState.activeNode
+    }
+
+    val animatedExpandFraction by animateFloatAsState(
+        targetValue = dockState.expandFraction,
+        animationSpec = tween(
+            durationMillis = scaledMotionDuration(220, motionSpeed),
+            easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+        ),
+        label = "interactiveSubFolderDockExpand"
+    )
+
+    val effectiveExpand = if (isFingerScrolling) dockState.expandFraction else animatedExpandFraction
+    val effectiveAlpha = if (isFingerScrolling) dockState.innerAlpha else 1f
+    val displayNode = dockState.activeNode ?: retainedNode
+
+    if (displayNode == null || effectiveExpand <= 0.001f) {
+        if (dockState.activeNode == null && effectiveExpand <= 0.001f) {
+            retainedNode = null
+        }
         return
     }
 
@@ -385,7 +422,7 @@ fun InteractiveSubFolderDock(
             .clipToBounds()
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
-                val targetHeight = (placeable.height * dockState.expandFraction).roundToInt().coerceAtLeast(0)
+                val targetHeight = (placeable.height * effectiveExpand).roundToInt().coerceAtLeast(0)
                 layout(placeable.width, targetHeight) {
                     if (targetHeight > 0) {
                         placeable.placeRelative(0, 0)
@@ -393,16 +430,25 @@ fun InteractiveSubFolderDock(
                 }
             }
             .graphicsLayer {
-                alpha = dockState.expandFraction * dockState.innerAlpha
-                translationY = -(1f - dockState.expandFraction) * 8.dp.toPx()
+                alpha = (effectiveExpand * effectiveAlpha).coerceIn(0f, 1f)
+                translationY = -(1f - effectiveExpand) * 8.dp.toPx()
             }
     ) {
-        if (node != null) {
-            val selection = selectedSubFolderByParent[node.folder.id] ?: SubFolderSelection.All
+        AnimatedContent(
+            targetState = displayNode,
+            contentKey = { it.folder.id },
+            transitionSpec = {
+                val dur = scaledMotionDuration(170, motionSpeed)
+                (fadeIn(tween(dur)) togetherWith fadeOut(tween((dur * 0.7f).roundToInt().coerceAtLeast(50))))
+                    .using(SizeTransform(clip = false))
+            },
+            label = "interactiveSubFolderDockNode"
+        ) { targetNode ->
+            val selection = selectedSubFolderByParent[targetNode.folder.id] ?: SubFolderSelection.All
             SubFolderFilterBar(
-                node = node,
+                node = targetNode,
                 selection = selection,
-                onSelect = { onSelectSubFolder(node.folder.id, it) }
+                onSelect = { onSelectSubFolder(targetNode.folder.id, it) }
             )
         }
     }
