@@ -401,11 +401,11 @@ html[data-loading="true"] .ProseMirror p.is-editor-empty:first-child::before {
 }
 
 .ProseMirror > .img-node:first-child {
-  margin-top: 14px;
+  margin-top: 20px;
 }
 
 .ProseMirror .img-node + .img-node {
-  margin-top: 22px;
+  margin-top: 28px;
 }
 
 .ProseMirror .img-node.img-dragging-source {

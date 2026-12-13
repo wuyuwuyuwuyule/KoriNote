@@ -21,6 +21,7 @@ import {
   FileAttachment,
   IMAGE_SCALES,
   TrailingNode,
+  resetImageEditableLocks,
   type AttachmentItem,
   type ImageScale,
 } from './extensions'
@@ -204,9 +205,12 @@ let headingFlashTimer: number | null = null
 let stateEmitTimer: number | null = null
 let inNativeSelectionChange = false
 let lastTrDocChanged = false
+let isProgrammaticFocus = false
 let scrollTouchStartX = 0
 let scrollTouchStartY = 0
 let scrollTouchMoved = false
+let scrollTouchResetTimer: number | null = null
+let prevSelectionTrack = { nonEmpty: false, from: 0, to: 0 }
 
 // DOM refs
 const appEl = document.getElementById('app')!
@@ -376,6 +380,10 @@ function buildLayout() {
   editorScrollEl.addEventListener(
     'touchstart',
     (e) => {
+      if (scrollTouchResetTimer !== null) {
+        window.clearTimeout(scrollTouchResetTimer)
+        scrollTouchResetTimer = null
+      }
       const t = e.touches[0]
       if (!t) return
       scrollTouchStartX = t.clientX
@@ -390,11 +398,41 @@ function buildLayout() {
     (e) => {
       const t = e.touches[0]
       if (!t) return
-      if (Math.hypot(t.clientX - scrollTouchStartX, t.clientY - scrollTouchStartY) > 10) {
+      if (Math.hypot(t.clientX - scrollTouchStartX, t.clientY - scrollTouchStartY) > 20) {
         scrollTouchMoved = true
       }
     },
     { passive: true }
+  )
+
+  const scheduleResetScrollTouch = () => {
+    if (scrollTouchResetTimer !== null) {
+      window.clearTimeout(scrollTouchResetTimer)
+    }
+    scrollTouchResetTimer = window.setTimeout(() => {
+      scrollTouchResetTimer = null
+      scrollTouchMoved = false
+    }, 80)
+  }
+
+  editorScrollEl.addEventListener('touchend', scheduleResetScrollTouch, { passive: true })
+  editorScrollEl.addEventListener('touchcancel', scheduleResetScrollTouch, { passive: true })
+
+  // Prevent ProseMirror's mousedown handler from hijacking gap taps between/above images
+  // (which previously created a root-level selection across <figure> nodes or shifted layout before click)
+  editorScrollEl.addEventListener(
+    'mousedown',
+    (e) => {
+      if (isReadOnly || !editor || !editor.isEditable || scrollTouchMoved) return
+      if (document.documentElement.classList.contains('kori-img-dragging')) return
+      const target = e.target as HTMLElement | null
+      if (!target) return
+      if (findGapInsertAction(e.clientX, e.clientY, target)) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    },
+    true
   )
 
   // Handle tapping blank gaps above/between images (insert empty paragraph + open keyboard)
@@ -405,9 +443,11 @@ function buildLayout() {
     if (!target) return
     if (document.documentElement.classList.contains('kori-img-dragging')) return
 
-    if (tryInsertParagraphAtGap(e, target)) {
+    const gapAction = findGapInsertAction(e.clientX, e.clientY, target)
+    if (gapAction) {
       e.preventDefault()
       e.stopPropagation()
+      executeGapInsertAction(gapAction)
       return
     }
 
@@ -777,24 +817,40 @@ function requestSoftKeyboard() {
   window.AndroidBridge?.onRequestKeyboard?.()
 }
 
+function forceSyncCollapsedCaretToDom() {
+  if (!editor) return
+  const viewAny = editor.view as unknown as {
+    domSel?: { sync?: (force?: boolean) => void }
+  }
+  viewAny.domSel?.sync?.(true)
+}
+
 function focusEndWithoutFlicker() {
   if (!editor || isReadOnly) return
+  resetImageEditableLocks(editor)
   const savedScrollTop = editorScrollEl.scrollTop
 
-  const { state, view } = editor
-  let tr = state.tr
-  const lastNode = state.doc.lastChild
-  if (!lastNode || lastNode.type.name !== 'paragraph') {
-    const pType = state.schema.nodes.paragraph
-    if (pType) {
-      tr = tr.insert(state.doc.content.size, pType.create())
+  isProgrammaticFocus = true
+  try {
+    window.getSelection()?.removeAllRanges()
+    ;(editor.view.dom as HTMLElement).focus({ preventScroll: true })
+    const { state, view } = editor
+    let tr = state.tr
+    const lastNode = state.doc.lastChild
+    if (!lastNode || lastNode.type.name !== 'paragraph') {
+      const pType = state.schema.nodes.paragraph
+      if (pType) {
+        tr = tr.insert(state.doc.content.size, pType.create())
+      }
     }
+    const endPos = tr.doc.content.size
+    tr = tr.setSelection(TextSelection.near(tr.doc.resolve(endPos), -1))
+    view.dispatch(tr)
+    forceSyncCollapsedCaretToDom()
+  } finally {
+    isProgrammaticFocus = false
   }
-  const endPos = tr.doc.content.size
-  tr = tr.setSelection(TextSelection.near(tr.doc.resolve(endPos), -1))
-  view.dispatch(tr)
 
-  ;(view.dom as HTMLElement).focus({ preventScroll: true })
   setEditingActive(true)
   requestSoftKeyboard()
   editorScrollEl.scrollTop = savedScrollTop
@@ -805,12 +861,22 @@ function focusEndWithoutFlicker() {
 
 function focusTextPosWithoutFlicker(textPos: number) {
   if (!editor || isReadOnly) return
+  resetImageEditableLocks(editor)
   const savedScrollTop = editorScrollEl.scrollTop
-  const { state, view } = editor
-  const clamped = Math.max(0, Math.min(state.doc.content.size, textPos))
-  const tr = state.tr.setSelection(TextSelection.near(state.doc.resolve(clamped), 1))
-  view.dispatch(tr)
-  ;(view.dom as HTMLElement).focus({ preventScroll: true })
+
+  isProgrammaticFocus = true
+  try {
+    window.getSelection()?.removeAllRanges()
+    ;(editor.view.dom as HTMLElement).focus({ preventScroll: true })
+    const { state, view } = editor
+    const clamped = Math.max(0, Math.min(state.doc.content.size, textPos))
+    const tr = state.tr.setSelection(TextSelection.near(state.doc.resolve(clamped), 1))
+    view.dispatch(tr)
+    forceSyncCollapsedCaretToDom()
+  } finally {
+    isProgrammaticFocus = false
+  }
+
   setEditingActive(true)
   requestSoftKeyboard()
   editorScrollEl.scrollTop = savedScrollTop
@@ -823,12 +889,25 @@ function insertEmptyParagraphAndFocus(insertPos: number) {
   if (!editor || isReadOnly) return
   const pType = editor.state.schema.nodes.paragraph
   if (!pType) return
+  resetImageEditableLocks(editor)
   const savedScrollTop = editorScrollEl.scrollTop
-  const clampedPos = Math.max(0, Math.min(editor.state.doc.content.size, insertPos))
-  let tr = editor.state.tr.insert(clampedPos, pType.create())
-  tr = tr.setSelection(TextSelection.create(tr.doc, clampedPos + 1))
-  editor.view.dispatch(tr)
-  ;(editor.view.dom as HTMLElement).focus({ preventScroll: true })
+
+  isProgrammaticFocus = true
+  try {
+    // Clear any stale browser selection and focus BEFORE dispatch so ProseMirror owns the
+    // DOM selection during dispatch and writes a clean collapsed caret inside the new <p>,
+    // never adopting a root-level selection across adjacent <figure> images.
+    window.getSelection()?.removeAllRanges()
+    ;(editor.view.dom as HTMLElement).focus({ preventScroll: true })
+    const clampedPos = Math.max(0, Math.min(editor.state.doc.content.size, insertPos))
+    let tr = editor.state.tr.insert(clampedPos, pType.create())
+    tr = tr.setSelection(TextSelection.create(tr.doc, clampedPos + 1))
+    editor.view.dispatch(tr)
+    forceSyncCollapsedCaretToDom()
+  } finally {
+    isProgrammaticFocus = false
+  }
+
   setEditingActive(true)
   requestSoftKeyboard()
   editorScrollEl.scrollTop = savedScrollTop
@@ -841,17 +920,30 @@ function isAtomicMediaBlock(typeName: string): boolean {
   return typeName === 'image' || typeName === 'horizontalRule' || typeName === 'fileAttachment'
 }
 
+type GapInsertAction = { kind: 'insert'; pos: number } | { kind: 'focus'; pos: number }
+
+function executeGapInsertAction(action: GapInsertAction) {
+  if (action.kind === 'focus') {
+    focusTextPosWithoutFlicker(action.pos)
+  } else {
+    insertEmptyParagraphAndFocus(action.pos)
+  }
+}
+
 /**
- * When the user taps a blank vertical gap above the first image, between consecutive images
- * (or adjacent to an image), or in the empty whitespace to the right of a narrower image,
- * insert an empty paragraph there (or focus an existing empty paragraph) and open the keyboard.
+ * Detect tapping a blank vertical gap above the first image, between consecutive images
+ * (or adjacent to an image), or in the empty whitespace to the right of a narrower image.
  */
-function tryInsertParagraphAtGap(e: MouseEvent, target: HTMLElement): boolean {
-  if (!editor || isReadOnly || !editor.isEditable) return false
+function findGapInsertAction(
+  clientX: number,
+  clientY: number,
+  target: HTMLElement
+): GapInsertAction | null {
+  if (!editor || isReadOnly || !editor.isEditable) return null
   if (
     target.closest('img, .hr-node, .file-attachment-card, a, input, label, table, pre, button')
   ) {
-    return false
+    return null
   }
 
   const isContainerTarget =
@@ -860,7 +952,7 @@ function tryInsertParagraphAtGap(e: MouseEvent, target: HTMLElement): boolean {
     target === editor.view.dom ||
     target.classList.contains('img-node')
 
-  if (!isContainerTarget) return false
+  if (!isContainerTarget) return null
 
   const doc = editor.state.doc
   const blocks: Array<{
@@ -889,9 +981,9 @@ function tryInsertParagraphAtGap(e: MouseEvent, target: HTMLElement): boolean {
     offset += child.nodeSize
   }
 
-  if (blocks.length === 0) return false
-  const y = e.clientY
-  const x = e.clientX
+  if (blocks.length === 0) return null
+  const y = clientY
+  const x = clientX
 
   // Case 1: Tapped blank whitespace to the right of a narrower <img> inside its <figure>
   if (target.classList.contains('img-node')) {
@@ -900,58 +992,49 @@ function tryInsertParagraphAtGap(e: MouseEvent, target: HTMLElement): boolean {
     if (imgEl && idx >= 0) {
       const imgRect = imgEl.getBoundingClientRect()
       const block = blocks[idx]
-      if (y < imgRect.top - 2) {
+      if (y < imgRect.top) {
         if (idx === 0) {
-          insertEmptyParagraphAndFocus(0)
-          return true
+          return { kind: 'insert', pos: 0 }
         }
         const prev = blocks[idx - 1]
-        if (prev.isEmptyParagraph) {
-          focusTextPosWithoutFlicker(prev.pos + 1)
-        } else {
-          insertEmptyParagraphAndFocus(block.pos)
-        }
-        return true
+        return prev.isEmptyParagraph
+          ? { kind: 'focus', pos: prev.pos + 1 }
+          : { kind: 'insert', pos: block.pos }
       }
-      if (x > imgRect.right + 12 || y > imgRect.bottom + 2) {
+      if (x > imgRect.right + 16 || y > imgRect.bottom) {
         const next = blocks[idx + 1]
-        if (next && next.isEmptyParagraph) {
-          focusTextPosWithoutFlicker(next.pos + 1)
-        } else {
-          insertEmptyParagraphAndFocus(block.endPos)
-        }
-        return true
+        return next && next.isEmptyParagraph
+          ? { kind: 'focus', pos: next.pos + 1 }
+          : { kind: 'insert', pos: block.endPos }
       }
     }
-    return false
+    return null
   }
 
   // Case 2: Tapped above the very first block when the note starts with an image / atomic block
   if (isAtomicMediaBlock(blocks[0].typeName) && y <= blocks[0].rect.top + 4) {
-    insertEmptyParagraphAndFocus(0)
-    return true
+    return { kind: 'insert', pos: 0 }
   }
 
   // Case 3: Tapped the vertical gap between two adjacent top-level blocks where either is an image/atomic block
   for (let i = 0; i < blocks.length - 1; i++) {
     const prev = blocks[i]
     const next = blocks[i + 1]
-    if (y >= prev.rect.bottom - 2 && y <= next.rect.top + 2) {
+    if (y >= prev.rect.bottom - 5 && y <= next.rect.top + 5) {
       if (isAtomicMediaBlock(prev.typeName) || isAtomicMediaBlock(next.typeName)) {
         if (prev.isEmptyParagraph) {
-          focusTextPosWithoutFlicker(prev.pos + 1)
-        } else if (next.isEmptyParagraph) {
-          focusTextPosWithoutFlicker(next.pos + 1)
-        } else {
-          insertEmptyParagraphAndFocus(next.pos)
+          return { kind: 'focus', pos: prev.pos + 1 }
         }
-        return true
+        if (next.isEmptyParagraph) {
+          return { kind: 'focus', pos: next.pos + 1 }
+        }
+        return { kind: 'insert', pos: next.pos }
       }
       break
     }
   }
 
-  return false
+  return null
 }
 
 function syncNodeSelectionState() {
@@ -2065,6 +2148,7 @@ function setReadOnlyMode(readOnly: boolean) {
     setEditingActive(false)
   }
   editor?.setEditable(!readOnly)
+  resetImageEditableLocks(editor)
   renderAllToolbarUI()
 }
 
@@ -2465,12 +2549,50 @@ function attachScrollAndOutlineObservers() {
   }
 }
 
+function maybeAutoScrollSelectionDown() {
+  if (!isAndroidHost || !editor || !editorScrollEl) return
+  if (document.documentElement.classList.contains('kori-img-dragging')) return
+  const sel = editor.state.selection
+  if (!(sel instanceof TextSelection) || sel.empty) {
+    prevSelectionTrack = { nonEmpty: false, from: sel.from, to: sel.to }
+    return
+  }
+
+  const wasNonEmpty = prevSelectionTrack.nonEmpty
+  const prevFrom = prevSelectionTrack.from
+  const prevTo = prevSelectionTrack.to
+  prevSelectionTrack = { nonEmpty: true, from: sel.from, to: sel.to }
+
+  if (!wasNonEmpty || !inNativeSelectionChange) return
+  const extendedDown = sel.to > prevTo || (sel.from > prevFrom && sel.to === prevTo)
+  if (!extendedDown) return
+
+  const movingPos = sel.to > prevTo ? sel.to : sel.from
+  try {
+    const coords = editor.view.coordsAtPos(movingPos)
+    const scrollRect = editorScrollEl.getBoundingClientRect()
+    const effectiveBottom = Math.max(currentBottomInset, currentNavInset)
+    const visibleBottom = scrollRect.bottom - effectiveBottom - 44
+    if (coords.bottom > visibleBottom) {
+      const maxScroll = Math.max(0, editorScrollEl.scrollHeight - editorScrollEl.clientHeight)
+      if (editorScrollEl.scrollTop < maxScroll) {
+        const delta = Math.min(72, Math.max(24, Math.ceil(coords.bottom - visibleBottom + 18)))
+        editorScrollEl.scrollTop = Math.min(maxScroll, editorScrollEl.scrollTop + delta)
+      }
+    }
+  } catch {
+    // ignore transient out-of-range coords
+  }
+}
+
 function cleanupStaleImageDragDom() {
   document.documentElement.classList.remove('kori-img-dragging')
   document.querySelectorAll('.img-drag-ghost, .img-drop-indicator').forEach((el) => el.remove())
   document.querySelectorAll('.img-dragging-source').forEach((el) => {
     el.classList.remove('img-dragging-source')
   })
+  prevSelectionTrack = { nonEmpty: false, from: 0, to: 0 }
+  resetImageEditableLocks(editor)
 }
 
 function isNodeInsideNonEditable(node: Node | null, root: HTMLElement): boolean {
@@ -2491,6 +2613,16 @@ function isDomSelectionValidInsideEditor(viewDom: HTMLElement): boolean {
   if (isNodeInsideNonEditable(sel.anchorNode, viewDom)) return false
   if (isNodeInsideNonEditable(sel.focusNode, viewDom)) return false
   return true
+}
+
+function isRealTextRangeSelection(
+  browserSel: Selection | null,
+  viewDom: HTMLElement
+): boolean {
+  if (!browserSel || browserSel.isCollapsed) return false
+  if (browserSel.anchorNode === viewDom || browserSel.focusNode === viewDom) return false
+  if (!isDomSelectionValidInsideEditor(viewDom)) return false
+  return browserSel.toString().trim().length > 0
 }
 
 /**
@@ -2553,7 +2685,9 @@ function installAndroidSelectionGuard(ed: Editor) {
     const sel = view.state.selection
     const browserSel = window.getSelection()
     const isPostFocusRangeGuard =
-      Date.now() - lastEditorFocusAt < 80 && Boolean(browserSel && !browserSel.isCollapsed)
+      !isProgrammaticFocus &&
+      Date.now() - lastEditorFocusAt < 80 &&
+      isRealTextRangeSelection(browserSel, view.dom)
     if (
       (inNativeSelectionChange || isPostFocusRangeGuard) &&
       !force &&
@@ -2580,12 +2714,19 @@ function installAndroidSelectionGuard(ed: Editor) {
   }
 
   // When the user long-presses text while the editor is unfocused, Chromium focuses the editor
-  // and establishes a non-empty native selection simultaneously. Adopt that DOM selection immediately
-  // without rewriting DOM selection so ProseMirror's 20ms post-focus sync timer never collapses it.
+  // and establishes a non-empty native text selection simultaneously. Adopt that DOM selection
+  // immediately without rewriting DOM selection so ProseMirror's 20ms post-focus sync timer
+  // never collapses it. Never adopt root-level ranges across <figure> image blocks or programmatic focus.
   view.dom.addEventListener('focus', () => {
+    if (isProgrammaticFocus) return
+    if (document.documentElement.classList.contains('kori-img-dragging')) {
+      ;(view.dom as HTMLElement).blur()
+      window.AndroidBridge?.onHideKeyboard?.()
+      return
+    }
     lastEditorFocusAt = Date.now()
     const browserSel = window.getSelection()
-    if (browserSel && !browserSel.isCollapsed && isDomSelectionValidInsideEditor(view.dom)) {
+    if (isRealTextRangeSelection(browserSel, view.dom)) {
       inNativeSelectionChange = true
       lastTrDocChanged = false
       try {
@@ -2941,6 +3082,7 @@ function initEditor() {
       if (selectedImageInfo || selectedAttachmentInfo || isHrSelected) {
         setEditingActive(true)
       }
+      maybeAutoScrollSelectionDown()
       renderAllToolbarUI()
       if (
         isAndroidHost &&
@@ -3067,6 +3209,7 @@ function initEditor() {
     },
     focusEditor() {
       if (!isReadOnly) {
+        resetImageEditableLocks(editor)
         setEditingActive(true)
         editor.chain().focus('end').run()
       }

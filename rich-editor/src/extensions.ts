@@ -156,10 +156,53 @@ export const CustomHorizontalRule = HorizontalRule.extend({
  * - Long-press drag-and-reorder across document blocks with floating ghost, drop line & edge auto-scroll
  * - No accidental browser drag / horizontal swipe magnifier / long-press context menu
  */
-const IMAGE_LONG_PRESS_MS = 360
-const IMAGE_MOVE_SLOP_PX = 10
+const IMAGE_PRELOCK_MS = 220
+const IMAGE_LONG_PRESS_MS = 340
+const IMAGE_LONG_PRESS_SLOP_PX = 12
+const IMAGE_TAP_SLOP_PX = 24
 const IMAGE_EDGE_SCROLL_ZONE_PX = 68
 const IMAGE_EDGE_SCROLL_MAX_PX = 13
+
+let imageEditableLockCount = 0
+let imageEditableReleaseTimers = new Set<number>()
+
+function applyImageEditableLock(editor: { isEditable: boolean; view: { dom: Element } }) {
+  imageEditableLockCount += 1
+  const dom = editor.view.dom as HTMLElement
+  if (dom && dom.contentEditable !== 'false') {
+    dom.contentEditable = 'false'
+  }
+}
+
+function releaseImageEditableLockNow(editor: { isEditable: boolean; view: { dom: Element } }) {
+  imageEditableLockCount = Math.max(0, imageEditableLockCount - 1)
+  if (imageEditableLockCount === 0) {
+    const dom = editor.view.dom as HTMLElement
+    if (dom) {
+      dom.contentEditable = editor.isEditable ? 'true' : 'false'
+    }
+  }
+}
+
+function scheduleReleaseImageEditableLock(
+  editor: { isEditable: boolean; view: { dom: Element } },
+  delayMs = 120
+) {
+  const timerId = window.setTimeout(() => {
+    imageEditableReleaseTimers.delete(timerId)
+    releaseImageEditableLockNow(editor)
+  }, delayMs)
+  imageEditableReleaseTimers.add(timerId)
+}
+
+export function resetImageEditableLocks(editor?: { isEditable: boolean; view: { dom: Element } } | null) {
+  imageEditableReleaseTimers.forEach((id) => window.clearTimeout(id))
+  imageEditableReleaseTimers.clear()
+  imageEditableLockCount = 0
+  if (editor?.view?.dom) {
+    ;(editor.view.dom as HTMLElement).contentEditable = editor.isEditable ? 'true' : 'false'
+  }
+}
 
 export const CustomImage = Image.extend({
   draggable: false,
@@ -242,13 +285,13 @@ export const CustomImage = Image.extend({
       img.addEventListener('load', () => applySize(false))
       img.addEventListener('dragstart', (e) => e.preventDefault())
 
-      const isPointOnImage = (clientX: number, clientY: number, margin = 12): boolean => {
+      const isPointOnImage = (clientX: number, clientY: number, margin = 8): boolean => {
         const r = img.getBoundingClientRect()
         return (
           clientX >= r.left - margin &&
           clientX <= r.right + margin &&
-          clientY >= r.top - 4 &&
-          clientY <= r.bottom + 4
+          clientY >= r.top &&
+          clientY <= r.bottom
         )
       }
 
@@ -269,8 +312,13 @@ export const CustomImage = Image.extend({
       let startY = 0
       let lastTouchX = 0
       let lastTouchY = 0
-      let moved = false
+      let longPressCancelled = false
+      let dragGestureMoved = false
+      let hasMovedDuringDrag = false
+      let touchResetTimer: number | null = null
+      let preLockTimer: number | null = null
       let longPressTimer: number | null = null
+      let holdsEditableLock = false
       let isDragging = false
       let suppressClickUntil = 0
       let dragSrcPos: number | null = null
@@ -282,10 +330,34 @@ export const CustomImage = Image.extend({
       let indicatorEl: HTMLDivElement | null = null
       let autoScrollRaf: number | null = null
 
+      const clearPreLockTimer = () => {
+        if (preLockTimer !== null) {
+          window.clearTimeout(preLockTimer)
+          preLockTimer = null
+        }
+      }
+
       const clearLongPressTimer = () => {
+        clearPreLockTimer()
         if (longPressTimer !== null) {
           window.clearTimeout(longPressTimer)
           longPressTimer = null
+        }
+      }
+
+      const acquireLocalEditableLock = () => {
+        if (holdsEditableLock) return
+        holdsEditableLock = true
+        applyImageEditableLock(editor)
+      }
+
+      const releaseLocalEditableLock = (delayMs = 0) => {
+        if (!holdsEditableLock) return
+        holdsEditableLock = false
+        if (delayMs > 0) {
+          scheduleReleaseImageEditableLock(editor, delayMs)
+        } else {
+          releaseImageEditableLockNow(editor)
         }
       }
 
@@ -298,6 +370,14 @@ export const CustomImage = Image.extend({
 
       const getScrollContainer = (): HTMLElement | null => {
         return (editor.view.dom.closest('.editor-scroll') as HTMLElement | null) || null
+      }
+
+      const getVisibleBottom = (scrollRect: { bottom: number }): number => {
+        const bottomInsetRaw = parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue('--bottom-inset') || '0'
+        )
+        const safeInset = Number.isFinite(bottomInsetRaw) ? Math.max(0, bottomInsetRaw) : 0
+        return Math.min(scrollRect.bottom, window.innerHeight - safeInset)
       }
 
       const computeDropTarget = (clientY: number): { insertPos: number; indicatorY: number } => {
@@ -321,10 +401,7 @@ export const CustomImage = Image.extend({
         const scrollRect = scrollEl
           ? scrollEl.getBoundingClientRect()
           : { top: 0, bottom: window.innerHeight }
-        const bottomInsetRaw = parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue('--bottom-inset') || '0'
-        )
-        const visibleBottom = scrollRect.bottom - (Number.isFinite(bottomInsetRaw) ? bottomInsetRaw : 0)
+        const visibleBottom = getVisibleBottom(scrollRect)
 
         if (blocks.length === 0) {
           return { insertPos: 0, indicatorY: scrollRect.top + 12 }
@@ -376,12 +453,9 @@ export const CustomImage = Image.extend({
           return
         }
         const scrollEl = getScrollContainer()
-        if (scrollEl) {
+        if (scrollEl && hasMovedDuringDrag) {
           const rect = scrollEl.getBoundingClientRect()
-          const bottomInsetRaw = parseFloat(
-            getComputedStyle(document.documentElement).getPropertyValue('--bottom-inset') || '0'
-          )
-          const visibleBottom = rect.bottom - (Number.isFinite(bottomInsetRaw) ? bottomInsetRaw : 0)
+          const visibleBottom = getVisibleBottom(rect)
           let delta = 0
           if (lastTouchY < rect.top + IMAGE_EDGE_SCROLL_ZONE_PX) {
             const ratio = Math.min(
@@ -421,6 +495,7 @@ export const CustomImage = Image.extend({
           indicatorEl = null
         }
         isDragging = false
+        hasMovedDuringDrag = false
         dragSrcPos = null
         dragTargetPos = null
       }
@@ -432,13 +507,20 @@ export const CustomImage = Image.extend({
         const liveNode = editor.state.doc.nodeAt(pos)
         if (!liveNode || liveNode.type.name !== 'image') return
 
+        const scrollEl = getScrollContainer()
+        const savedScrollTop = scrollEl ? scrollEl.scrollTop : 0
+
         isDragging = true
-        suppressClickUntil = Date.now() + 600
+        hasMovedDuringDrag = false
+        suppressClickUntil = Date.now() + 650
         dragSrcPos = pos
         dragSrcNodeSize = liveNode.nodeSize
         dragTargetPos = pos
 
-        // Blur editor & dismiss soft keyboard so full viewport is visible for reordering
+        // Lock contentEditable="false" BEFORE blurring so Android Chromium's native
+        // GestureLongPress (~400ms) can never focus .ProseMirror, jump scrollTop to 0,
+        // or pop up the soft keyboard during image drag-reordering.
+        acquireLocalEditableLock()
         const dom = editor.view.dom as HTMLElement
         if (document.activeElement === dom || editor.view.hasFocus()) {
           dom.blur()
@@ -448,6 +530,10 @@ export const CustomImage = Image.extend({
 
         document.documentElement.classList.add('kori-img-dragging')
         figure.classList.add('img-dragging-source')
+
+        if (scrollEl && scrollEl.scrollTop !== savedScrollTop) {
+          scrollEl.scrollTop = savedScrollTop
+        }
 
         // Build compact GPU-composited floating thumbnail ghost
         const rect = img.getBoundingClientRect()
@@ -488,25 +574,38 @@ export const CustomImage = Image.extend({
         updateDropIndicator(lastTouchY)
 
         autoScrollRaf = window.requestAnimationFrame(runAutoScrollTick)
+        requestAnimationFrame(() => {
+          if (isDragging && !hasMovedDuringDrag && scrollEl && scrollEl.scrollTop !== savedScrollTop) {
+            scrollEl.scrollTop = savedScrollTop
+            updateDropIndicator(lastTouchY)
+          }
+        })
       }
 
       const finishImageDrag = (commit: boolean) => {
         if (!isDragging) return
+        const scrollEl = getScrollContainer()
+        const savedScrollTop = scrollEl ? scrollEl.scrollTop : 0
         const srcPos = dragSrcPos
         const targetPos = dragTargetPos
         suppressClickUntil = Date.now() + 450
         cleanupDragVisuals()
 
         if (!commit || srcPos === null || targetPos === null) {
+          releaseLocalEditableLock(120)
           return
         }
 
         const liveNode = editor.state.doc.nodeAt(srcPos)
-        if (!liveNode || liveNode.type.name !== 'image') return
+        if (!liveNode || liveNode.type.name !== 'image') {
+          releaseLocalEditableLock(120)
+          return
+        }
 
         const isSameSlot = targetPos === srcPos || targetPos === srcPos + liveNode.nodeSize
         if (isSameSlot) {
           selectImageWithoutKeyboard()
+          releaseLocalEditableLock(120)
           return
         }
 
@@ -527,7 +626,14 @@ export const CustomImage = Image.extend({
         if (document.activeElement === dom || editor.view.hasFocus()) {
           dom.blur()
         }
+        if (scrollEl) {
+          scrollEl.scrollTop = savedScrollTop
+          requestAnimationFrame(() => {
+            scrollEl.scrollTop = savedScrollTop
+          })
+        }
         window.dispatchEvent(new CustomEvent('kori:image-selected-no-kb'))
+        releaseLocalEditableLock(120)
       }
 
       // Suppress native browser long-press context menu on images in edit mode
@@ -547,12 +653,20 @@ export const CustomImage = Image.extend({
         }
       })
 
-      img.addEventListener(
+      figure.addEventListener(
         'touchstart',
         (e) => {
+          if (touchResetTimer !== null) {
+            window.clearTimeout(touchResetTimer)
+            touchResetTimer = null
+          }
           if (e.touches.length !== 1) {
             clearLongPressTimer()
-            if (isDragging) finishImageDrag(false)
+            if (isDragging) {
+              finishImageDrag(false)
+            } else {
+              releaseLocalEditableLock(0)
+            }
             return
           }
           const t = e.touches[0]
@@ -560,22 +674,42 @@ export const CustomImage = Image.extend({
           startY = t.clientY
           lastTouchX = t.clientX
           lastTouchY = t.clientY
-          moved = false
+          longPressCancelled = false
+          dragGestureMoved = false
 
           clearLongPressTimer()
-          if (editor.isEditable) {
-            longPressTimer = window.setTimeout(() => {
-              longPressTimer = null
-              if (!moved) {
-                startImageDrag()
-              }
-            }, IMAGE_LONG_PRESS_MS)
+          const hitImage = e.target === img || isPointOnImage(t.clientX, t.clientY)
+          if (!hitImage || !editor.isEditable) {
+            return
           }
+
+          // When the editor is already unfocused (keyboard closed), lock contentEditable="false"
+          // right away so neither a quick tap nor a long-press at any OS timeout can focus
+          // .ProseMirror, scroll to top, or pop up the soft keyboard.
+          // When the editor IS focused (keyboard open), defer locking until IMAGE_PRELOCK_MS
+          // so normal vertical scrolling starting on an image never dismisses the keyboard.
+          if (!editor.view.hasFocus()) {
+            acquireLocalEditableLock()
+          } else {
+            preLockTimer = window.setTimeout(() => {
+              preLockTimer = null
+              if (!longPressCancelled) {
+                acquireLocalEditableLock()
+              }
+            }, IMAGE_PRELOCK_MS)
+          }
+
+          longPressTimer = window.setTimeout(() => {
+            longPressTimer = null
+            if (!longPressCancelled) {
+              startImageDrag()
+            }
+          }, IMAGE_LONG_PRESS_MS)
         },
         { passive: true }
       )
 
-      img.addEventListener(
+      figure.addEventListener(
         'touchmove',
         (e) => {
           const t = e.touches[0]
@@ -586,20 +720,38 @@ export const CustomImage = Image.extend({
           if (isDragging) {
             e.preventDefault()
             e.stopPropagation()
+            if (!hasMovedDuringDrag && Math.hypot(t.clientX - startX, t.clientY - startY) > 10) {
+              hasMovedDuringDrag = true
+            }
             updateGhostPosition(t.clientX, t.clientY)
             updateDropIndicator(t.clientY)
             return
           }
 
-          if (Math.hypot(t.clientX - startX, t.clientY - startY) > IMAGE_MOVE_SLOP_PX) {
-            moved = true
+          const dist = Math.hypot(t.clientX - startX, t.clientY - startY)
+          if (dist > IMAGE_LONG_PRESS_SLOP_PX) {
+            longPressCancelled = true
             clearLongPressTimer()
+          }
+          if (dist > IMAGE_TAP_SLOP_PX) {
+            dragGestureMoved = true
           }
         },
         { passive: false }
       )
 
-      img.addEventListener(
+      const scheduleResetTouchGesture = () => {
+        if (touchResetTimer !== null) {
+          window.clearTimeout(touchResetTimer)
+        }
+        touchResetTimer = window.setTimeout(() => {
+          touchResetTimer = null
+          dragGestureMoved = false
+          longPressCancelled = false
+        }, 80)
+      }
+
+      figure.addEventListener(
         'touchend',
         (e) => {
           clearLongPressTimer()
@@ -607,24 +759,30 @@ export const CustomImage = Image.extend({
             e.preventDefault()
             e.stopPropagation()
             finishImageDrag(true)
+          } else {
+            releaseLocalEditableLock(120)
           }
+          scheduleResetTouchGesture()
         },
         { passive: false }
       )
 
-      img.addEventListener(
+      figure.addEventListener(
         'touchcancel',
         () => {
           clearLongPressTimer()
           if (isDragging) {
             finishImageDrag(false)
+          } else {
+            releaseLocalEditableLock(60)
           }
+          scheduleResetTouchGesture()
         },
         { passive: true }
       )
 
       figure.addEventListener('click', (e) => {
-        if (moved || Date.now() < suppressClickUntil) {
+        if (isDragging || dragGestureMoved || Date.now() < suppressClickUntil) {
           e.preventDefault()
           e.stopPropagation()
           return
@@ -668,6 +826,10 @@ export const CustomImage = Image.extend({
         },
         destroy() {
           clearLongPressTimer()
+          if (touchResetTimer !== null) {
+            window.clearTimeout(touchResetTimer)
+            touchResetTimer = null
+          }
           if (animateTimer !== null) {
             window.clearTimeout(animateTimer)
             animateTimer = null
@@ -675,6 +837,7 @@ export const CustomImage = Image.extend({
           if (isDragging) {
             cleanupDragVisuals()
           }
+          releaseLocalEditableLock(0)
         },
         stopEvent(event) {
           // Stop drag and mouse/touch-selection events inside the image wrapper so mobile

@@ -345,6 +345,9 @@ actual fun RichTextEditor(
                 val wv = pooledEntry?.webView ?: return
                 val imm = wv.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                 imm?.hideSoftInputFromWindow(wv.windowToken, 0)
+                if (wv.hasFocus()) {
+                    wv.clearFocus()
+                }
             }
 
             override fun onRequestKeyboard() {
