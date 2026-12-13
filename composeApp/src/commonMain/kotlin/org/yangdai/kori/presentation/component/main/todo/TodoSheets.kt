@@ -1,21 +1,40 @@
 package org.yangdai.kori.presentation.component.main.todo
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,9 +71,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
@@ -62,11 +84,17 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.fastRoundToInt
+import kotlinx.coroutines.launch
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.delete
 import kori.composeapp.generated.resources.pin
@@ -91,9 +119,10 @@ import kotlin.uuid.Uuid
 
 internal val TodoPinYellow = Color(0xFFF5A623)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TodoQuickAddSheet(
+    visible: Boolean,
     onDismissRequest: () -> Unit,
     onAddTodo: (
         title: String,
@@ -103,68 +132,157 @@ fun TodoQuickAddSheet(
         subTasks: List<TodoSubTask>
     ) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val haptic = LocalHapticFeedback.current
-    val titleFocusRequester = remember { FocusRequester() }
-    val today = remember { todayLocalDate() }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
 
-    var title by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var isPinned by remember { mutableStateOf(false) }
-    var dueDate by remember { mutableStateOf<LocalDate?>(null) }
-    var showNoteField by remember { mutableStateOf(false) }
-    var showSubTasksSection by remember { mutableStateOf(false) }
-    var showDatePicker by remember { mutableStateOf(false) }
-    val subTasks = remember { mutableStateListOf<TodoSubTask>() }
-    var draftSubTask by remember { mutableStateOf("") }
-
-    LaunchedEffect(Unit) {
-        runCatching { titleFocusRequester.requestFocus() }
-    }
-
-    fun submit() {
-        val trimmedTitle = title.trim()
-        if (trimmedTitle.isEmpty()) return
-        val finalSubTasks = buildList {
-            addAll(subTasks)
-            val pendingSub = draftSubTask.trim()
-            if (pendingSub.isNotEmpty()) {
-                add(TodoSubTask(id = Uuid.random().toString(), title = pendingSub, isCompleted = false))
-            }
-        }
-        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        onAddTodo(
-            trimmedTitle,
-            note.trim(),
-            isPinned,
-            dueDate?.let { formatFullIsoDate(it) },
-            finalSubTasks
-        )
+    fun dismiss() {
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
         onDismissRequest()
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-        dragHandle = {
-            Surface(
-                modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
-                shape = MaterialTheme.shapes.extraLarge
-            ) {
-                Box(Modifier.size(width = 32.dp, height = 4.dp))
-            }
-        }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp)
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Scrim backdrop (same window -> zero Dialog creation latency)
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(animationSpec = tween(durationMillis = 120)),
+            exit = fadeOut(animationSpec = tween(durationMillis = 110))
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.34f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { dismiss() }
+                    )
+            )
+        }
+
+        // Fast in-window bottom sheet synchronized with IME opening
+        AnimatedVisibility(
+            visible = visible,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(
+                animationSpec = tween(durationMillis = 165, easing = FastOutSlowInEasing),
+                initialOffsetY = { it }
+            ) + fadeIn(animationSpec = tween(durationMillis = 100)),
+            exit = slideOutVertically(
+                animationSpec = tween(durationMillis = 135, easing = FastOutSlowInEasing),
+                targetOffsetY = { it }
+            ) + fadeOut(animationSpec = tween(durationMillis = 100))
+        ) {
+            val titleFocusRequester = remember { FocusRequester() }
+            val today = remember { todayLocalDate() }
+            val dragOffsetY = remember { Animatable(0f) }
+            val dismissThresholdPx = remember(density) { with(density) { 64.dp.toPx() } }
+
+            var title by remember { mutableStateOf("") }
+            var note by remember { mutableStateOf("") }
+            var isPinned by remember { mutableStateOf(false) }
+            var dueDate by remember { mutableStateOf<LocalDate?>(null) }
+            var showNoteField by remember { mutableStateOf(false) }
+            var showSubTasksSection by remember { mutableStateOf(false) }
+            var showDatePicker by remember { mutableStateOf(false) }
+            val subTasks = remember { mutableStateListOf<TodoSubTask>() }
+            var draftSubTask by remember { mutableStateOf("") }
+
+            BackHandler(enabled = visible && !showDatePicker) {
+                dismiss()
+            }
+
+            LaunchedEffect(Unit) {
+                runCatching { titleFocusRequester.requestFocus() }
+                keyboardController?.show()
+            }
+
+            fun submit() {
+                val trimmedTitle = title.trim()
+                if (trimmedTitle.isEmpty()) return
+                val finalSubTasks = buildList {
+                    addAll(subTasks)
+                    val pendingSub = draftSubTask.trim()
+                    if (pendingSub.isNotEmpty()) {
+                        add(TodoSubTask(id = Uuid.random().toString(), title = pendingSub, isCompleted = false))
+                    }
+                }
+                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                onAddTodo(
+                    trimmedTitle,
+                    note.trim(),
+                    isPinned,
+                    dueDate?.let { formatFullIsoDate(it) },
+                    finalSubTasks
+                )
+                dismiss()
+            }
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.ime)
+                    .offset { IntOffset(0, dragOffsetY.value.fastRoundToInt().coerceAtLeast(0)) }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    ),
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = 1.dp,
+                shadowElevation = 8.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
+                ) {
+                    // Drag handle area supporting swipe-down to dismiss
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .draggable(
+                                orientation = Orientation.Vertical,
+                                state = rememberDraggableState { delta ->
+                                    scope.launch {
+                                        dragOffsetY.snapTo((dragOffsetY.value + delta).coerceAtLeast(0f))
+                                    }
+                                },
+                                onDragStopped = { velocity ->
+                                    if (dragOffsetY.value > dismissThresholdPx || velocity > 900f) {
+                                        dismiss()
+                                    } else {
+                                        scope.launch {
+                                            dragOffsetY.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(dampingRatio = 0.8f, stiffness = 700f)
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                            .padding(top = 10.dp, bottom = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            shape = MaterialTheme.shapes.extraLarge
+                        ) {
+                            Box(Modifier.size(width = 32.dp, height = 4.dp))
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 16.dp)
+                    ) {
             // Borderless fast title input
             Box(
                 modifier = Modifier
@@ -431,18 +549,21 @@ fun TodoQuickAddSheet(
                     )
                 }
             }
-        }
-    }
-
-    if (showDatePicker) {
-        TodoDueDatePickerDialog(
-            initialDate = dueDate,
-            onDismissRequest = { showDatePicker = false },
-            onDateSelected = { picked ->
-                dueDate = picked
-                showDatePicker = false
+                    }
+                }
             }
-        )
+
+            if (showDatePicker) {
+                TodoDueDatePickerDialog(
+                    initialDate = dueDate,
+                    onDismissRequest = { showDatePicker = false },
+                    onDateSelected = { picked ->
+                        dueDate = picked
+                        showDatePicker = false
+                    }
+                )
+            }
+        }
     }
 }
 

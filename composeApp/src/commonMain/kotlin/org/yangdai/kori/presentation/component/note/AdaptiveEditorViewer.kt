@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -106,25 +107,25 @@ fun ColumnScope.AdaptiveEditorViewer(
         modifier = Modifier
             .fillMaxWidth()
             .weight(1f)
+            .clipToBounds()
             .then(keyboardModifier),
         content = {
             if (viewer == null) {
                 editor(Modifier.layoutId("editor").fillMaxSize())
             } else {
                 val showEditor = !showDualPane || editorWeight > 0.1f
-                val showViewer = !showDualPane || editorWeight < 0.9f
+                val showViewer = if (showDualPane) editorWeight < 0.9f else (isReadView || pageOffset > 0.001f)
 
                 if (showEditor) {
                     editor(
                         Modifier.layoutId("editor").fillMaxSize()
-                            .visible(showDualPane || pageOffset < 0.5f)
+                            .visible(showDualPane || pageOffset < 0.99f)
                     )
                 }
 
                 if (showViewer) {
                     viewer(
                         Modifier.layoutId("viewer").fillMaxSize()
-                            .visible(showDualPane || pageOffset > 0.5f)
                     )
                 }
 

@@ -6,7 +6,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.print.PrintAttributes
 import android.print.PrintManager
-import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -25,31 +24,38 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.webkit.WebViewAssetLoader
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import org.yangdai.kori.presentation.component.dialog.ImageViewerDialog
 import org.yangdai.kori.presentation.component.note.markdown.MarkdownDefaults.Placeholders
 import org.yangdai.kori.presentation.component.note.markdown.MarkdownDefaults.createScrollToOffsetScript
-import org.yangdai.kori.presentation.component.note.markdown.MarkdownDefaults.escaped
 import org.yangdai.kori.presentation.component.note.markdown.MarkdownDefaults.processMarkdown
 import org.yangdai.kori.presentation.theme.AppConfig
 import org.yangdai.kori.presentation.util.toHexColor
 import java.io.File
-import kotlin.time.Duration.Companion.milliseconds
 
-@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+private fun encodeMarkdownHtmlForJs(html: String): String =
+    Json.encodeToString(html)
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+
+private fun escapeHtmlFallback(raw: String): String =
+    "<pre style=\"white-space:pre-wrap;word-break:break-word;\">" +
+        raw.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;") +
+        "</pre>"
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 actual fun MarkdownViewer(
@@ -61,6 +67,7 @@ actual fun MarkdownViewer(
     styles: MarkdownStyles,
     appConfig: AppConfig
 ) {
+    val context = LocalContext.current
     val template = remember(styles, appConfig) {
         HTMLTemplate
             .replace(Placeholders.TEXT_COLOR, styles.hexTextColor)
@@ -74,23 +81,21 @@ actual fun MarkdownViewer(
             .replace(Placeholders.FONT_SCALE, "${(appConfig.fontScale * 100).fastRoundToInt()}%")
     }
     var webView by remember { mutableStateOf<WebView?>(null) }
-    var wvClient by remember { mutableStateOf<WVClient?>(null) }
+    val wvClient = remember(context) { WVClient(context) }
+    val isPageLoaded by wvClient.pageLoaded.collectAsStateWithLifecycle()
     var clickedImageUrl by remember { mutableStateOf<String?>(null) }
 
     AndroidView(
         modifier = modifier,
-        factory = {
-            WebView(it).apply {
-                setBackgroundColor(Color.Transparent.toArgb())
-                setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        factory = { ctx ->
+            WebView(ctx).apply {
+                setBackgroundColor(styles.backgroundColor)
                 clipToOutline = true
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                webView = this
-                wvClient = WVClient(it)
-                webViewClient = wvClient!!
+                webViewClient = wvClient
                 isVerticalScrollBarEnabled = true
                 isHorizontalScrollBarEnabled = false
                 settings.apply {
@@ -114,18 +119,27 @@ actual fun MarkdownViewer(
                     },
                     "imageInterface"
                 )
+                webView = this
             }
         },
-        onReset = {
-            it.stopLoading()
-            it.loadUrl("about:blank")
-            it.clearHistory()
-            webView = null
+        update = { current ->
+            current.setBackgroundColor(styles.backgroundColor)
+            if (webView !== current) {
+                webView = current
+            }
+        },
+        onRelease = { current ->
+            current.stopLoading()
+            current.destroy()
+            if (webView === current) {
+                webView = null
+            }
         }
     )
 
     LaunchedEffect(webView, template) {
         val currentWebView = webView ?: return@LaunchedEffect
+        wvClient.resetLoaded()
         currentWebView.loadDataWithBaseURL(
             "https://${WebViewAssetLoader.DEFAULT_DOMAIN}/",
             template,
@@ -135,31 +149,39 @@ actual fun MarkdownViewer(
         )
     }
 
-    LaunchedEffect(wvClient?.pageLoaded?.collectAsStateWithLifecycle()?.value) {
+    LaunchedEffect(webView, isPageLoaded, template) {
         val currentWebView = webView ?: return@LaunchedEffect
-        val currentClient = wvClient ?: return@LaunchedEffect
-        if (currentClient.pageLoaded.value) {
-            snapshotFlow { textFieldState.text }
-                .debounce(200L.milliseconds)
-                .mapLatest { markdownText ->
-                    // Escape HTML content for safe injection into a JavaScript template literal
-                    processMarkdown(markdownText.toString()).escaped()
+        if (!isPageLoaded) return@LaunchedEffect
+
+        var isFirstEmission = true
+        snapshotFlow { textFieldState.text.toString() }
+            .collectLatest { markdownText ->
+                if (isFirstEmission) {
+                    isFirstEmission = false
+                } else {
+                    delay(200L)
                 }
-                .flowOn(Dispatchers.Default)
-                .collect { escapedHtml ->
-                    val script = """
+                val encodedHtmlJson = withContext(Dispatchers.Default) {
+                    val html = runCatching {
+                        processMarkdown(markdownText)
+                    }.getOrElse {
+                        escapeHtmlFallback(markdownText)
+                    }
+                    encodeMarkdownHtmlForJs(html)
+                }
+                val script = """
                     if (typeof updateMarkdownContent === 'function') {
-                        updateMarkdownContent(`$escapedHtml`);
+                        updateMarkdownContent($encodedHtmlJson);
                     } else {
                         console.error('updateMarkdownContent function not found');
                     }
                 """.trimIndent()
-                    currentWebView.evaluateJavascript(script, null)
-                }
-        }
+                currentWebView.evaluateJavascript(script, null)
+            }
     }
 
-    LaunchedEffect(firstVisibleCharPositon, webView) {
+    LaunchedEffect(firstVisibleCharPositon, webView, isPageLoaded) {
+        if (!isPageLoaded) return@LaunchedEffect
         webView?.let {
             val script = firstVisibleCharPositon.createScrollToOffsetScript()
             it.evaluateJavascript(script, null)
@@ -167,10 +189,12 @@ actual fun MarkdownViewer(
     }
 
     val activity = LocalActivity.current
-    LaunchedEffect(printTrigger.value) {
-        if (!printTrigger.value) return@LaunchedEffect
-        webView?.let { createWebPrintJob(it, activity) }
-        printTrigger.value = false
+    LaunchedEffect(printTrigger.value, webView, isPageLoaded) {
+        if (!printTrigger.value || !isPageLoaded) return@LaunchedEffect
+        webView?.let {
+            createWebPrintJob(it, activity)
+            printTrigger.value = false
+        }
     }
 
     clickedImageUrl?.let {
@@ -185,6 +209,10 @@ private class WVClient(context: Context) : WebViewClient() {
 
     private val _pageLoaded = MutableStateFlow(false)
     val pageLoaded = _pageLoaded.asStateFlow()
+
+    fun resetLoaded() {
+        _pageLoaded.value = false
+    }
 
     private val assetLoader = WebViewAssetLoader.Builder()
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))

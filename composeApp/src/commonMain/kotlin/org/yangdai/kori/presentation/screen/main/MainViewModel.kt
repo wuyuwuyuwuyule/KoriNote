@@ -217,6 +217,7 @@ class MainViewModel(
 
     private val _currentDrawerItem = MutableStateFlow<DrawerItem>(DrawerItem.AllNotes)
     val currentDrawerItem: StateFlow<DrawerItem> = _currentDrawerItem.asStateFlow()
+    private var lastNotesDrawerItem: DrawerItem = DrawerItem.AllNotes
 
     private val _selectedSubFolderByParent = MutableStateFlow<Map<String, SubFolderSelection>>(emptyMap())
     val selectedSubFolderByParent: StateFlow<Map<String, SubFolderSelection>> =
@@ -227,11 +228,16 @@ class MainViewModel(
             val parentId = item.folder.parentId
             val parent = foldersWithNoteCounts.value.firstOrNull { it.folder.id == parentId }?.folder
             if (parent != null) {
-                _currentDrawerItem.value = DrawerItem.Folder(parent)
+                val parentItem = DrawerItem.Folder(parent)
+                lastNotesDrawerItem = parentItem
+                _currentDrawerItem.value = parentItem
                 _currentFolderId.value = parent.id
                 selectSubFolder(parent.id, SubFolderSelection.SubFolder(item.folder.id))
                 return
             }
+        }
+        if (item !is DrawerItem.Todo && item !is DrawerItem.Trash) {
+            lastNotesDrawerItem = item
         }
         _currentDrawerItem.value = item
         if (item is DrawerItem.Folder) {
@@ -242,9 +248,25 @@ class MainViewModel(
     }
 
     fun selectTopFolderFromDrawer(folder: FolderEntity) {
-        _currentDrawerItem.value = DrawerItem.Folder(folder)
+        val folderItem = DrawerItem.Folder(folder)
+        lastNotesDrawerItem = folderItem
+        _currentDrawerItem.value = folderItem
         _currentFolderId.value = folder.id
         selectSubFolder(folder.id, SubFolderSelection.All)
+    }
+
+    fun returnToNotesFromTodo() {
+        val target = when (val previous = lastNotesDrawerItem) {
+            is DrawerItem.Folder -> {
+                val matched = foldersWithNoteCounts.value
+                    .firstOrNull { it.folder.id == previous.folder.id }
+                    ?.folder
+                if (matched != null) DrawerItem.Folder(matched) else DrawerItem.AllNotes
+            }
+            is DrawerItem.Todo, is DrawerItem.Trash -> DrawerItem.AllNotes
+            else -> previous
+        }
+        selectDrawerItem(target)
     }
 
     fun selectSubFolder(parentFolderId: String, selection: SubFolderSelection) {

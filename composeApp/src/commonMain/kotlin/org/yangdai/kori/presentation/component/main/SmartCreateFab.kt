@@ -80,7 +80,7 @@ import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.presentation.theme.LocalAppConfig
 
-private const val LONG_PRESS_THRESHOLD_MS = 550L
+private const val LONG_PRESS_THRESHOLD_MS = 385L
 
 private sealed interface FabQuickOption {
     val key: String
@@ -106,7 +106,7 @@ private sealed interface FabQuickOption {
 /**
  * Smart `+` FAB:
  * - Single tap: immediately creates a note using [defaultNoteType].
- * - Long press (~550ms): expands quick-create bubbles above the FAB without lifting finger;
+ * - Long press (~385ms): expands quick-create bubbles above the FAB without lifting finger;
  *   slide onto a format or To-Do bubble (highlight + haptic) and release to trigger,
  *   or release on blank area to cancel.
  */

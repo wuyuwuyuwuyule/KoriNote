@@ -369,31 +369,45 @@ val HTMLTemplate = $$"""
 
         function updateMarkdownContent(newHtml) {
             const contentElement = document.getElementById('markdown-content');
-            if (contentElement) {
-                contentElement.innerHTML = newHtml;
+            if (!contentElement) return;
+
+            contentElement.innerHTML = newHtml || '';
+
+            try {
                 handlers.processMediaItems();
+            } catch (e) {
+                console.error("Error processing media items:", e);
+            }
 
-                if (typeof Prism !== 'undefined') {
+            if (typeof Prism !== 'undefined') {
+                try {
                     Prism.highlightAllUnder(contentElement);
+                } catch (e) {
+                    console.error("Error highlighting code blocks:", e);
                 }
+            }
 
-                if (typeof mermaid !== 'undefined') {
-                    try {
-                        mermaid.run({
-                            nodes: contentElement.querySelectorAll('.mermaid')
-                        });
-                    } catch (e) {
-                        console.error("Error re-rendering Mermaid diagrams:", e);
+            if (typeof mermaid !== 'undefined') {
+                try {
+                    const mermaidNodes = contentElement.querySelectorAll('.mermaid');
+                    if (mermaidNodes.length > 0) {
+                        mermaid.run({ nodes: mermaidNodes });
                     }
+                } catch (e) {
+                    console.error("Error re-rendering Mermaid diagrams:", e);
                 }
-                
-                if (typeof renderMathInElement !== 'undefined') {
-                    const mathElements = document.querySelectorAll('span.math');
+            }
+
+            if (typeof katex !== 'undefined') {
+                try {
+                    const mathElements = contentElement.querySelectorAll('span.math');
                     mathElements.forEach(function(element) {
-                        katex.render(element.textContent, element, {
+                        katex.render(element.textContent || '', element, {
                             throwOnError: false
                         });
                     });
+                } catch (e) {
+                    console.error("Error rendering KaTeX math:", e);
                 }
             }
         }

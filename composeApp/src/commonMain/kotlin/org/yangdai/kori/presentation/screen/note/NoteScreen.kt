@@ -501,6 +501,9 @@ fun NoteScreen(
                                     },
                                     onClick = {
                                         showMoreMenu = false
+                                        if (editingState.noteType == NoteType.MARKDOWN && !isReadView) {
+                                            isReadView = true
+                                        }
                                         printTrigger.value = true
                                     }
                                 )

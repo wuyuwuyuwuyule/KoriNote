@@ -68,9 +68,12 @@ object MarkdownDefaults {
     fun String.escaped(): String =
         this.replace("\\", "\\\\") // Escape backslashes
             .replace("`", "\\`")   // Escape backticks
+            .replace("\${", "\\\${") // Escape JS template-literal interpolation
             .replace("'", "\\'")   // Escape single quotes
             .replace("\n", "\\n")  // Escape newlines
             .replace("\r", "")     // Remove carriage returns
+            .replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029")
 
     // 构建 JavaScript 脚本，并将 TARGET_OFFSET 替换为实际的偏移量
     fun Int.createScrollToOffsetScript(): String = """

@@ -350,6 +350,12 @@ fun MainScreenContent(
 
     val isNotesSection = currentDrawerItem !is DrawerItem.Trash && currentDrawerItem !is DrawerItem.Todo
 
+    BackHandler(
+        enabled = currentDrawerItem is DrawerItem.Todo && !showQuickAddTodo && editingTodo == null
+    ) {
+        viewModel.returnToNotesFromTodo()
+    }
+
     val todoDeletedMsg = stringResource(Res.string.todo_deleted_snackbar)
     val todoUndoLabel = stringResource(Res.string.todo_undo_action)
     val todoAddedMsg = stringResource(Res.string.todo_added_snackbar)
@@ -465,6 +471,7 @@ fun MainScreenContent(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             AnimatedContent(
@@ -857,12 +864,18 @@ fun MainScreenContent(
             }
         },
         snackbarHost = {
-            SnackbarHost(hostState) { snackbarData ->
+            SnackbarHost(
+                hostState = hostState,
+                modifier = Modifier
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(bottom = 86.dp)
+            ) { snackbarData ->
                 val motionStyle = LocalAppConfig.current.motionStyle
                 val offsetY = remember(snackbarData) { Animatable(0f) }
                 Snackbar(
                     snackbarData,
                     modifier = Modifier
+                        .padding(horizontal = 12.dp)
                         .offset { IntOffset(0, offsetY.value.fastRoundToInt()) }
                         .pointerInput(motionStyle) {
                             detectVerticalDragGestures(
@@ -1345,7 +1358,7 @@ fun MainScreenContent(
                 }
             }
 
-            // Smart `+` FAB for notes: tap = default format, long-press ~0.55s + slide = choose format or quick-add To-Do
+            // Smart `+` FAB for notes: tap = default format, long-press ~0.38s + slide = choose format or quick-add To-Do
             SmartCreateFab(
                 visible = isNotesSection && !isSelectionMode,
                 defaultNoteType = editorPaneState.defaultNoteType,
@@ -1396,32 +1409,32 @@ fun MainScreenContent(
         }
     }
 
-    if (showQuickAddTodo) {
-        TodoQuickAddSheet(
-            onDismissRequest = { showQuickAddTodo = false },
-            onAddTodo = { title, note, isPinned, dueDate, subTasks ->
-                viewModel.addTodo(
-                    title = title,
-                    note = note,
-                    isPinned = isPinned,
-                    dueDate = dueDate,
-                    subTasks = subTasks
-                )
-                if (currentDrawerItem !is DrawerItem.Todo) {
-                    scope.launch {
-                        hostState.currentSnackbarData?.dismiss()
-                        val result = hostState.showSnackbar(
-                            message = todoAddedMsg,
-                            actionLabel = todoViewLabel,
-                            duration = SnackbarDuration.Short
-                        )
-                        if (result == SnackbarResult.ActionPerformed) {
-                            onSelectDrawerItem(DrawerItem.Todo)
-                        }
+    TodoQuickAddSheet(
+        visible = showQuickAddTodo,
+        onDismissRequest = { showQuickAddTodo = false },
+        onAddTodo = { title, note, isPinned, dueDate, subTasks ->
+            viewModel.addTodo(
+                title = title,
+                note = note,
+                isPinned = isPinned,
+                dueDate = dueDate,
+                subTasks = subTasks
+            )
+            if (currentDrawerItem !is DrawerItem.Todo) {
+                scope.launch {
+                    hostState.currentSnackbarData?.dismiss()
+                    val result = hostState.showSnackbar(
+                        message = todoAddedMsg,
+                        actionLabel = todoViewLabel,
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        onSelectDrawerItem(DrawerItem.Todo)
                     }
                 }
             }
-        )
+        }
+    )
     }
 
     editingTodo?.let { targetTodo ->
