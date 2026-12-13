@@ -35,8 +35,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -56,12 +59,48 @@ import org.yangdai.kori.presentation.component.main.card.NoteItemProperties
 import org.yangdai.kori.presentation.theme.LocalAppConfig
 import org.yangdai.kori.presentation.theme.scaledMotionDuration
 
+@Immutable
+data class ImmutableList<out T>(
+    val items: List<T> = emptyList()
+) : List<T> by items
+
+@Stable
+class NoteSelectionState {
+    private val _selectedIds = mutableStateSetOf<String>()
+
+    val isSelectionMode: Boolean by derivedStateOf { _selectedIds.isNotEmpty() }
+    val selectedCount: Int get() = _selectedIds.size
+
+    fun isSelected(noteId: String): Boolean = noteId in _selectedIds
+
+    fun toggle(noteId: String) {
+        if (!_selectedIds.remove(noteId)) {
+            _selectedIds.add(noteId)
+        }
+    }
+
+    fun select(noteId: String) {
+        _selectedIds.add(noteId)
+    }
+
+    fun clear() {
+        if (_selectedIds.isNotEmpty()) {
+            _selectedIds.clear()
+        }
+    }
+
+    fun snapshot(): Set<String> = _selectedIds.toSet()
+
+    fun allIn(ids: Set<String>): Boolean =
+        _selectedIds.isNotEmpty() && _selectedIds.all { it in ids }
+}
+
 @Composable
 fun Page(
-    notes: List<NoteCardUiModel>,
+    notes: ImmutableList<NoteCardUiModel>,
     noteItemProperties: NoteItemProperties,
     isSelectionMode: Boolean,
-    selectedNotes: MutableSet<String>,
+    selectionState: NoteSelectionState,
     modifier: Modifier = Modifier,
     topPadding: Dp = 12.dp,
     keyword: String = "",
@@ -139,7 +178,7 @@ fun Page(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(
-                        notes,
+                        notes.items,
                         key = { "${it.id}_${if (it.isPinned) 1 else 0}" },
                         contentType = { it.noteType }
                     ) { note ->
@@ -147,16 +186,12 @@ fun Page(
                             keyword = keyword,
                             note = note,
                             noteItemProperties = noteItemProperties,
-                            isSelected = selectedNotes.contains(note.id),
+                            isSelected = selectionState.isSelected(note.id),
                             isSelectionMode = isSelectionMode,
                             onClick = {
-                                if (isSelectionMode) {
+                                if (selectionState.isSelectionMode) {
                                     // 在多选模式下，点击切换选中状态
-                                    if (selectedNotes.contains(note.id)) {
-                                        selectedNotes.remove(note.id)
-                                    } else {
-                                        selectedNotes.add(note.id)
-                                    }
+                                    selectionState.toggle(note.id)
                                 } else {
                                     // 正常导航到笔记详情
                                     navigateToNote(note.id)
@@ -164,8 +199,8 @@ fun Page(
                             },
                             onLongClick = {
                                 // 长按进入多选模式
-                                if (!isSelectionMode) {
-                                    selectedNotes.add(note.id)
+                                if (!selectionState.isSelectionMode) {
+                                    selectionState.select(note.id)
                                 }
                             }
                         )

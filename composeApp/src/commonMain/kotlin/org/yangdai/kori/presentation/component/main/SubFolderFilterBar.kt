@@ -342,27 +342,29 @@ fun InteractiveSubFolderDock(
     modifier: Modifier = Modifier
 ) {
     val motionSpeed = LocalAppConfig.current.motionSpeed
-    val isFingerScrolling by remember(pagerState) {
-        derivedStateOf { pagerState.isScrollInProgress }
-    }
+    val latestPagerTabs by rememberUpdatedState(pagerTabs)
+    val latestFolderNodeById by rememberUpdatedState(folderNodeById)
+    val latestMotionSpeed by rememberUpdatedState(motionSpeed)
 
-    val dockState by remember(pagerTabs, folderNodeById, pagerState) {
-        derivedStateOf {
-            if (pagerTabs.isEmpty()) {
+    val computeDockState: () -> InteractiveDockState = remember(pagerState) {
+        {
+            val tabs = latestPagerTabs
+            val nodeMap = latestFolderNodeById
+            if (tabs.isEmpty()) {
                 InteractiveDockState(0f, null, 0f)
             } else {
-                val maxIdx = pagerTabs.lastIndex.coerceAtLeast(0)
+                val maxIdx = tabs.lastIndex.coerceAtLeast(0)
                 val progress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                     .coerceIn(0f, maxIdx.toFloat())
                 val leftIdx = floor(progress).toInt().coerceIn(0, maxIdx)
                 val rightIdx = ceil(progress).toInt().coerceIn(0, maxIdx)
                 val t = (progress - leftIdx).coerceIn(0f, 1f)
 
-                val leftNode = (pagerTabs.getOrNull(leftIdx) as? DrawerItem.Folder)
-                    ?.let { folderNodeById[it.folder.id] }
+                val leftNode = (tabs.getOrNull(leftIdx) as? DrawerItem.Folder)
+                    ?.let { nodeMap[it.folder.id] }
                     ?.takeIf { it.hasChildren }
-                val rightNode = (pagerTabs.getOrNull(rightIdx) as? DrawerItem.Folder)
-                    ?.let { folderNodeById[it.folder.id] }
+                val rightNode = (tabs.getOrNull(rightIdx) as? DrawerItem.Folder)
+                    ?.let { nodeMap[it.folder.id] }
                     ?.takeIf { it.hasChildren }
 
                 val leftHas = if (leftNode != null) 1f else 0f
@@ -394,20 +396,22 @@ fun InteractiveSubFolderDock(
         }
     }
 
-    val latestMotionSpeed by rememberUpdatedState(motionSpeed)
-    val latestDockState by rememberUpdatedState(dockState)
-
-    // Keep last visible subfolder node mounted while collapsing smoothly after a direct pill tap
-    var retainedNode by remember { mutableStateOf<FolderTreeNode?>(dockState.activeNode) }
-    if (dockState.activeNode != null) {
-        retainedNode = dockState.activeNode
+    // Only triggers recomposition when the active subfolder-bearing parent folder changes.
+    val activeDockNode by remember(pagerState) {
+        derivedStateOf { computeDockState().activeNode }
     }
 
-    val expandAnimatable = remember(pagerState) { Animatable(dockState.expandFraction) }
+    // Keep last visible subfolder node mounted while collapsing smoothly after a direct pill tap
+    var retainedNode by remember { mutableStateOf<FolderTreeNode?>(activeDockNode) }
+    if (activeDockNode != null) {
+        retainedNode = activeDockNode
+    }
+
+    val expandAnimatable = remember(pagerState) { Animatable(computeDockState().expandFraction) }
 
     LaunchedEffect(pagerState) {
         snapshotFlow {
-            Pair(pagerState.isScrollInProgress, latestDockState.expandFraction)
+            Pair(pagerState.isScrollInProgress, computeDockState().expandFraction)
         }
             .distinctUntilChanged()
             .collectLatest { (isScrolling, target) ->
@@ -427,12 +431,13 @@ fun InteractiveSubFolderDock(
             }
     }
 
-    val effectiveExpand = expandAnimatable.value
-    val effectiveAlpha = if (isFingerScrolling) dockState.innerAlpha else 1f
-    val displayNode = dockState.activeNode ?: retainedNode
+    val isVisible by remember(expandAnimatable) {
+        derivedStateOf { expandAnimatable.value > 0.001f }
+    }
+    val displayNode = activeDockNode ?: retainedNode
 
-    if (displayNode == null || effectiveExpand <= 0.001f) {
-        if (dockState.activeNode == null && effectiveExpand <= 0.001f) {
+    if (displayNode == null || !isVisible) {
+        if (activeDockNode == null && !isVisible) {
             retainedNode = null
         }
         return
@@ -444,7 +449,8 @@ fun InteractiveSubFolderDock(
             .clipToBounds()
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
-                val targetHeight = (placeable.height * effectiveExpand).roundToInt().coerceAtLeast(0)
+                val expand = expandAnimatable.value
+                val targetHeight = (placeable.height * expand).roundToInt().coerceAtLeast(0)
                 layout(placeable.width, targetHeight) {
                     if (targetHeight > 0) {
                         placeable.placeRelative(0, 0)
@@ -452,8 +458,10 @@ fun InteractiveSubFolderDock(
                 }
             }
             .graphicsLayer {
-                alpha = (effectiveExpand * effectiveAlpha).coerceIn(0f, 1f)
-                translationY = -(1f - effectiveExpand) * 8.dp.toPx()
+                val expand = expandAnimatable.value
+                val innerAlpha = if (pagerState.isScrollInProgress) computeDockState().innerAlpha else 1f
+                alpha = (expand * innerAlpha).coerceIn(0f, 1f)
+                translationY = -(1f - expand) * 8.dp.toPx()
             }
     ) {
         AnimatedContent(

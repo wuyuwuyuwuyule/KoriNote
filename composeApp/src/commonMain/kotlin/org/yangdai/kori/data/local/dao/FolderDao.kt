@@ -1,5 +1,6 @@
 package org.yangdai.kori.data.local.dao
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Embedded
@@ -160,6 +161,7 @@ interface FolderDao {
     /**
      * 表示文件夹及其包含的笔记数量的数据类
      */
+    @Immutable
     data class FolderWithNoteCount(
         @Embedded val folder: FolderEntity,
         val noteCount: Int

@@ -1,5 +1,6 @@
 package org.yangdai.kori.data.local.entity
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
@@ -14,6 +15,7 @@ import org.yangdai.kori.presentation.theme.Red
 import org.yangdai.kori.presentation.theme.Yellow
 import kotlin.time.Clock
 
+@Immutable
 @Serializable
 @Entity(
     tableName = "folders",

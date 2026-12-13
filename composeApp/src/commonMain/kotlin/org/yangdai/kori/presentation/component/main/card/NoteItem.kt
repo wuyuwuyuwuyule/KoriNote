@@ -1,17 +1,15 @@
 package org.yangdai.kori.presentation.component.main.card
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,22 +32,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp as lerpDp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.drawing
 import kori.composeapp.generated.resources.image_note
@@ -70,8 +74,6 @@ import org.yangdai.kori.presentation.theme.scaledSpringStiffness
 private val NoteCardShape = RoundedCornerShape(16.dp)
 private val PinGoldColor = Color(0xFFF5A623)
 private val SelectionFloatAnimSpec = tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
-private val SelectionColorAnimSpec = tween<Color>(durationMillis = 200, easing = FastOutSlowInEasing)
-private val SelectionDpAnimSpec = tween<Dp>(durationMillis = 200, easing = FastOutSlowInEasing)
 
 @Immutable
 data class NoteItemProperties(
@@ -91,20 +93,29 @@ fun LazyStaggeredGridItemScope.NoteItem(
     onLongClick: () -> Unit
 ) {
     val motionSpeed = LocalAppConfig.current.motionSpeed
+    val fadeInSpec = remember(motionSpeed) {
+        tween<Float>(
+            durationMillis = scaledMotionDuration(220, motionSpeed),
+            easing = FastOutSlowInEasing
+        )
+    }
+    val placementSpec = remember(motionSpeed) {
+        spring<IntOffset>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = scaledSpringStiffness(480f, motionSpeed)
+        )
+    }
+    val fadeOutSpec = remember(motionSpeed) {
+        tween<Float>(
+            durationMillis = scaledMotionDuration(160, motionSpeed),
+            easing = FastOutSlowInEasing
+        )
+    }
     NoteCard(
         modifier = Modifier.animateItem(
-            fadeInSpec = tween(
-                durationMillis = scaledMotionDuration(220, motionSpeed),
-                easing = FastOutSlowInEasing
-            ),
-            placementSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = scaledSpringStiffness(480f, motionSpeed)
-            ),
-            fadeOutSpec = tween(
-                durationMillis = scaledMotionDuration(160, motionSpeed),
-                easing = FastOutSlowInEasing
-            )
+            fadeInSpec = fadeInSpec,
+            placementSpec = placementSpec,
+            fadeOutSpec = fadeOutSpec
         ),
         keyword = keyword,
         note = note,
@@ -156,31 +167,98 @@ fun NoteCard(
     val motionStyle = appConfig.motionStyle
     val motionSpeed = appConfig.motionSpeed
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val targetPressScale = if (isPressed && (onClick != null || onLongClick != null)) {
-        motionStyle.cardPressScale
-    } else {
-        1f
+    val isInteractive = onClick != null || onLongClick != null
+    val interactionSource = remember(isInteractive) {
+        if (isInteractive) MutableInteractionSource() else null
     }
-    val pressScale by animateFloatAsState(
-        targetValue = targetPressScale,
-        animationSpec = spring(
-            dampingRatio = if (isPressed) 0.88f else motionStyle.springDampingRatio,
-            stiffness = scaledSpringStiffness(if (isPressed) 1400f else 850f, motionSpeed)
-        ),
-        label = "noteCardPressScale"
-    )
+    val pressScaleAnim = remember(isInteractive) {
+        if (isInteractive) Animatable(1f) else null
+    }
+    val latestMotionStyle by rememberUpdatedState(motionStyle)
+    val latestMotionSpeed by rememberUpdatedState(motionSpeed)
 
-    val selectionProgress by animateFloatAsState(
-        targetValue = if (isSelectionMode) 1f else 0f,
-        animationSpec = SelectionFloatAnimSpec,
-        label = "noteSelectionProgress"
-    )
-    // Preserve last checked state during exit fade-out so the selected card doesn't flash-uncheck mid-animation
-    var displayChecked by remember { mutableStateOf(isSelected) }
-    if (isSelectionMode) {
-        displayChecked = isSelected
+    if (interactionSource != null && pressScaleAnim != null) {
+        LaunchedEffect(interactionSource, pressScaleAnim) {
+            var activePresses = 0
+            var isCurrentlyPressed = false
+            var animJob: Job? = null
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> activePresses++
+                    is PressInteraction.Release, is PressInteraction.Cancel -> {
+                        activePresses = (activePresses - 1).coerceAtLeast(0)
+                    }
+                }
+                val nowPressed = activePresses > 0
+                if (nowPressed != isCurrentlyPressed) {
+                    isCurrentlyPressed = nowPressed
+                    val style = latestMotionStyle
+                    val speed = latestMotionSpeed
+                    val target = if (nowPressed) style.cardPressScale else 1f
+                    animJob?.cancel()
+                    if (pressScaleAnim.value != target || pressScaleAnim.isRunning) {
+                        animJob = launch {
+                            pressScaleAnim.animateTo(
+                                targetValue = target,
+                                animationSpec = spring(
+                                    dampingRatio = if (nowPressed) 0.88f else style.springDampingRatio,
+                                    stiffness = scaledSpringStiffness(if (nowPressed) 1400f else 850f, speed)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Lazy selection animation state: zero Animatable/LaunchedEffect allocation on idle cards during scrolling.
+    // Activates automatically when entering/exiting multi-select so checkbox & highlight/border transitions remain smooth.
+    val initialInSelectionMode = remember { isSelectionMode }
+    val initialIsSelected = remember { isSelected }
+    var selectionAnimActivated by remember { mutableStateOf(initialInSelectionMode || initialIsSelected) }
+    if ((isSelectionMode || isSelected) && !selectionAnimActivated) {
+        selectionAnimActivated = true
+    }
+
+    val selectionProgress: Float
+    val selectedProgress: Float
+    val displayChecked: Boolean
+    if (selectionAnimActivated) {
+        val selectionAnim = remember { Animatable(if (initialInSelectionMode) 1f else 0f) }
+        val selectedAnim = remember { Animatable(if (initialIsSelected) 1f else 0f) }
+        // Preserve last checked state during exit fade-out so the selected card doesn't flash-uncheck mid-animation
+        var retainedChecked by remember { mutableStateOf(isSelected) }
+        if (isSelectionMode) {
+            retainedChecked = isSelected
+        }
+
+        LaunchedEffect(isSelectionMode) {
+            val target = if (isSelectionMode) 1f else 0f
+            if (selectionAnim.value != target) {
+                selectionAnim.animateTo(
+                    targetValue = target,
+                    animationSpec = SelectionFloatAnimSpec
+                )
+            }
+        }
+        LaunchedEffect(isSelected) {
+            val target = if (isSelected) 1f else 0f
+            if (selectedAnim.value != target) {
+                selectedAnim.animateTo(
+                    targetValue = target,
+                    animationSpec = SelectionFloatAnimSpec
+                )
+            }
+        }
+
+        selectionProgress = selectionAnim.value
+        selectedProgress = selectedAnim.value
+        displayChecked = retainedChecked
+    } else {
+        selectionProgress = 0f
+        selectedProgress = 0f
+        displayChecked = false
     }
 
     val baseCardContainerColor = if (isDark) {
@@ -188,20 +266,14 @@ fun NoteCard(
     } else {
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
-    val targetContainerColor = when {
-        isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        else -> baseCardContainerColor
+    val selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    val defaultBorderColor = if (isDark) {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    } else {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0f)
     }
-    val targetBorderColor = when {
-        isSelected -> MaterialTheme.colorScheme.primary
-        isDark -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-        else -> Color.Transparent
-    }
-    val targetBorderWidth = when {
-        isSelected -> 1.5.dp
-        isDark -> 0.5.dp
-        else -> 0.dp
-    }
+    val selectedBorderColor = MaterialTheme.colorScheme.primary
+    val defaultBorderWidth = if (isDark) 0.5.dp else 0.dp
 
     val displayTitle = when {
         note.resolvedTitle.isNotBlank() -> note.resolvedTitle
@@ -232,24 +304,24 @@ fun NoteCard(
         note.noteType != NoteType.Drawing &&
         note.resolvedPreview.isNotBlank()
 
-    val containerColor by animateColorAsState(
-        targetValue = targetContainerColor,
-        animationSpec = SelectionColorAnimSpec,
-        label = "noteContainerColor"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = targetBorderColor,
-        animationSpec = SelectionColorAnimSpec,
-        label = "noteBorderColor"
-    )
-    val borderWidth by animateDpAsState(
-        targetValue = targetBorderWidth,
-        animationSpec = SelectionDpAnimSpec,
-        label = "noteBorderWidth"
-    )
+    val containerColor = when {
+        selectedProgress <= 0.001f -> baseCardContainerColor
+        selectedProgress >= 0.999f -> selectedContainerColor
+        else -> lerp(baseCardContainerColor, selectedContainerColor, selectedProgress)
+    }
+    val borderColor = when {
+        selectedProgress <= 0.001f -> defaultBorderColor
+        selectedProgress >= 0.999f -> selectedBorderColor
+        else -> lerp(defaultBorderColor, selectedBorderColor, selectedProgress)
+    }
+    val borderWidth = when {
+        selectedProgress <= 0.001f -> defaultBorderWidth
+        selectedProgress >= 0.999f -> 1.5.dp
+        else -> lerpDp(defaultBorderWidth, 1.5.dp, selectedProgress)
+    }
     val border = if (borderWidth > 0.05.dp) BorderStroke(borderWidth, borderColor) else null
 
-    val interactiveModifier = if (onClick != null || onLongClick != null) {
+    val interactiveModifier = if (interactionSource != null) {
         val baseClickable = Modifier.combinedClickable(
             interactionSource = interactionSource,
             indication = LocalIndication.current,
@@ -275,15 +347,20 @@ fun NoteCard(
         Modifier
     }
 
-    Card(
-        modifier = modifier
+    val cardModifier = if (pressScaleAnim != null) {
+        modifier
             .fillMaxWidth()
             .graphicsLayer {
-                if (pressScale != 1f) {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                }
-            },
+                val scale = pressScaleAnim.value
+                scaleX = scale
+                scaleY = scale
+            }
+    } else {
+        modifier.fillMaxWidth()
+    }
+
+    Card(
+        modifier = cardModifier,
         shape = NoteCardShape,
         colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -366,7 +443,9 @@ fun NoteCard(
                                         buildHighlightedAnnotatedString(note.resolvedPreview, keyword, highlightColor)
                                     }
                                 } else {
-                                    buildMarkdownAnnotatedString(note.rawFormattedLines)
+                                    remember(note.rawFormattedLines) {
+                                        buildMarkdownAnnotatedString(note.rawFormattedLines)
+                                    }
                                 }
                             }
 
@@ -376,7 +455,9 @@ fun NoteCard(
                                         buildHighlightedAnnotatedString(note.resolvedPreview, keyword, highlightColor)
                                     }
                                 } else {
-                                    buildTodoAnnotatedString(note.rawFormattedLines)
+                                    remember(note.rawFormattedLines) {
+                                        buildTodoAnnotatedString(note.rawFormattedLines)
+                                    }
                                 }
                             }
 

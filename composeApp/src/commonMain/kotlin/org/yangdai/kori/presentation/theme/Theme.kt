@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,7 @@ import org.yangdai.kori.presentation.screen.settings.AppMotionStyle
 // 色彩过渡动画时长常量（毫秒）
 private const val COLOR_ANIMATION_DURATION = 500
 
+@Immutable
 data class AppConfig(
     val darkMode: Boolean = false,
     val amoledMode: Boolean = false,

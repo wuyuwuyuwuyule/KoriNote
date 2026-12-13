@@ -1,5 +1,6 @@
 package org.yangdai.kori.data.local.entity
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -8,6 +9,7 @@ import androidx.room.PrimaryKey
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
 
+@Immutable
 @Serializable
 @Entity(
     tableName = "notes",

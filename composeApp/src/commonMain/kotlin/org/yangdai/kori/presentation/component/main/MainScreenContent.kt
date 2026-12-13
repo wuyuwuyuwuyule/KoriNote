@@ -97,7 +97,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -209,6 +208,9 @@ private data class FolderTapTransition(
 )
 
 private class LastNotesDrawerItemHolder(var item: DrawerItem = DrawerItem.AllNotes)
+
+private val NoOpSelectSubFolder: (String, SubFolderSelection) -> Unit = { _, _ -> }
+private val NoOpOpenNote: (String) -> Unit = {}
 
 data class Digit(val digitChar: Char, val fullNumber: Int, val place: Int) {
     override fun equals(other: Any?): Boolean {
@@ -344,10 +346,10 @@ fun MainScreenContent(
     var showSortSheet by remember { mutableStateOf(false) }
     var showDateFilterSheet by remember { mutableStateOf(false) }
     var showFoldersDialog by remember { mutableStateOf(false) }
-    val selectedNotes = remember { mutableStateSetOf<String>() }
-    val isSelectionMode by remember { derivedStateOf { selectedNotes.isNotEmpty() } }
+    val selectionState = remember { NoteSelectionState() }
+    val isSelectionMode = selectionState.isSelectionMode
     val dateFilter by viewModel.dateFilter.collectAsStateWithLifecycle()
-    BackHandler(enabled = isSelectionMode) { selectedNotes.clear() }
+    BackHandler(enabled = isSelectionMode) { selectionState.clear() }
 
     val isWideScreen = rememberIsScreenWidthExpanded()
     val textFieldState = rememberTextFieldState()
@@ -396,13 +398,20 @@ fun MainScreenContent(
     val motionStyle = appConfig.motionStyle
     val motionSpeed = appConfig.motionSpeed
 
-    val openNoteById: (String) -> Unit = { noteId ->
-        val cached = viewModel.findCachedNote(noteId)
-        NoteLaunchCache.prime(cached)
-        if (cached != null) {
-            navigateToScreen(Screen.Note(id = noteId, noteType = cached.noteType.ordinal))
-        } else {
-            navigateToScreen(Screen.Note(id = noteId))
+    val openNoteById: (String) -> Unit = remember(viewModel, navigateToScreen) {
+        { noteId ->
+            val cached = viewModel.findCachedNote(noteId)
+            NoteLaunchCache.prime(cached)
+            if (cached != null) {
+                navigateToScreen(Screen.Note(id = noteId, noteType = cached.noteType.ordinal))
+            } else {
+                navigateToScreen(Screen.Note(id = noteId))
+            }
+        }
+    }
+    val onSelectSubFolder: (String, SubFolderSelection) -> Unit = remember(viewModel) {
+        { parentId, selection ->
+            viewModel.selectSubFolder(parentId, selection)
         }
     }
 
@@ -521,7 +530,7 @@ fun MainScreenContent(
     }
 
     LaunchedEffect(currentDrawerItem) {
-        selectedNotes.clear()
+        selectionState.clear()
         isDraggingTodo = false
         if (textFieldState.text.isNotEmpty() || viewModel.dateFilter.value != null) {
             textFieldState.clearText()
@@ -613,8 +622,9 @@ fun MainScreenContent(
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                selectedNotes.size.toString()
-                                    .mapIndexed { index, c -> Digit(c, selectedNotes.size, index) }
+                                val selectedCount = selectionState.selectedCount
+                                selectedCount.toString()
+                                    .mapIndexed { index, c -> Digit(c, selectedCount, index) }
                                     .forEach { digit ->
                                         AnimatedContent(
                                             targetState = digit,
@@ -639,30 +649,31 @@ fun MainScreenContent(
                                 colors = IconButtonDefaults.iconButtonColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                                 ),
-                                onClick = { selectedNotes.clear() }
+                                onClick = { selectionState.clear() }
                             ) {
                                 Icon(Icons.Default.Close, contentDescription = "Close")
                             }
                         },
                         actions = {
+                            val selectedCount = selectionState.selectedCount
                             if (barIsNotesSection) {
                                 val pinnedNoteIds by viewModel.pinnedNoteIds.collectAsStateWithLifecycle()
-                                val allSelectedPinned by remember(pinnedNoteIds) {
+                                val allSelectedPinned by remember(pinnedNoteIds, selectionState) {
                                     derivedStateOf {
-                                        selectedNotes.isNotEmpty() && selectedNotes.all { it in pinnedNoteIds }
+                                        selectionState.allIn(pinnedNoteIds)
                                     }
                                 }
                                 val pinnedStr =
                                     pluralStringResource(
                                         Res.plurals.snackbar_pinned,
-                                        selectedNotes.size,
-                                        selectedNotes.size
+                                        selectedCount,
+                                        selectedCount
                                     )
                                 val unpinnedStr =
                                     pluralStringResource(
                                         Res.plurals.snackbar_unpinned,
-                                        selectedNotes.size,
-                                        selectedNotes.size
+                                        selectedCount,
+                                        selectedCount
                                     )
                                 TooltipIconButton(
                                     hint = stringResource(if (allSelectedPinned) Res.string.unpin else Res.string.pin),
@@ -672,8 +683,8 @@ fun MainScreenContent(
                                     ),
                                     onClick = {
                                         val targetPinned = !allSelectedPinned
-                                        val idsToUpdate = selectedNotes.toSet()
-                                        selectedNotes.clear()
+                                        val idsToUpdate = selectionState.snapshot()
+                                        selectionState.clear()
                                         scope.launch {
                                             delay(70L)
                                             viewModel.setNotesPinned(idsToUpdate, targetPinned)
@@ -693,8 +704,8 @@ fun MainScreenContent(
                                     hint = stringResource(Res.string.duplicate),
                                     icon = painterResource(Res.drawable.duplicate_24px),
                                     onClick = {
-                                        viewModel.duplicateNotes(selectedNotes.toSet())
-                                        selectedNotes.clear()
+                                        viewModel.duplicateNotes(selectionState.snapshot())
+                                        selectionState.clear()
                                     }
                                 )
                             }
@@ -703,16 +714,16 @@ fun MainScreenContent(
                                 val restoredStr =
                                     pluralStringResource(
                                         Res.plurals.snackbar_restored,
-                                        selectedNotes.size,
-                                        selectedNotes.size
+                                        selectedCount,
+                                        selectedCount
                                     )
                                 TooltipIconButton(
                                     hint = stringResource(Res.string.restore),
                                     icon = Icons.Default.RestoreFromTrash,
                                     onClick = {
-                                        viewModel.restoreNotesFromTrash(selectedNotes.toSet())
+                                        viewModel.restoreNotesFromTrash(selectionState.snapshot())
                                         scope.launch { hostState.showSnackbar(restoredStr) }
-                                        selectedNotes.clear()
+                                        selectionState.clear()
                                     }
                                 )
                             }
@@ -720,13 +731,13 @@ fun MainScreenContent(
                             val deleteForever = barIsTrashSection
                             val deletedForeverStr = pluralStringResource(
                                 Res.plurals.snackbar_deleted_forever,
-                                selectedNotes.size,
-                                selectedNotes.size
+                                selectedCount,
+                                selectedCount
                             )
                             val movedToTrashStr = pluralStringResource(
                                 Res.plurals.snackbar_moved_to_trash,
-                                selectedNotes.size,
-                                selectedNotes.size
+                                selectedCount,
+                                selectedCount
                             )
                             TooltipIconButton(
                                 hint = stringResource(Res.string.delete),
@@ -736,17 +747,17 @@ fun MainScreenContent(
                                     .copy(contentColor = if (deleteForever) MaterialTheme.colorScheme.error else LocalContentColor.current),
                                 onClick = {
                                     if (deleteForever) {
-                                        viewModel.deleteNotes(selectedNotes.toSet())
+                                        viewModel.deleteNotes(selectionState.snapshot())
                                         scope.launch {
                                             hostState.showSnackbar(deletedForeverStr)
                                         }
                                     } else {
-                                        viewModel.moveNotesToTrash(selectedNotes.toSet())
+                                        viewModel.moveNotesToTrash(selectionState.snapshot())
                                         scope.launch {
                                             hostState.showSnackbar(movedToTrashStr)
                                         }
                                     }
-                                    selectedNotes.clear()
+                                    selectionState.clear()
                                 }
                             )
                         },
@@ -1277,9 +1288,10 @@ fun MainScreenContent(
                                 }
                             )
                     ) {
+                        val trashCardList = remember(trashNotes.first) { ImmutableList(trashNotes.first) }
                         Page(
-                            notes = trashNotes.first,
-                            selectedNotes = selectedNotes,
+                            notes = trashCardList,
+                            selectionState = selectionState,
                             noteItemProperties = noteItemProperties,
                             isSelectionMode = isSelectionMode
                         )
@@ -1391,8 +1403,8 @@ fun MainScreenContent(
                                 )
                             }
                             if (activeTransition != null) {
-                                folderTapTransition = activeTransition
                                 folderTapProgress.snapTo(0f)
+                                folderTapTransition = activeTransition
                             }
                             folderPagerState.scrollToPage(targetPageIndex)
                             if (activeTransition != null) {
@@ -1464,14 +1476,15 @@ fun MainScreenContent(
                                     folderNodeById = folderNodeById,
                                     pagerState = folderPagerState,
                                     selectedSubFolderByParent = selectedSubFolderByParent,
-                                    onSelectSubFolder = { parentId, selection ->
-                                        viewModel.selectSubFolder(parentId, selection)
-                                    }
+                                    onSelectSubFolder = onSelectSubFolder
                                 )
                             }
                         }
 
                         if (showSearchRes) {
+                            val searchResultCardList = remember(searchResultCards) {
+                                ImmutableList(searchResultCards)
+                            }
                             dateFilter?.let { activeFilter ->
                                 ActiveDateFilterBar(
                                     dateFilter = activeFilter,
@@ -1485,27 +1498,26 @@ fun MainScreenContent(
                                 topPadding = if (dateFilter != null) 6.dp else 12.dp,
                                 keyword = textFieldState.text.toString(),
                                 isFiltered = true,
-                                notes = searchResultCards,
+                                notes = searchResultCardList,
                                 navigateToNote = openNoteById,
-                                selectedNotes = selectedNotes,
+                                selectionState = selectionState,
                                 noteItemProperties = noteItemProperties,
                                 isSelectionMode = isSelectionMode
                             )
                         } else {
                             val activeTapTransition = folderTapTransition
-                            val tapProgressValue = folderTapProgress.value
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
                             ) {
-                                if (activeTapTransition != null && tapProgressValue < 0.999f) {
+                                if (activeTapTransition != null) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .graphicsLayer {
-                                                val p = tapProgressValue.coerceIn(0f, 1f)
-                                                alpha = (1f - (p / 0.72f)).coerceIn(0f, 1f)
+                                                val p = folderTapProgress.value.coerceIn(0f, 1f)
+                                                alpha = if (p < 0.999f) (1f - (p / 0.72f)).coerceIn(0f, 1f) else 0f
                                                 translationX = -activeTapTransition.direction * (size.width / 6f) * p
                                             }
                                     ) {
@@ -1518,11 +1530,11 @@ fun MainScreenContent(
                                             uncategorizedNoteCards = uncategorizedNoteCards,
                                             notesByFolderId = notesByFolderId,
                                             motionSpeed = motionSpeed,
-                                            selectedNotes = selectedNotes,
+                                            selectionState = selectionState,
                                             noteItemProperties = noteItemProperties,
                                             isSelectionMode = isSelectionMode,
-                                            onSelectSubFolder = { _, _ -> },
-                                            onOpenNote = {}
+                                            onSelectSubFolder = NoOpSelectSubFolder,
+                                            onOpenNote = NoOpOpenNote
                                         )
                                     }
                                 }
@@ -1532,10 +1544,18 @@ fun MainScreenContent(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
-                                            if (activeTapTransition != null && tapProgressValue < 0.999f) {
-                                                val p = tapProgressValue.coerceIn(0f, 1f)
-                                                alpha = (p / 0.86f).coerceIn(0f, 1f)
-                                                translationX = activeTapTransition.direction * (size.width / 6f) * (1f - p)
+                                            if (activeTapTransition != null) {
+                                                val p = folderTapProgress.value.coerceIn(0f, 1f)
+                                                if (p < 0.999f) {
+                                                    alpha = (p / 0.86f).coerceIn(0f, 1f)
+                                                    translationX = activeTapTransition.direction * (size.width / 6f) * (1f - p)
+                                                } else {
+                                                    alpha = 1f
+                                                    translationX = 0f
+                                                }
+                                            } else {
+                                                alpha = 1f
+                                                translationX = 0f
                                             }
                                         }
                                         .nestedScroll(drawerPullConnection),
@@ -1554,12 +1574,10 @@ fun MainScreenContent(
                                         uncategorizedNoteCards = uncategorizedNoteCards,
                                         notesByFolderId = notesByFolderId,
                                         motionSpeed = motionSpeed,
-                                        selectedNotes = selectedNotes,
+                                        selectionState = selectionState,
                                         noteItemProperties = noteItemProperties,
                                         isSelectionMode = isSelectionMode,
-                                        onSelectSubFolder = { parentId, sel ->
-                                            viewModel.selectSubFolder(parentId, sel)
-                                        },
+                                        onSelectSubFolder = onSelectSubFolder,
                                         onOpenNote = openNoteById
                                     )
                                 }
@@ -1703,8 +1721,8 @@ fun MainScreenContent(
             onDismissRequest = { showFoldersDialog = false },
             onSelect = { folderId ->
                 showFoldersDialog = false
-                viewModel.moveNotesToFolder(selectedNotes.toSet(), folderId)
-                selectedNotes.clear()
+                viewModel.moveNotesToFolder(selectionState.snapshot(), folderId)
+                selectionState.clear()
             }
         )
     }
@@ -1720,7 +1738,7 @@ private fun FolderTabPageContent(
     uncategorizedNoteCards: List<NoteCardUiModel>,
     notesByFolderId: Map<String?, List<NoteCardUiModel>>,
     motionSpeed: Float,
-    selectedNotes: MutableSet<String>,
+    selectionState: NoteSelectionState,
     noteItemProperties: NoteItemProperties,
     isSelectionMode: Boolean,
     onSelectSubFolder: (parentId: String, selection: SubFolderSelection) -> Unit,
@@ -1731,45 +1749,6 @@ private fun FolderTabPageContent(
         selectedSubFolderByParent[folderNode.folder.id] ?: SubFolderSelection.All
     } else {
         SubFolderSelection.All
-    }
-
-    val pageNotes = remember(
-        tab,
-        folderNode,
-        subSelection,
-        allNoteCards,
-        uncategorizedNoteCards,
-        notesByFolderId
-    ) {
-        when (tab) {
-            DrawerItem.AllNotes, null -> allNoteCards
-            DrawerItem.Uncategorized -> uncategorizedNoteCards
-            is DrawerItem.Folder -> {
-                if (folderNode == null || !folderNode.hasChildren) {
-                    notesByFolderId[tab.folder.id].orEmpty()
-                } else {
-                    when (subSelection) {
-                        SubFolderSelection.All -> {
-                            val groupIds = buildSet(folderNode.children.size + 1) {
-                                add(folderNode.folder.id)
-                                folderNode.children.forEach { add(it.folder.id) }
-                            }
-                            allNoteCards.filter { it.folderId in groupIds }
-                        }
-
-                        SubFolderSelection.DirectOnly -> {
-                            notesByFolderId[folderNode.folder.id].orEmpty()
-                        }
-
-                        is SubFolderSelection.SubFolder -> {
-                            notesByFolderId[subSelection.folderId].orEmpty()
-                        }
-                    }
-                }
-            }
-
-            else -> emptyList()
-        }
     }
 
     if (folderNode != null && folderNode.hasChildren) {
@@ -1829,40 +1808,57 @@ private fun FolderTabPageContent(
                     allNoteCards,
                     notesByFolderId
                 ) {
-                    when (animatedSub) {
-                        SubFolderSelection.All -> {
-                            val groupIds = buildSet(folderNode.children.size + 1) {
-                                add(folderNode.folder.id)
-                                folderNode.children.forEach { add(it.folder.id) }
+                    ImmutableList(
+                        when (animatedSub) {
+                            SubFolderSelection.All -> {
+                                val groupIds = buildSet(folderNode.children.size + 1) {
+                                    add(folderNode.folder.id)
+                                    folderNode.children.forEach { add(it.folder.id) }
+                                }
+                                allNoteCards.filter { it.folderId in groupIds }
                             }
-                            allNoteCards.filter { it.folderId in groupIds }
-                        }
 
-                        SubFolderSelection.DirectOnly -> {
-                            notesByFolderId[folderNode.folder.id].orEmpty()
-                        }
+                            SubFolderSelection.DirectOnly -> {
+                                notesByFolderId[folderNode.folder.id].orEmpty()
+                            }
 
-                        is SubFolderSelection.SubFolder -> {
-                            notesByFolderId[animatedSub.folderId].orEmpty()
+                            is SubFolderSelection.SubFolder -> {
+                                notesByFolderId[animatedSub.folderId].orEmpty()
+                            }
                         }
-                    }
+                    )
                 }
                 Page(
                     topPadding = 4.dp,
                     notes = animatedNotes,
                     navigateToNote = onOpenNote,
-                    selectedNotes = selectedNotes,
+                    selectionState = selectionState,
                     noteItemProperties = noteItemProperties,
                     isSelectionMode = isSelectionMode
                 )
             }
         }
     } else {
+        val pageNotes = remember(
+            tab,
+            allNoteCards,
+            uncategorizedNoteCards,
+            notesByFolderId
+        ) {
+            ImmutableList(
+                when (tab) {
+                    DrawerItem.AllNotes, null -> allNoteCards
+                    DrawerItem.Uncategorized -> uncategorizedNoteCards
+                    is DrawerItem.Folder -> notesByFolderId[tab.folder.id].orEmpty()
+                    else -> emptyList()
+                }
+            )
+        }
         Page(
             topPadding = 6.dp,
             notes = pageNotes,
             navigateToNote = onOpenNote,
-            selectedNotes = selectedNotes,
+            selectionState = selectionState,
             noteItemProperties = noteItemProperties,
             isSelectionMode = isSelectionMode
         )

@@ -64,6 +64,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -140,6 +141,7 @@ data class DrawerState(
     val cloudSyncState: SyncUiState = SyncUiState()
 )
 
+@Immutable
 sealed class DrawerItem(val id: String) {
     data object AllNotes : DrawerItem("all_notes")
     data object Uncategorized : DrawerItem("uncategorized")
