@@ -146,6 +146,7 @@ expect fun MarkdownViewer(
     firstVisibleCharPositon: Int,
     isSheetVisible: Boolean,
     printTrigger: MutableState<Boolean>,
+    isActive: Boolean = true,
     styles: MarkdownStyles = MaterialTheme.colorScheme.toMarkdownStyles(),
     appConfig: AppConfig = LocalAppConfig.current
 )

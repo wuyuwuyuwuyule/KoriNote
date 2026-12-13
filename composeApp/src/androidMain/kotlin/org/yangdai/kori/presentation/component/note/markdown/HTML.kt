@@ -24,7 +24,7 @@ val HTMLTemplate = $$"""
                 color: {{TEXT_COLOR}};
                 background-color: {{BACKGROUND_COLOR}};
                 margin: 0 16px;
-                padding-bottom: 32px;
+                padding-bottom: 56px;
                 min-height: 100vh;
                 font-size: {{FONT_SCALE}};
             }

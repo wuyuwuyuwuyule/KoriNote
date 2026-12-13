@@ -3,11 +3,14 @@ package org.yangdai.kori.presentation.component.note.markdown
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -292,10 +295,17 @@ fun MarkdownToolbarDock(
         }
     }
 
+    val dockEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(110)),
-        exit = fadeOut(tween(100)),
+        enter = slideInVertically(
+            animationSpec = tween(durationMillis = 240, easing = dockEasing),
+            initialOffsetY = { it }
+        ) + fadeIn(animationSpec = tween(durationMillis = 180, easing = dockEasing)),
+        exit = slideOutVertically(
+            animationSpec = tween(durationMillis = 210, easing = dockEasing),
+            targetOffsetY = { it }
+        ) + fadeOut(animationSpec = tween(durationMillis = 150)),
         modifier = modifier
     ) {
         Surface(

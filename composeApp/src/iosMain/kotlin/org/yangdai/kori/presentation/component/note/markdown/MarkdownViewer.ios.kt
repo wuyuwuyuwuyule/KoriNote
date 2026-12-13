@@ -95,6 +95,7 @@ actual fun MarkdownViewer(
     firstVisibleCharPositon: Int,
     isSheetVisible: Boolean,
     printTrigger: MutableState<Boolean>,
+    isActive: Boolean,
     styles: MarkdownStyles,
     appConfig: AppConfig
 ) {

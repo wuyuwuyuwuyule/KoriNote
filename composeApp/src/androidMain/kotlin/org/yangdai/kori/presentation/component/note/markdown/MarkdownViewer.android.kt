@@ -87,6 +87,7 @@ actual fun MarkdownViewer(
     firstVisibleCharPositon: Int,
     isSheetVisible: Boolean,
     printTrigger: MutableState<Boolean>,
+    isActive: Boolean,
     styles: MarkdownStyles,
     appConfig: AppConfig
 ) {
@@ -132,6 +133,13 @@ actual fun MarkdownViewer(
                 setBackgroundColor(styles.backgroundColor)
                 setLayerType(View.LAYER_TYPE_HARDWARE, null)
                 clipToOutline = true
+                isFocusable = isActive
+                isFocusableInTouchMode = isActive
+                importantForAccessibility = if (isActive) {
+                    View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                } else {
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                }
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
@@ -181,6 +189,16 @@ actual fun MarkdownViewer(
         },
         update = { current ->
             current.setBackgroundColor(styles.backgroundColor)
+            current.isFocusable = isActive
+            current.isFocusableInTouchMode = isActive
+            current.importantForAccessibility = if (isActive) {
+                View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            } else {
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            }
+            if (!isActive && current.hasFocus()) {
+                current.clearFocus()
+            }
             if (webView !== current) {
                 webView = current
             }
@@ -223,11 +241,11 @@ actual fun MarkdownViewer(
         currentWebView.postInvalidateOnAnimation()
     }
 
-    // Push incremental updates whenever Markdown text changes after the initial document load
-    // (e.g., dual-pane live editing or external state updates).
-    LaunchedEffect(webView, isPageReady, currentLoadId) {
+    // Push incremental updates whenever Markdown text changes while the viewer is active
+    // (dual-pane live editing or switching back into Read Mode after edits).
+    LaunchedEffect(webView, isPageReady, currentLoadId, isActive) {
         val currentWebView = webView ?: return@LaunchedEffect
-        if (!isPageReady) return@LaunchedEffect
+        if (!isPageReady || !isActive) return@LaunchedEffect
 
         var isFirstEmission = true
         snapshotFlow { textFieldState.text.toString() }
@@ -254,8 +272,8 @@ actual fun MarkdownViewer(
             }
     }
 
-    LaunchedEffect(firstVisibleCharPositon, webView, isPageReady) {
-        if (!isPageReady || firstVisibleCharPositon <= 0) return@LaunchedEffect
+    LaunchedEffect(firstVisibleCharPositon, webView, isPageReady, isActive) {
+        if (!isPageReady || !isActive || firstVisibleCharPositon <= 0) return@LaunchedEffect
         webView?.let {
             val script = firstVisibleCharPositon.createScrollToOffsetScript()
             it.evaluateJavascript(script, null)

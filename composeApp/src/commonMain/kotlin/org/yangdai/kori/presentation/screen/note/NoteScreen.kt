@@ -1,10 +1,14 @@
 package org.yangdai.kori.presentation.screen.note
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
@@ -289,6 +293,7 @@ fun NoteScreen(
     val isActivelyEditing = isTitleFocused || isRichEditorEditing
     val isAndroidRichText =
         currentPlatformInfo.operatingSystem == OS.ANDROID && editingState.noteType == NoteType.RICH_TEXT
+    val isMarkdownNote = editingState.noteType == NoteType.MARKDOWN
 
     BackHandler(enabled = showOutlineDrawer) {
         showOutlineDrawer = false
@@ -323,7 +328,7 @@ fun NoteScreen(
             } else false
         },
         applyImePadding = !isAndroidRichText,
-        overlayBottomBar = isAndroidRichText,
+        overlayBottomBar = isAndroidRichText || isMarkdownNote,
         topBar = {
             SingleRowTopAppBar(
                 modifier = Modifier.pointerInput(editingState.noteType) {
@@ -582,7 +587,16 @@ fun NoteScreen(
                 FindAndReplaceField(findAndReplaceState)
             } else {
                 // Xiaomi-style minimalist header: Borderless bold large title + light-gray metadata row with folder tag
-                if (!isReadView || viewModel.titleState.text.isNotEmpty()) {
+                val titleEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                AnimatedVisibility(
+                    visible = !isReadView || viewModel.titleState.text.isNotEmpty(),
+                    enter = expandVertically(
+                        animationSpec = tween(durationMillis = 220, easing = titleEasing)
+                    ) + fadeIn(animationSpec = tween(durationMillis = 180, easing = titleEasing)),
+                    exit = shrinkVertically(
+                        animationSpec = tween(durationMillis = 200, easing = titleEasing)
+                    ) + fadeOut(animationSpec = tween(durationMillis = 140))
+                ) {
                     TitleTextField(
                         state = viewModel.titleState,
                         readOnly = isReadView,
@@ -712,7 +726,11 @@ fun NoteScreen(
                         onEditorWeightChanged = { viewModel.changeDefaultEditorWeight(it) },
                         editor = { modifier ->
                             AdaptiveEditor(
-                                modifier = modifier,
+                                modifier = if (isMarkdownNote) {
+                                    modifier.navigationBarsPadding().padding(bottom = 52.dp)
+                                } else {
+                                    modifier
+                                },
                                 noteType = editingState.noteType,
                                 textFieldState = viewModel.contentState,
                                 scrollState = scrollState,
@@ -732,7 +750,8 @@ fun NoteScreen(
                                 textFieldState = viewModel.contentState,
                                 isSheetVisible = showFolderDialog || showMoreMenu,
                                 printTrigger = printTrigger,
-                                firstVisibleCharPosition = firstVisibleCharPosition
+                                firstVisibleCharPosition = firstVisibleCharPosition,
+                                isActive = isWideScreen || isReadView
                             )
                         } else null
                     )

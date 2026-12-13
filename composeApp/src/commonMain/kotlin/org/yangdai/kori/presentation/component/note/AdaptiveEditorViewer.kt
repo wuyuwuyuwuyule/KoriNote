@@ -28,14 +28,17 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.VerticalDragHandle
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -45,11 +48,13 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastRoundToInt
+import kotlinx.coroutines.delay
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.control
 import org.jetbrains.compose.resources.stringResource
@@ -105,12 +110,30 @@ fun ColumnScope.AdaptiveEditorViewer(
     val pageOffset by animateFloatAsState(
         targetValue = if (isReadView) 1f else 0f,
         animationSpec = tween(
-            durationMillis = 260,
+            durationMillis = 240,
             easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
         ),
         label = "pageOffset"
     )
     val surfaceColor = MaterialTheme.colorScheme.surface
+    val density = LocalDensity.current
+    val dissolveDriftPx = with(density) { 14.dp.toPx() }
+
+    // Pre-warm the viewer silently behind the opaque editor after page entry settles,
+    // and keep it mounted across Edit <-> Read toggles so switching has zero WebView
+    // creation stutter or blank flash.
+    var keepViewerMounted by remember { mutableStateOf(showDualPane || isReadView) }
+    LaunchedEffect(showDualPane, isReadView) {
+        if (showDualPane || isReadView) {
+            keepViewerMounted = true
+        }
+    }
+    LaunchedEffect(viewer != null) {
+        if (viewer != null && !keepViewerMounted) {
+            delay(380L)
+            keepViewerMounted = true
+        }
+    }
 
     Layout(
         modifier = Modifier
@@ -123,14 +146,28 @@ fun ColumnScope.AdaptiveEditorViewer(
                 editor(Modifier.layoutId("editor").fillMaxSize())
             } else {
                 val showEditor = !showDualPane || editorWeight > 0.1f
-                val showViewer = if (showDualPane) editorWeight < 0.9f else (isReadView || pageOffset > 0.001f)
+                val showViewer = if (showDualPane) editorWeight < 0.9f else (keepViewerMounted || isReadView || pageOffset > 0.001f)
 
                 if (showEditor) {
                     editor(
                         Modifier
                             .layoutId("editor")
                             .fillMaxSize()
-                            .then(if (!showDualPane) Modifier.background(surfaceColor) else Modifier)
+                            .then(
+                                if (!showDualPane) {
+                                    Modifier
+                                        .graphicsLayer {
+                                            alpha = (1f - pageOffset).coerceIn(0f, 1f)
+                                            val scale = 1f - 0.014f * pageOffset
+                                            scaleX = scale
+                                            scaleY = scale
+                                            translationX = -dissolveDriftPx * pageOffset
+                                        }
+                                        .background(surfaceColor)
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .visible(showDualPane || pageOffset < 0.99f)
                     )
                 }
@@ -215,13 +252,10 @@ fun ColumnScope.AdaptiveEditorViewer(
             val viewerPlaceable = viewerMeasurable?.measure(constraints)
 
             layout(width, height) {
-                // Always keep viewer anchored at (0, 0) inside visible viewport bounds so Android
-                // WebView never mounts offscreen with an empty visible rect (which causes blank renders).
+                // Keep viewer anchored at (0, 0) inside visible viewport bounds at all times so
+                // Android WebView paints cleanly without blank tiles; editor dissolves smoothly above it.
                 viewerPlaceable?.placeRelative(0, 0, zIndex = 0f)
-                if (editorPlaceable != null) {
-                    val currentEditorX = -(width * pageOffset).fastRoundToInt()
-                    editorPlaceable.placeRelative(currentEditorX, 0, zIndex = 1f)
-                }
+                editorPlaceable?.placeRelative(0, 0, zIndex = 1f)
             }
         }
     }
@@ -290,7 +324,8 @@ fun AdaptiveViewer(
     textFieldState: TextFieldState,
     firstVisibleCharPosition: Int,
     isSheetVisible: Boolean,
-    printTrigger: MutableState<Boolean>
+    printTrigger: MutableState<Boolean>,
+    isActive: Boolean = true
 ) = when (noteType) {
     NoteType.MARKDOWN -> {
         MarkdownViewer(
@@ -298,7 +333,8 @@ fun AdaptiveViewer(
             textFieldState = textFieldState,
             firstVisibleCharPositon = firstVisibleCharPosition,
             isSheetVisible = isSheetVisible,
-            printTrigger = printTrigger
+            printTrigger = printTrigger,
+            isActive = isActive
         )
     }
 
