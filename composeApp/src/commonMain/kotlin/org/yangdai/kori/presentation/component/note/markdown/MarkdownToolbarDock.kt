@@ -2,6 +2,7 @@ package org.yangdai.kori.presentation.component.note.markdown
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -153,6 +154,10 @@ fun MarkdownToolbarDock(
     modifier: Modifier = Modifier
 ) {
     var activePanel by remember { mutableStateOf<MarkdownToolbarPanel?>(null) }
+    var displayedPanel by remember { mutableStateOf<MarkdownToolbarPanel?>(null) }
+    if (activePanel != null) {
+        displayedPanel = activePanel
+    }
 
     LaunchedEffect(visible) {
         if (!visible) {
@@ -338,14 +343,17 @@ fun MarkdownToolbarDock(
                     enter = expandVertically(tween(160)) + fadeIn(tween(130)),
                     exit = shrinkVertically(tween(130)) + fadeOut(tween(100))
                 ) {
-                    AnimatedContent(
-                        targetState = activePanel,
-                        transitionSpec = {
-                            fadeIn(tween(120)) togetherWith fadeOut(tween(90))
-                        },
-                        label = "markdownSubPanelContent"
-                    ) { panel ->
-                        if (panel != null) {
+                    val panelToShow = displayedPanel
+                    if (panelToShow != null) {
+                        AnimatedContent(
+                            targetState = panelToShow,
+                            modifier = Modifier.fillMaxWidth(),
+                            transitionSpec = {
+                                (fadeIn(tween(120)) togetherWith fadeOut(tween(90)))
+                                    .using(SizeTransform(clip = true) { _, _ -> tween(150) })
+                            },
+                            label = "markdownSubPanelContent"
+                        ) { panel ->
                             MarkdownSubPanelContent(
                                 panel = panel,
                                 secondaryTools = secondaryTools,

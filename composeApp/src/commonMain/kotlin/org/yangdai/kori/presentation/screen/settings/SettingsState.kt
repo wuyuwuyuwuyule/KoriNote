@@ -77,6 +77,8 @@ enum class AppMotionStyle(
 data class StylePaneState(
     val theme: AppTheme = AppTheme.SYSTEM,
     val color: AppColor = AppColor.DYNAMIC,
+    val paletteStyle: AppPaletteStyle = AppPaletteStyle.TONAL_SPOT,
+    val customSeedColor: Int = DEFAULT_CUSTOM_SEED_COLOR,
     val isAppInAmoledMode: Boolean = false,
     val fontSize: Float = 1f,
     val fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
@@ -142,18 +144,68 @@ enum class AppTheme(private val value: Int) {
     }
 }
 
-enum class AppColor(private val value: Int) {
-    DYNAMIC(0),
-    PURPLE(1),
-    BLUE(2),
-    GREEN(3),
-    ORANGE(4),
-    RED(5),
-    CYAN(6),
-    BLACK(7);
+const val DEFAULT_CUSTOM_SEED_COLOR: Int = 0xFFFFB300.toInt()
+
+enum class AppColor(private val value: Int, val seedArgb: Int) {
+    DYNAMIC(0, 0xFF6750A4.toInt()),
+    PURPLE(1, 0xFF7B1FA2.toInt()),
+    BLUE(2, 0xFF1976D2.toInt()),
+    GREEN(3, 0xFF2E7D32.toInt()),
+    ORANGE(4, 0xFFFB8C00.toInt()),
+    RED(5, 0xFFD32F2F.toInt()),
+    CYAN(6, 0xFF00897B.toInt()),
+    BLACK(7, 0xFF616161.toInt()),
+    CUSTOM(8, DEFAULT_CUSTOM_SEED_COLOR),
+    PINK(9, 0xFFD81B60.toInt()),
+    AMBER(10, 0xFFFFB300.toInt()),
+    INDIGO(11, 0xFF3949AB.toInt()),
+    BROWN(12, 0xFF795548.toInt());
 
     companion object {
+        val gridPresets: List<AppColor> = listOf(
+            CUSTOM,
+            AMBER,
+            RED,
+            PINK,
+            ORANGE,
+            GREEN,
+            CYAN,
+            BLUE,
+            INDIGO,
+            PURPLE,
+            BROWN,
+            BLACK
+        )
+
         fun fromInt(value: Int) = entries.firstOrNull { it.value == value } ?: DYNAMIC
         fun AppColor.toInt() = value
+    }
+}
+
+enum class AppPaletteStyle(private val value: Int, val displayName: String) {
+    TONAL_SPOT(0, "Material-3"),
+    VIBRANT(4, "Vibrant"),
+    EXPRESSIVE(5, "Expressive"),
+    CONTENT(6, "Content"),
+    FIDELITY(1, "Fidelity"),
+    NEUTRAL(3, "Neutral"),
+    MONOCHROME(2, "Monochrome"),
+    RAINBOW(7, "Rainbow"),
+    FRUIT_SALAD(8, "Fruit salad"),
+    MATERIAL_3_LEGACY(9, "Material-3 legacy"),
+    SOFT(10, "Soft"),
+    VIVID(11, "Vivid"),
+    VIVID_SURFACES(12, "Vivid surfaces"),
+    HIGH_CONTRAST(13, "High contrast"),
+    ULTRA_CONTRAST(14, "Ultra contrast"),
+    JOLLY(15, "Jolly"),
+    VIVID_BACKGROUND(16, "Vivid background"),
+    ONE_HUE(17, "One hue"),
+    CANDY_POP(18, "Candy pop"),
+    CHROMA(19, "Chroma");
+
+    companion object {
+        fun fromInt(value: Int) = entries.firstOrNull { it.value == value } ?: TONAL_SPOT
+        fun AppPaletteStyle.toInt() = value
     }
 }

@@ -62,7 +62,7 @@ fun SettingsListPane(
                             + "  •  " + stringResource(Res.string.dark_mode)
                             + "  •  " + stringResource(Res.string.color_platte),
                     icon = Icons.Outlined.Palette,
-                    isSelected = selectedItem == 0,
+                    isSelected = selectedItem == 0 || selectedItem == SETTINGS_DETAIL_THEME_PALETTE,
                     onClick = { navigateToDetail(0) }
                 )
             },

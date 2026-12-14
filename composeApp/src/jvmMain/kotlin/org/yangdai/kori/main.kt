@@ -179,6 +179,8 @@ private fun ApplicationWindow(
         KoriTheme(
             darkMode = darkMode,
             color = stylePaneState.color,
+            paletteStyle = stylePaneState.paletteStyle,
+            customSeedColor = stylePaneState.customSeedColor,
             amoledMode = stylePaneState.isAppInAmoledMode,
             fontScale = stylePaneState.fontSize,
             fontFamily = stylePaneState.fontFamily,

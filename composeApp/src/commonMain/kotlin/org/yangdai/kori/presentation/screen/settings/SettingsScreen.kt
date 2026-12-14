@@ -56,11 +56,13 @@ import kori.composeapp.generated.resources.editor
 import kori.composeapp.generated.resources.security
 import kori.composeapp.generated.resources.settings
 import kori.composeapp.generated.resources.style
+import kori.composeapp.generated.resources.theme_palette_title
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.OS
 import org.yangdai.kori.currentPlatformInfo
 import org.yangdai.kori.presentation.component.dialog.DialogShape
+import org.yangdai.kori.presentation.component.setting.SETTINGS_DETAIL_THEME_PALETTE
 import org.yangdai.kori.presentation.component.setting.SettingsDetailPane
 import org.yangdai.kori.presentation.component.setting.SettingsListPane
 import org.yangdai.kori.presentation.screen.main.MainViewModel
@@ -201,7 +203,19 @@ fun SettingsScreen(mainViewModel: MainViewModel, navigateUp: () -> Unit) {
                 },
                 detailPane = {
                     AnimatedPane {
-                        SettingsDetailPane(selectedItem, isExpanded, mainViewModel)
+                        SettingsDetailPane(
+                            selectedItem = selectedItem,
+                            isExpanded = isExpanded,
+                            viewModel = mainViewModel,
+                            onNavigateDetail = { detailId ->
+                                coroutineScope.launch {
+                                    navigator.navigateTo(
+                                        ListDetailPaneScaffoldRole.Detail,
+                                        detailId
+                                    )
+                                }
+                            }
+                        )
                     }
                 }
             )
@@ -274,6 +288,7 @@ fun SettingsScreen(mainViewModel: MainViewModel, navigateUp: () -> Unit) {
                             4 -> stringResource(Res.string.data)
                             5 -> stringResource(Res.string.security)
                             7 -> stringResource(Res.string.app_info)
+                            SETTINGS_DETAIL_THEME_PALETTE -> stringResource(Res.string.theme_palette_title)
                             else -> stringResource(Res.string.settings)
                         }
                     )

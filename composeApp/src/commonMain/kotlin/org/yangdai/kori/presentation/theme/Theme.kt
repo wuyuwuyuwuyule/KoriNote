@@ -24,6 +24,8 @@ import androidx.compose.ui.text.font.FontFamily
 import org.yangdai.kori.presentation.screen.settings.AppColor
 import org.yangdai.kori.presentation.screen.settings.AppFontFamily
 import org.yangdai.kori.presentation.screen.settings.AppMotionStyle
+import org.yangdai.kori.presentation.screen.settings.AppPaletteStyle
+import org.yangdai.kori.presentation.screen.settings.DEFAULT_CUSTOM_SEED_COLOR
 
 // 色彩过渡动画时长常量（毫秒）
 private const val COLOR_ANIMATION_DURATION = 500
@@ -169,10 +171,15 @@ private fun TextStyle.scaleAndFont(factor: Float, fontFamily: FontFamily): TextS
 )
 
 @Composable
+expect fun rememberDynamicSeedArgb(): Int?
+
+@Composable
 expect fun KoriTheme(
     darkMode: Boolean = isSystemInDarkTheme(),
     amoledMode: Boolean = false,
     color: AppColor = AppColor.DYNAMIC,
+    paletteStyle: AppPaletteStyle = AppPaletteStyle.TONAL_SPOT,
+    customSeedColor: Int = DEFAULT_CUSTOM_SEED_COLOR,
     fontScale: Float = 1f,
     fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     customFontPath: String = "",

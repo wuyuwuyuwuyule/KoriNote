@@ -1710,13 +1710,25 @@ fun MainScreenContent(
 
     if (showFoldersDialog) {
         val foldersWithNoteCounts by viewModel.foldersWithNoteCounts.collectAsStateWithLifecycle()
+        val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
         val activeParentId = (currentDrawerItem as? DrawerItem.Folder)?.folder?.id
-        val currentTargetFolderId = when (val sub = activeParentId?.let { selectedSubFolderByParent[it] }) {
+        val fallbackTabFolderId = when (val sub = activeParentId?.let { selectedSubFolderByParent[it] }) {
             is SubFolderSelection.SubFolder -> sub.folderId
             else -> activeParentId
         }
+        val initialFolderId = remember(showFoldersDialog) {
+            val selectedIds = selectionState.snapshot()
+            val selectedFolders = allNotes
+                .asSequence()
+                .filter { it.id in selectedIds }
+                .map { it.folderId }
+                .distinct()
+                .take(2)
+                .toList()
+            if (selectedFolders.size == 1) selectedFolders.first() else fallbackTabFolderId
+        }
         FoldersDialog(
-            oFolderId = currentTargetFolderId,
+            oFolderId = initialFolderId,
             foldersWithNoteCounts = foldersWithNoteCounts,
             onDismissRequest = { showFoldersDialog = false },
             onSelect = { folderId ->

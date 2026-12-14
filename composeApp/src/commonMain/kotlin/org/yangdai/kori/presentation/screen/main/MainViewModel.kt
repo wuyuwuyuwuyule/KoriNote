@@ -70,7 +70,9 @@ import org.yangdai.kori.presentation.component.main.card.NoteCardUiModel
 import org.yangdai.kori.presentation.component.main.card.toCardUiModel
 import org.yangdai.kori.presentation.screen.settings.AppColor
 import org.yangdai.kori.presentation.screen.settings.AppFontFamily
+import org.yangdai.kori.presentation.screen.settings.AppPaletteStyle
 import org.yangdai.kori.presentation.screen.settings.AppTheme
+import org.yangdai.kori.presentation.screen.settings.DEFAULT_CUSTOM_SEED_COLOR
 import org.yangdai.kori.presentation.screen.settings.BackupData
 import org.yangdai.kori.presentation.screen.settings.BackupPackagePayload
 import org.yangdai.kori.presentation.screen.settings.CardPaneState
@@ -986,6 +988,13 @@ class MainViewModel(
     private val initialStylePaneState: StylePaneState = StylePaneState(
         theme = AppTheme.fromInt(dataStoreRepository.getInt(Constants.Preferences.APP_THEME, 0)),
         color = AppColor.fromInt(dataStoreRepository.getInt(Constants.Preferences.APP_COLOR, 0)),
+        paletteStyle = AppPaletteStyle.fromInt(
+            dataStoreRepository.getInt(Constants.Preferences.APP_PALETTE_STYLE, 0)
+        ),
+        customSeedColor = dataStoreRepository.getInt(
+            Constants.Preferences.CUSTOM_SEED_COLOR,
+            DEFAULT_CUSTOM_SEED_COLOR
+        ),
         isAppInAmoledMode = dataStoreRepository.getBoolean(Constants.Preferences.IS_APP_IN_AMOLED_MODE, false),
         fontSize = dataStoreRepository.getFloat(Constants.Preferences.FONT_SIZE, 1f).coerceIn(0.85f, 1.50f),
         fontFamily = AppFontFamily.fromInt(dataStoreRepository.getInt(Constants.Preferences.FONT_FAMILY, 0)),
@@ -1011,22 +1020,33 @@ class MainViewModel(
         combine(
             dataStoreRepository.intFlow(Constants.Preferences.APP_THEME),
             dataStoreRepository.intFlow(Constants.Preferences.APP_COLOR),
-            dataStoreRepository.booleanFlow(Constants.Preferences.IS_APP_IN_AMOLED_MODE),
-            dataStoreRepository.floatFlow(Constants.Preferences.FONT_SIZE, 1f)
-        ) { theme, color, isAppInAmoledMode, fontSize ->
+            dataStoreRepository.intFlow(Constants.Preferences.APP_PALETTE_STYLE, 0),
+            dataStoreRepository.intFlow(
+                Constants.Preferences.CUSTOM_SEED_COLOR,
+                DEFAULT_CUSTOM_SEED_COLOR
+            ),
+            dataStoreRepository.booleanFlow(Constants.Preferences.IS_APP_IN_AMOLED_MODE)
+        ) { theme, color, paletteStyle, customSeedColor, isAppInAmoledMode ->
             StylePaneState(
                 theme = AppTheme.fromInt(theme),
                 color = AppColor.fromInt(color),
-                isAppInAmoledMode = isAppInAmoledMode,
-                fontSize = fontSize.coerceIn(0.85f, 1.50f)
+                paletteStyle = AppPaletteStyle.fromInt(paletteStyle),
+                customSeedColor = customSeedColor,
+                isAppInAmoledMode = isAppInAmoledMode
             )
         },
         combine(
+            dataStoreRepository.floatFlow(Constants.Preferences.FONT_SIZE, 1f),
             dataStoreRepository.intFlow(Constants.Preferences.FONT_FAMILY, 0),
             dataStoreRepository.stringFlow(Constants.Preferences.CUSTOM_FONT_PATH),
             dataStoreRepository.stringFlow(Constants.Preferences.CUSTOM_FONT_NAME)
-        ) { fontFamily, customFontPath, customFontName ->
-            Triple(AppFontFamily.fromInt(fontFamily), customFontPath, customFontName)
+        ) { fontSize, fontFamily, customFontPath, customFontName ->
+            FontStylePrefs(
+                fontSize = fontSize.coerceIn(0.85f, 1.50f),
+                fontFamily = AppFontFamily.fromInt(fontFamily),
+                customFontPath = customFontPath,
+                customFontName = customFontName
+            )
         },
         combine(
             dataStoreRepository.booleanFlow(Constants.Preferences.SCROLLBAR_HAPTIC_ENABLED, true),
@@ -1043,12 +1063,12 @@ class MainViewModel(
                 predictiveBackEnabled = predictiveBackEnabled
             )
         }
-    ) { base, fontTriple, interaction ->
-        val (fontFamily, customFontPath, customFontName) = fontTriple
+    ) { base, fontPrefs, interaction ->
         base.copy(
-            fontFamily = fontFamily,
-            customFontPath = customFontPath,
-            customFontName = customFontName,
+            fontSize = fontPrefs.fontSize,
+            fontFamily = fontPrefs.fontFamily,
+            customFontPath = fontPrefs.customFontPath,
+            customFontName = fontPrefs.customFontName,
             scrollbarHapticEnabled = interaction.scrollbarHapticEnabled,
             subFolderBarAnimationMode = interaction.subFolderBarAnimationMode,
             motionStyle = interaction.motionStyle,
@@ -1402,6 +1422,13 @@ class MainViewModel(
         }
     }
 }
+
+private data class FontStylePrefs(
+    val fontSize: Float,
+    val fontFamily: AppFontFamily,
+    val customFontPath: String,
+    val customFontName: String
+)
 
 private data class InteractionMotionPrefs(
     val scrollbarHapticEnabled: Boolean,

@@ -12,6 +12,8 @@ object Constants {
 
         const val APP_THEME = "app_theme"
         const val APP_COLOR = "app_color"
+        const val APP_PALETTE_STYLE = "app_palette_style"
+        const val CUSTOM_SEED_COLOR = "custom_seed_color"
         const val IS_APP_IN_AMOLED_MODE = "is_app_in_amoled_mode"
         const val FONT_SIZE = "font_size"
         const val FONT_FAMILY = "font_family"

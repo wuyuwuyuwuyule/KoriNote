@@ -14,17 +14,21 @@ import org.yangdai.kori.presentation.component.setting.SettingsHeader
 import org.yangdai.kori.presentation.screen.main.MainViewModel
 
 @Composable
-actual fun StylePane(mainViewModel: MainViewModel) {
-
+actual fun StylePane(
+    mainViewModel: MainViewModel,
+    onOpenThemePalette: () -> Unit
+) {
     val stylePaneState by mainViewModel.stylePaneState.collectAsStateWithLifecycle()
 
     Column(Modifier.verticalScroll(rememberScrollState())) {
-
         StyledPaletteImage()
 
         SettingsHeader(stringResource(Res.string.color_platte))
 
-        ColorPlatteRow(stylePaneState, mainViewModel)
+        ThemePaletteEntryCard(
+            stylePaneState = stylePaneState,
+            onClick = onOpenThemePalette
+        )
 
         CommonStylePane(stylePaneState, mainViewModel)
     }

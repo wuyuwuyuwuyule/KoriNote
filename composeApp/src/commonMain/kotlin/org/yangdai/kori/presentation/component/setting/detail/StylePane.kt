@@ -2,13 +2,8 @@ package org.yangdai.kori.presentation.component.setting.detail
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandIn
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,15 +14,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -36,7 +28,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.outlined.Animation
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Gesture
@@ -44,7 +35,6 @@ import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -60,8 +50,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -120,12 +108,13 @@ import kori.composeapp.generated.resources.subfolder_anim_follow_page_desc
 import kori.composeapp.generated.resources.subfolder_bar_animation
 import kori.composeapp.generated.resources.subfolder_bar_animation_desc
 import kori.composeapp.generated.resources.system_default
+import kori.composeapp.generated.resources.theme_palette_entry_desc
+import kori.composeapp.generated.resources.theme_palette_title
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.presentation.component.setting.DetailPaneItem
 import org.yangdai.kori.presentation.component.setting.SettingsHeader
 import org.yangdai.kori.presentation.screen.main.MainViewModel
 import org.yangdai.kori.presentation.screen.settings.AppColor
-import org.yangdai.kori.presentation.screen.settings.AppColor.Companion.toInt
 import org.yangdai.kori.presentation.screen.settings.AppFontFamily
 import org.yangdai.kori.presentation.screen.settings.AppFontFamily.Companion.toInt
 import org.yangdai.kori.presentation.screen.settings.AppMotionStyle
@@ -135,27 +124,18 @@ import org.yangdai.kori.presentation.screen.settings.AppTheme.Companion.toInt
 import org.yangdai.kori.presentation.screen.settings.StylePaneState
 import org.yangdai.kori.presentation.screen.settings.SubFolderBarAnimationMode
 import org.yangdai.kori.presentation.screen.settings.SubFolderBarAnimationMode.Companion.toInt
-import org.yangdai.kori.presentation.theme.DarkBlackColors
-import org.yangdai.kori.presentation.theme.DarkBlueColors
-import org.yangdai.kori.presentation.theme.DarkCyanColors
-import org.yangdai.kori.presentation.theme.DarkGreenColors
-import org.yangdai.kori.presentation.theme.DarkOrangeColors
-import org.yangdai.kori.presentation.theme.DarkRedColors
-import org.yangdai.kori.presentation.theme.LightBlackColors
-import org.yangdai.kori.presentation.theme.LightBlueColors
-import org.yangdai.kori.presentation.theme.LightCyanColors
-import org.yangdai.kori.presentation.theme.LightGreenColors
-import org.yangdai.kori.presentation.theme.LightOrangeColors
-import org.yangdai.kori.presentation.theme.LightRedColors
-import org.yangdai.kori.presentation.theme.LocalAppConfig
 import org.yangdai.kori.presentation.theme.MAX_MOTION_SPEED
 import org.yangdai.kori.presentation.theme.MIN_MOTION_SPEED
+import org.yangdai.kori.presentation.theme.rememberDynamicSeedArgb
 import org.yangdai.kori.presentation.theme.rememberLocalFontActions
 import org.yangdai.kori.presentation.util.Constants
 import kotlin.math.roundToInt
 
 @Composable
-expect fun StylePane(mainViewModel: MainViewModel)
+expect fun StylePane(
+    mainViewModel: MainViewModel,
+    onOpenThemePalette: () -> Unit
+)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -805,106 +785,64 @@ fun StyledPaletteImage() = Row(
     }
 }
 
-private val darkColorOptions = listOf(
-    Pair(AppColor.PURPLE, darkColorScheme()),
-    Pair(AppColor.BLUE, DarkBlueColors),
-    Pair(AppColor.GREEN, DarkGreenColors),
-    Pair(AppColor.ORANGE, DarkOrangeColors),
-    Pair(AppColor.RED, DarkRedColors),
-    Pair(AppColor.CYAN, DarkCyanColors),
-    Pair(AppColor.BLACK, DarkBlackColors),
-)
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-private val lightColorOptions = listOf(
-    Pair(AppColor.PURPLE, expressiveLightColorScheme()),
-    Pair(AppColor.BLUE, LightBlueColors),
-    Pair(AppColor.GREEN, LightGreenColors),
-    Pair(AppColor.ORANGE, LightOrangeColors),
-    Pair(AppColor.RED, LightRedColors),
-    Pair(AppColor.CYAN, LightCyanColors),
-    Pair(AppColor.BLACK, LightBlackColors),
-)
-
 @Composable
-fun ColorPlatteRow(
+fun ThemePaletteEntryCard(
     stylePaneState: StylePaneState,
-    mainViewModel: MainViewModel
-) = Row(
-    modifier = Modifier
-        .fillMaxWidth()
-        .horizontalScroll(rememberScrollState()),
-    horizontalArrangement = Arrangement.spacedBy(8.dp)
-) {
-    val hapticFeedback = LocalHapticFeedback.current
-    Spacer(modifier = Modifier.width(8.dp))
-    val appConfig = LocalAppConfig.current
-    val colorOptions =
-        remember(appConfig.darkMode) { if (appConfig.darkMode) darkColorOptions else lightColorOptions }
-    colorOptions.forEach { colorSchemePair ->
-        SelectableColorPlatte(
-            selected = stylePaneState.color == colorSchemePair.first,
-            colorScheme = colorSchemePair.second
-        ) {
-            hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
-            mainViewModel.putPreferenceValue(
-                Constants.Preferences.APP_COLOR,
-                colorSchemePair.first.toInt()
-            )
-        }
-    }
-    Spacer(modifier = Modifier.width(16.dp))
-}
-
-@Composable
-private fun SelectableColorPlatte(
-    modifier: Modifier = Modifier,
-    selected: Boolean,
-    colorScheme: ColorScheme,
     onClick: () -> Unit
-) = Surface(
-    modifier = modifier,
-    shape = MaterialTheme.shapes.large
 ) {
-    Surface(
+    val dynamicSupported = rememberDynamicSeedArgb() != null
+    val effectiveColor = if (stylePaneState.color == AppColor.DYNAMIC && !dynamicSupported) {
+        AppColor.PURPLE
+    } else {
+        stylePaneState.color
+    }
+    val activeColorLabel = appColorDisplayName(effectiveColor)
+    val summaryText = "$activeColorLabel · ${stylePaneState.paletteStyle.displayName}"
+    Column(
         modifier = Modifier
-            .clickable { onClick() }
-            .padding(12.dp)
-            .size(48.dp),
-        shape = CircleShape,
-        color = colorScheme.primary,
+            .padding(horizontal = 16.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surface)
     ) {
-        Box {
-            Surface(
-                modifier = Modifier
-                    .size(48.dp)
-                    .offset((-24).dp, 24.dp),
-                color = colorScheme.tertiary,
-            ) {}
-            Surface(
-                modifier = Modifier
-                    .size(48.dp)
-                    .offset(24.dp, 24.dp),
-                color = colorScheme.secondaryContainer,
-            ) {}
-            AnimatedVisibility(
-                visible = selected,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .clip(CircleShape)
-                    .background(colorScheme.tertiaryContainer),
-                enter = fadeIn() + expandIn(expandFrom = Alignment.Center),
-                exit = shrinkOut(shrinkTowards = Alignment.Center) + fadeOut()
-            ) {
+        ListItem(
+            modifier = Modifier.clickable(onClick = onClick),
+            leadingContent = {
+                TriColorSwatchCircle(
+                    colorScheme = MaterialTheme.colorScheme,
+                    size = 38.dp,
+                    selected = false
+                )
+            },
+            headlineContent = {
+                Text(
+                    text = stringResource(Res.string.theme_palette_title),
+                    fontWeight = FontWeight.Medium
+                )
+            },
+            supportingContent = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = summaryText,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(Res.string.theme_palette_entry_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
+            trailingContent = {
                 Icon(
-                    imageVector = Icons.Outlined.Check,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .padding(8.dp)
-                        .size(16.dp),
-                    tint = MaterialTheme.colorScheme.surface
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null
                 )
             }
-        }
+        )
     }
 }

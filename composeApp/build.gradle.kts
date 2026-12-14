@@ -92,6 +92,7 @@ kotlin {
 
             implementation(libs.coil.compose)
             implementation(libs.kotlinx.datetime)
+            implementation(libs.material.color.utilities)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
