@@ -1032,13 +1032,13 @@ private fun AccentModeOptionChip(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
         ) {
             Box(
                 modifier = Modifier
-                    .size(9.dp)
+                    .size(8.dp)
                     .clip(CircleShape)
                     .background(dotColor)
                     .border(0.5.dp, scheme.outline.copy(alpha = 0.3f), CircleShape)
@@ -1049,6 +1049,7 @@ private fun AccentModeOptionChip(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 color = contentColor,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }

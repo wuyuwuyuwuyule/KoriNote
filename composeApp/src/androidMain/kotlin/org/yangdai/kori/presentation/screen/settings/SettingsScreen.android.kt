@@ -13,10 +13,12 @@ actual fun SettingsListDetailScaffold(
     modifier: Modifier,
     navigator: ThreePaneScaffoldNavigator<Int>,
     listPane: @Composable (ThreePaneScaffoldPaneScope.() -> Unit),
-    detailPane: @Composable (ThreePaneScaffoldPaneScope.() -> Unit)
+    detailPane: @Composable (ThreePaneScaffoldPaneScope.() -> Unit),
+    extraPane: (@Composable (ThreePaneScaffoldPaneScope.() -> Unit))?
 ) = NavigableListDetailPaneScaffold(
     modifier = modifier,
     navigator = navigator,
     listPane = listPane,
-    detailPane = detailPane
+    detailPane = detailPane,
+    extraPane = extraPane
 )

@@ -469,11 +469,11 @@
     <string name="palette_preview_yesterday">昨天</string>
     <string name="palette_preview_sub_meeting">會議</string>
     <string name="pin_color_title">置頂標記顏色</string>
-    <string name="pin_color_fixed_gold">固定金色</string>
-    <string name="accent_follow_primary">跟隨主色</string>
-    <string name="accent_follow_tertiary">跟隨點綴色</string>
+    <string name="pin_color_fixed_gold">金色</string>
+    <string name="accent_follow_primary">主色</string>
+    <string name="accent_follow_tertiary">點綴</string>
     <string name="subfolder_pill_color_title">二級子資料夾膠囊</string>
-    <string name="subfolder_pill_color_fixed">固定顏色</string>
+    <string name="subfolder_pill_color_fixed">固定</string>
     <string name="subfolder_pill_fixed_color_title">自訂膠囊固定色</string>
     <string name="subfolder_pill_fixed_color_hint">拖曳色盤選取任意固定顏色，深淺模式自動保持清晰對比度</string>
 </resources>

@@ -23,7 +23,8 @@ actual fun SettingsListDetailScaffold(
     modifier: Modifier,
     navigator: ThreePaneScaffoldNavigator<Int>,
     listPane: @Composable (ThreePaneScaffoldPaneScope.() -> Unit),
-    detailPane: @Composable (ThreePaneScaffoldPaneScope.() -> Unit)
+    detailPane: @Composable (ThreePaneScaffoldPaneScope.() -> Unit),
+    extraPane: (@Composable (ThreePaneScaffoldPaneScope.() -> Unit))?
 ) {
     val coroutineScope = rememberCoroutineScope()
 
@@ -41,6 +42,7 @@ actual fun SettingsListDetailScaffold(
         directive = navigator.scaffoldDirective,
         value = navigator.scaffoldValue,
         listPane = listPane,
-        detailPane = detailPane
+        detailPane = detailPane,
+        extraPane = extraPane
     )
 }

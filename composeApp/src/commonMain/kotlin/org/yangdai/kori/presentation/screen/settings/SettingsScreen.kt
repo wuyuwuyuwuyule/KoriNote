@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowBackIosNew
@@ -65,6 +66,7 @@ import org.yangdai.kori.presentation.component.dialog.DialogShape
 import org.yangdai.kori.presentation.component.setting.SETTINGS_DETAIL_THEME_PALETTE
 import org.yangdai.kori.presentation.component.setting.SettingsDetailPane
 import org.yangdai.kori.presentation.component.setting.SettingsListPane
+import org.yangdai.kori.presentation.component.setting.detail.ThemePalettePane
 import org.yangdai.kori.presentation.screen.main.MainViewModel
 import org.yangdai.kori.presentation.theme.LocalAppConfig
 import org.yangdai.kori.presentation.theme.scaledMotionDuration
@@ -76,7 +78,18 @@ import kotlin.math.roundToInt
 fun SettingsScreen(mainViewModel: MainViewModel, navigateUp: () -> Unit) {
     val navigator = rememberListDetailPaneScaffoldNavigator<Int>()
     val coroutineScope = rememberCoroutineScope()
-    val selectedItem = navigator.currentDestination?.contentKey
+    val currentDestination = navigator.currentDestination
+    val currentPane = currentDestination?.pane
+    val selectedItem = currentDestination?.contentKey
+    var lastDetailItem by rememberSaveable { mutableStateOf<Int?>(null) }
+    if (currentPane == ListDetailPaneScaffoldRole.Detail) {
+        lastDetailItem = selectedItem
+    }
+    val detailItem = if (currentPane == ListDetailPaneScaffoldRole.Detail) {
+        selectedItem
+    } else {
+        lastDetailItem
+    }
     val isExpanded by remember {
         derivedStateOf {
             navigator.scaffoldValue.primary == PaneAdaptedValue.Expanded
@@ -191,7 +204,9 @@ fun SettingsScreen(mainViewModel: MainViewModel, navigateUp: () -> Unit) {
                 navigator = navigator,
                 listPane = {
                     AnimatedPane(Modifier.preferredWidth(320.dp)) {
-                        SettingsListPane(selectedItem) { itemId ->
+                        SettingsListPane(
+                            selectedItem = if (currentPane == ListDetailPaneScaffoldRole.List) null else detailItem
+                        ) { itemId ->
                             coroutineScope.launch {
                                 navigator.navigateTo(
                                     ListDetailPaneScaffoldRole.Detail,
@@ -204,18 +219,32 @@ fun SettingsScreen(mainViewModel: MainViewModel, navigateUp: () -> Unit) {
                 detailPane = {
                     AnimatedPane {
                         SettingsDetailPane(
-                            selectedItem = selectedItem,
+                            selectedItem = detailItem,
                             isExpanded = isExpanded,
                             viewModel = mainViewModel,
-                            onNavigateDetail = { detailId ->
+                            onOpenThemePalette = {
                                 coroutineScope.launch {
                                     navigator.navigateTo(
-                                        ListDetailPaneScaffoldRole.Detail,
-                                        detailId
+                                        ListDetailPaneScaffoldRole.Extra,
+                                        SETTINGS_DETAIL_THEME_PALETTE
                                     )
                                 }
                             }
                         )
+                    }
+                },
+                extraPane = {
+                    AnimatedPane {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = 52.dp, end = if (isExpanded) 24.dp else 0.dp),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Box(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
+                                ThemePalettePane(mainViewModel)
+                            }
+                        }
                     }
                 }
             )
@@ -281,14 +310,18 @@ fun SettingsScreen(mainViewModel: MainViewModel, navigateUp: () -> Unit) {
                     Text(
                         modifier = Modifier.align(Alignment.Center),
                         style = MaterialTheme.typography.titleLargeEmphasized,
-                        text = when (selectedItem) {
-                            0 -> stringResource(Res.string.style)
-                            1 -> stringResource(Res.string.editor)
-                            2 -> stringResource(Res.string.card)
-                            4 -> stringResource(Res.string.data)
-                            5 -> stringResource(Res.string.security)
-                            7 -> stringResource(Res.string.app_info)
-                            SETTINGS_DETAIL_THEME_PALETTE -> stringResource(Res.string.theme_palette_title)
+                        text = when {
+                            currentPane == ListDetailPaneScaffoldRole.Extra ->
+                                stringResource(Res.string.theme_palette_title)
+                            currentPane == ListDetailPaneScaffoldRole.Detail -> when (selectedItem) {
+                                0 -> stringResource(Res.string.style)
+                                1 -> stringResource(Res.string.editor)
+                                2 -> stringResource(Res.string.card)
+                                4 -> stringResource(Res.string.data)
+                                5 -> stringResource(Res.string.security)
+                                7 -> stringResource(Res.string.app_info)
+                                else -> stringResource(Res.string.settings)
+                            }
                             else -> stringResource(Res.string.settings)
                         }
                     )
@@ -312,5 +345,6 @@ expect fun SettingsListDetailScaffold(
         .background(MaterialTheme.colorScheme.surfaceContainerLow),
     navigator: ThreePaneScaffoldNavigator<Int>,
     listPane: @Composable ThreePaneScaffoldPaneScope.() -> Unit,
-    detailPane: @Composable ThreePaneScaffoldPaneScope.() -> Unit
+    detailPane: @Composable ThreePaneScaffoldPaneScope.() -> Unit,
+    extraPane: (@Composable ThreePaneScaffoldPaneScope.() -> Unit)? = null
 )
