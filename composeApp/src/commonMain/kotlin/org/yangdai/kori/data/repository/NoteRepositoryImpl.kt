@@ -1,38 +1,62 @@
 package org.yangdai.kori.data.repository
 
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import org.yangdai.kori.data.cache.NoteContentCache
 import org.yangdai.kori.data.local.dao.NoteDao
 import org.yangdai.kori.data.local.dao.SyncRecordDao
+import org.yangdai.kori.data.local.entity.NOTE_SUMMARY_VERSION
 import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.NoteSummary
 import org.yangdai.kori.data.local.entity.SyncRecordEntity
+import org.yangdai.kori.data.local.entity.withComputedSummary
 import org.yangdai.kori.data.sync.SyncChangeNotifier
 import org.yangdai.kori.domain.repository.NoteRepository
 import org.yangdai.kori.domain.sort.NoteSortType
 import kotlin.time.Clock
+import kotlin.uuid.Uuid
 
 class NoteRepositoryImpl(
     private val dao: NoteDao,
     private val syncRecordDao: SyncRecordDao,
-    private val syncChangeNotifier: SyncChangeNotifier
+    private val syncChangeNotifier: SyncChangeNotifier,
+    private val noteContentCache: NoteContentCache = NoteContentCache()
 ) : NoteRepository {
     override suspend fun insertNote(note: NoteEntity): Long {
-        val result = dao.insertNote(note)
-        syncRecordDao.clearLocalTombstoneIfPresent(SyncRecordEntity.noteKey(note.id))
+        val prepared = note.withComputedSummary()
+        val result = dao.insertNote(prepared)
+        if (prepared.isDeleted) {
+            noteContentCache.invalidate(prepared.id)
+        } else {
+            noteContentCache.put(prepared)
+        }
+        syncRecordDao.clearLocalTombstoneIfPresent(SyncRecordEntity.noteKey(prepared.id))
         syncChangeNotifier.onLocalDataMutated()
         return result
     }
 
     override suspend fun insertNotes(notes: List<NoteEntity>) {
-        dao.insertNotes(notes)
-        notes.forEach { syncRecordDao.clearLocalTombstoneIfPresent(SyncRecordEntity.noteKey(it.id)) }
-        if (notes.isNotEmpty()) {
-            syncChangeNotifier.onLocalDataMutated()
+        if (notes.isEmpty()) return
+        val prepared = withContext(Dispatchers.Default) {
+            notes.map { it.withComputedSummary() }
         }
+        dao.insertNotes(prepared)
+        noteContentCache.invalidate(prepared.map { it.id })
+        syncRecordDao.clearLocalTombstonesIfPresent(prepared.map { SyncRecordEntity.noteKey(it.id) })
+        syncChangeNotifier.onLocalDataMutated()
     }
 
     override suspend fun updateNote(note: NoteEntity) {
-        dao.updateNote(note)
-        syncRecordDao.clearLocalTombstoneIfPresent(SyncRecordEntity.noteKey(note.id))
+        val prepared = note.withComputedSummary()
+        dao.updateNote(prepared)
+        if (prepared.isDeleted) {
+            noteContentCache.invalidate(prepared.id)
+        } else {
+            noteContentCache.put(prepared)
+        }
+        syncRecordDao.clearLocalTombstoneIfPresent(SyncRecordEntity.noteKey(prepared.id))
         syncChangeNotifier.onLocalDataMutated()
     }
 
@@ -43,6 +67,7 @@ class NoteRepositoryImpl(
             deletedAt = Clock.System.now().toString()
         )
         dao.deleteNote(note)
+        noteContentCache.invalidate(note.id)
         syncChangeNotifier.onLocalDataMutated()
     }
 
@@ -53,6 +78,7 @@ class NoteRepositoryImpl(
             deletedAt = Clock.System.now().toString()
         )
         dao.deleteNoteById(id)
+        noteContentCache.invalidate(id)
         syncChangeNotifier.onLocalDataMutated()
     }
 
@@ -64,12 +90,14 @@ class NoteRepositoryImpl(
             deletedAt = Clock.System.now().toString()
         )
         dao.deleteNotesByIds(ids)
+        noteContentCache.invalidate(ids)
         syncChangeNotifier.onLocalDataMutated()
     }
 
     override suspend fun deleteAllNotes() {
         // Local database reset: clear local sync baselines instead of propagating destructive tombstones to cloud
         dao.deleteAllNotes()
+        noteContentCache.invalidateAll()
         syncRecordDao.deleteAllRecords()
     }
 
@@ -84,25 +112,141 @@ class NoteRepositoryImpl(
         }
         dao.emptyTrash()
         if (trashIds.isNotEmpty()) {
+            noteContentCache.invalidate(trashIds)
             syncChangeNotifier.onLocalDataMutated()
         }
     }
 
     override suspend fun restoreAllFromTrash() {
         val trashIds = dao.getTrashNoteIds()
-        dao.restoreAllFromTrash()
-        if (trashIds.isNotEmpty()) {
+        if (trashIds.isEmpty()) return
+        val updated = dao.restoreAllFromTrash(Clock.System.now().toString())
+        if (updated > 0) {
+            noteContentCache.invalidate(trashIds)
             syncChangeNotifier.onLocalDataMutated()
         }
     }
 
+    override suspend fun setNotesPinned(ids: List<String>, pinned: Boolean) {
+        if (ids.isEmpty()) return
+        val updated = dao.setNotesPinnedBatch(ids, pinned, Clock.System.now().toString())
+        if (updated > 0) {
+            noteContentCache.invalidate(ids)
+            syncChangeNotifier.onLocalDataMutated()
+        }
+    }
+
+    override suspend fun moveNotesToFolder(ids: List<String>, folderId: String?) {
+        if (ids.isEmpty()) return
+        val updated = dao.moveNotesToFolderBatch(ids, folderId, Clock.System.now().toString())
+        if (updated > 0) {
+            noteContentCache.invalidate(ids)
+            syncChangeNotifier.onLocalDataMutated()
+        }
+    }
+
+    override suspend fun moveNotesToTrash(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val updated = dao.moveNotesToTrashBatch(ids, Clock.System.now().toString())
+        if (updated > 0) {
+            noteContentCache.invalidate(ids)
+            syncChangeNotifier.onLocalDataMutated()
+        }
+    }
+
+    override suspend fun restoreNotesFromTrash(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val updated = dao.restoreNotesFromTrashBatch(ids, Clock.System.now().toString())
+        if (updated > 0) {
+            noteContentCache.invalidate(ids)
+            syncChangeNotifier.onLocalDataMutated()
+        }
+    }
+
+    override suspend fun duplicateNotes(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val originals = dao.getNotesByIdsBatch(ids)
+        if (originals.isEmpty()) return
+        val duplicates = withContext(Dispatchers.Default) {
+            originals.map { original ->
+                val now = Clock.System.now().toString()
+                original.copy(
+                    id = Uuid.random().toString(),
+                    title = original.title + " (\uD83D\uDCD1)",
+                    createdAt = now,
+                    updatedAt = now
+                ).withComputedSummary()
+            }
+        }
+        dao.insertNotes(duplicates)
+        syncChangeNotifier.onLocalDataMutated()
+    }
+
     override fun getTrashNotesCount(): Flow<Int> = dao.getTrashNotesCount()
+    override fun getTrashNotesTotalBytes(): Flow<Long> = dao.getTrashNotesTotalBytes()
     override fun getActiveNotesCount(): Flow<Int> = dao.getActiveNotesCount()
     override fun getUncategorizedNotesCount(): Flow<Int> = dao.getUncategorizedNotesCount()
     override fun getTemplatesCount(): Flow<Int> = dao.getTemplatesCount()
 
     override suspend fun getNoteById(id: String): NoteEntity? {
-        return dao.getNoteById(id)
+        return noteContentCache.getOrLoad(id) { dao.getNoteById(it) }
+    }
+
+    override fun getCachedNote(id: String): NoteEntity? = noteContentCache.getIfPresent(id)
+
+    override fun prefetchNote(id: String): Deferred<NoteEntity?> =
+        noteContentCache.prefetch(id) { dao.getNoteById(it) }
+
+    override suspend fun backfillMissingSummaries() {
+        val seenIds = HashSet<String>()
+        while (true) {
+            val batch = dao.getNotesNeedingSummaryBackfill(
+                targetVersion = NOTE_SUMMARY_VERSION,
+                limit = SUMMARY_BACKFILL_BATCH_SIZE
+            )
+            if (batch.isEmpty()) break
+            val pending = batch.filter { seenIds.add(it.id) }
+            if (pending.isEmpty()) break
+            val computed = withContext(Dispatchers.Default) {
+                pending.map { it.withComputedSummary() }
+            }
+            dao.updateNoteSummariesBatch(computed)
+        }
+    }
+
+    override suspend fun getAllActiveNotesRaw(): List<NoteEntity> = dao.getAllActiveNotesRaw()
+
+    override fun getRecentNoteSummaries(limit: Int): Flow<List<NoteSummary>> =
+        dao.getRecentNoteSummaries(limit)
+
+    override fun getTrashNoteSummaries(sortType: NoteSortType): Flow<List<NoteSummary>> = when (sortType) {
+        NoteSortType.NAME_ASC -> dao.getTrashNoteSummariesOrderByNameAsc()
+        NoteSortType.NAME_DESC -> dao.getTrashNoteSummariesOrderByNameDesc()
+        NoteSortType.CREATE_TIME_ASC -> dao.getTrashNoteSummariesOrderByCreatedAsc()
+        NoteSortType.CREATE_TIME_DESC -> dao.getTrashNoteSummariesOrderByCreatedDesc()
+        NoteSortType.UPDATE_TIME_ASC -> dao.getTrashNoteSummariesOrderByUpdatedAsc()
+        NoteSortType.UPDATE_TIME_DESC -> dao.getTrashNoteSummariesOrderByUpdatedDesc()
+    }
+
+    override fun getAllNoteSummaries(sortType: NoteSortType): Flow<List<NoteSummary>> = when (sortType) {
+        NoteSortType.NAME_ASC -> dao.getAllNoteSummariesOrderByNameAsc()
+        NoteSortType.NAME_DESC -> dao.getAllNoteSummariesOrderByNameDesc()
+        NoteSortType.CREATE_TIME_ASC -> dao.getAllNoteSummariesOrderByCreatedAsc()
+        NoteSortType.CREATE_TIME_DESC -> dao.getAllNoteSummariesOrderByCreatedDesc()
+        NoteSortType.UPDATE_TIME_ASC -> dao.getAllNoteSummariesOrderByUpdatedAsc()
+        NoteSortType.UPDATE_TIME_DESC -> dao.getAllNoteSummariesOrderByUpdatedDesc()
+    }
+
+    override fun searchNoteSummariesByKeyword(
+        keyword: String,
+        sortType: NoteSortType
+    ): Flow<List<NoteSummary>> = when (sortType) {
+        NoteSortType.NAME_ASC -> dao.searchNoteSummariesByKeywordOrderByNameAsc(keyword)
+        NoteSortType.NAME_DESC -> dao.searchNoteSummariesByKeywordOrderByNameDesc(keyword)
+        NoteSortType.CREATE_TIME_ASC -> dao.searchNoteSummariesByKeywordOrderByCreatedAsc(keyword)
+        NoteSortType.CREATE_TIME_DESC -> dao.searchNoteSummariesByKeywordOrderByCreatedDesc(keyword)
+        NoteSortType.UPDATE_TIME_ASC -> dao.searchNoteSummariesByKeywordOrderByUpdatedAsc(keyword)
+        NoteSortType.UPDATE_TIME_DESC -> dao.searchNoteSummariesByKeywordOrderByUpdatedDesc(keyword)
     }
 
     override fun getNotesInTrash(sortType: NoteSortType): Flow<List<NoteEntity>> = when (sortType) {
@@ -161,5 +305,9 @@ class NoteRepositoryImpl(
         NoteSortType.CREATE_TIME_DESC -> dao.getAllTemplatesOrderByCreatedDesc()
         NoteSortType.UPDATE_TIME_ASC -> dao.getAllTemplatesOrderByUpdatedAsc()
         NoteSortType.UPDATE_TIME_DESC -> dao.getAllTemplatesOrderByUpdatedDesc()
+    }
+
+    companion object {
+        private const val SUMMARY_BACKFILL_BATCH_SIZE = 40
     }
 }

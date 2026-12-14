@@ -105,7 +105,8 @@ fun Page(
     topPadding: Dp = 12.dp,
     keyword: String = "",
     isFiltered: Boolean = keyword.isNotBlank(),
-    navigateToNote: (String) -> Unit = { _ -> }
+    navigateToNote: (String) -> Unit = { _ -> },
+    onPrefetchNote: (String) -> Unit = { _ -> }
 ) = Box(modifier = modifier.fillMaxSize()) {
 
     val state = rememberLazyStaggeredGridState()
@@ -201,6 +202,11 @@ fun Page(
                                 // 长按进入多选模式
                                 if (!selectionState.isSelectionMode) {
                                     selectionState.select(note.id)
+                                }
+                            },
+                            onPressStart = {
+                                if (!selectionState.isSelectionMode) {
+                                    onPrefetchNote(note.id)
                                 }
                             }
                         )

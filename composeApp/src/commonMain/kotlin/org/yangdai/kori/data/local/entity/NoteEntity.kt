@@ -7,6 +7,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlin.time.Clock
 
 @Immutable
@@ -39,7 +40,10 @@ import kotlin.time.Clock
             value = ["is_deleted", "is_template", "is_pinned", "title"],
             name = "idx_notes_active_pin_title"
         ),
-        Index(value = ["folder_id"], name = "idx_notes_folder_id")
+        Index(
+            value = ["folder_id", "is_deleted", "is_template"],
+            name = "idx_notes_folder_active"
+        )
     ]
 )
 data class NoteEntity(
@@ -61,4 +65,19 @@ data class NoteEntity(
     val noteType: NoteType = NoteType.RICH_TEXT, // 默认使用富文本编辑器
     @ColumnInfo(name = "is_template")
     val isTemplate: Boolean = false, // 判断笔记是否是模板笔记
+    @Transient
+    @ColumnInfo(name = "preview_title", defaultValue = "")
+    val previewTitle: String = "",
+    @Transient
+    @ColumnInfo(name = "preview_text", defaultValue = "")
+    val previewText: String = "",
+    @Transient
+    @ColumnInfo(name = "formatted_preview", defaultValue = "")
+    val formattedPreview: String = "",
+    @Transient
+    @ColumnInfo(name = "first_image_url")
+    val firstImageUrl: String? = null,
+    @Transient
+    @ColumnInfo(name = "summary_version", defaultValue = "0")
+    val summaryVersion: Int = 0
 )

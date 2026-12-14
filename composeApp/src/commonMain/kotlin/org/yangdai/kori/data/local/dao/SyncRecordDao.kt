@@ -53,11 +53,30 @@ interface SyncRecordDao {
         }
     }
 
+    @Query("DELETE FROM sync_records WHERE entity_key IN (:entityKeys)")
+    suspend fun deleteRecordsByKeysChunk(entityKeys: List<String>)
+
+    @Transaction
+    suspend fun deleteRecordsByKeys(entityKeys: List<String>) {
+        if (entityKeys.isEmpty()) return
+        entityKeys.chunked(500).forEach { chunk ->
+            deleteRecordsByKeysChunk(chunk)
+        }
+    }
+
     @Transaction
     suspend fun clearLocalTombstoneIfPresent(entityKey: String) {
         val existing = getRecord(entityKey) ?: return
         if (existing.isDeletedLocally) {
             upsertRecord(existing.copy(isDeletedLocally = false, deletedAt = null))
+        }
+    }
+
+    @Transaction
+    suspend fun clearLocalTombstonesIfPresent(entityKeys: List<String>) {
+        if (entityKeys.isEmpty()) return
+        for (entityKey in entityKeys) {
+            clearLocalTombstoneIfPresent(entityKey)
         }
     }
 }

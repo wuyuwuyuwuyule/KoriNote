@@ -1,7 +1,9 @@
 package org.yangdai.kori.domain.repository
 
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
 import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.NoteSummary
 import org.yangdai.kori.domain.sort.NoteSortType
 
 interface NoteRepository {
@@ -14,11 +16,48 @@ interface NoteRepository {
     suspend fun deleteAllNotes()
     suspend fun emptyTrash()
     suspend fun restoreAllFromTrash()
+    suspend fun setNotesPinned(ids: List<String>, pinned: Boolean)
+    suspend fun moveNotesToFolder(ids: List<String>, folderId: String?)
+    suspend fun moveNotesToTrash(ids: List<String>)
+    suspend fun restoreNotesFromTrash(ids: List<String>)
+    suspend fun duplicateNotes(ids: List<String>)
     fun getTrashNotesCount(): Flow<Int>
+    fun getTrashNotesTotalBytes(): Flow<Long>
     fun getActiveNotesCount(): Flow<Int>
     fun getUncategorizedNotesCount(): Flow<Int>
     fun getTemplatesCount(): Flow<Int>
     suspend fun getNoteById(id: String): NoteEntity?
+    fun getCachedNote(id: String): NoteEntity?
+    fun prefetchNote(id: String): Deferred<NoteEntity?>
+    suspend fun backfillMissingSummaries()
+    suspend fun getAllActiveNotesRaw(): List<NoteEntity>
+
+    /**
+     * 获取最近修改的活跃笔记摘要（供桌面小组件等轻量场景使用）
+     */
+    fun getRecentNoteSummaries(limit: Int = 25): Flow<List<NoteSummary>>
+
+    /**
+     * 获取回收站中的笔记摘要（不加载正文 content）
+     */
+    fun getTrashNoteSummaries(
+        sortType: NoteSortType = NoteSortType.UPDATE_TIME_DESC
+    ): Flow<List<NoteSummary>>
+
+    /**
+     * 获取所有活跃笔记摘要（排除模板笔记，不加载正文 content）
+     */
+    fun getAllNoteSummaries(
+        sortType: NoteSortType = NoteSortType.UPDATE_TIME_DESC
+    ): Flow<List<NoteSummary>>
+
+    /**
+     * 搜索笔记摘要（排除模板笔记，保持 SQLite LIKE 搜索，仅返回轻量摘要）
+     */
+    fun searchNoteSummariesByKeyword(
+        keyword: String,
+        sortType: NoteSortType = NoteSortType.UPDATE_TIME_DESC
+    ): Flow<List<NoteSummary>>
 
     /**
      * 获取回收站中的笔记

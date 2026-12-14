@@ -10,10 +10,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -51,6 +53,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -169,7 +172,6 @@ import org.yangdai.kori.data.local.entity.TodoEntity
 import org.yangdai.kori.domain.model.FolderTreeNode
 import org.yangdai.kori.domain.model.SubFolderSelection
 import org.yangdai.kori.domain.sort.NoteSortType
-import org.yangdai.kori.presentation.screen.note.NoteLaunchCache
 import org.yangdai.kori.presentation.screen.settings.SubFolderBarAnimationMode
 import org.yangdai.kori.presentation.component.LocalTopAppBarPadding
 import org.yangdai.kori.presentation.component.PlatformStyleTopAppBarTitle
@@ -196,6 +198,12 @@ private enum class MainSection {
     NOTES,
     TODO,
     TRASH
+}
+
+private enum class SearchBarLeadingMode {
+    MENU,
+    SEARCH,
+    BACK
 }
 
 private data class MainTopBarKey(
@@ -349,18 +357,33 @@ fun MainScreenContent(
     var showFoldersDialog by remember { mutableStateOf(false) }
     val selectionState = remember { NoteSelectionState() }
     val isSelectionMode = selectionState.isSelectionMode
+    val searchKeyword by viewModel.searchKeyword.collectAsStateWithLifecycle()
     val dateFilter by viewModel.dateFilter.collectAsStateWithLifecycle()
     BackHandler(enabled = isSelectionMode) { selectionState.clear() }
 
     val isWideScreen = rememberIsScreenWidthExpanded()
-    val textFieldState = rememberTextFieldState()
+    val textFieldState = rememberTextFieldState(initialText = viewModel.searchKeyword.value)
     val searchBarState = rememberSearchBarState()
     val scope = rememberCoroutineScope()
     val hostState = remember { SnackbarHostState() }
 
-    val isFilterActive = textFieldState.text.isNotBlank() || dateFilter != null
+    val isSearchBarExpandedOrExpanding = searchBarState.currentValue == SearchBarValue.Expanded ||
+        searchBarState.targetValue == SearchBarValue.Expanded
+    val isFilterActive = searchKeyword.isNotBlank() || dateFilter != null
+
+    // Keep textFieldState aligned with committed searchKeyword whenever the bar is collapsed
+    LaunchedEffect(searchKeyword, isSearchBarExpandedOrExpanding) {
+        if (!isSearchBarExpandedOrExpanding && textFieldState.text.toString() != searchKeyword) {
+            if (searchKeyword.isEmpty()) {
+                textFieldState.clearText()
+            } else {
+                textFieldState.setTextAndPlaceCursorAtEnd(searchKeyword)
+            }
+        }
+    }
+
     BackHandler(
-        enabled = !isSelectionMode && isFilterActive && searchBarState.currentValue == SearchBarValue.Collapsed
+        enabled = !isSelectionMode && isFilterActive && !isSearchBarExpandedOrExpanding
     ) {
         if (textFieldState.text.isNotEmpty()) {
             textFieldState.clearText()
@@ -401,14 +424,16 @@ fun MainScreenContent(
 
     val openNoteById: (String) -> Unit = remember(viewModel, navigateToScreen) {
         { noteId ->
-            val cached = viewModel.findCachedNote(noteId)
-            NoteLaunchCache.prime(cached)
-            if (cached != null) {
-                navigateToScreen(Screen.Note(id = noteId, noteType = cached.noteType.ordinal))
+            val noteTypeOrdinal = viewModel.primeNoteLaunch(noteId)
+            if (noteTypeOrdinal != null) {
+                navigateToScreen(Screen.Note(id = noteId, noteType = noteTypeOrdinal))
             } else {
                 navigateToScreen(Screen.Note(id = noteId))
             }
         }
+    }
+    val prefetchNoteById: (String) -> Unit = remember(viewModel) {
+        { noteId -> viewModel.prefetchNote(noteId) }
     }
     val onSelectSubFolder: (String, SubFolderSelection) -> Unit = remember(viewModel) {
         { parentId, selection ->
@@ -470,25 +495,52 @@ fun MainScreenContent(
             },
             placeholder = { Text(stringResource(Res.string.search)) },
             leadingIcon = {
-                Crossfade(isWideScreen || searchBarState.currentValue == SearchBarValue.Expanded) { showSearchIcon ->
-                    if (showSearchIcon)
-                        IconButton(
-                            colors = IconButtonDefaults.iconButtonVibrantColors(),
-                            onClick = {
-                                scope.launch { searchBarState.animateToCollapsed() }
-                                viewModel.searchNotes(textFieldState.text.toString())
+                val leadingMode = when {
+                    isSearchBarExpandedOrExpanding -> SearchBarLeadingMode.SEARCH
+                    isFilterActive -> SearchBarLeadingMode.BACK
+                    isWideScreen -> SearchBarLeadingMode.SEARCH
+                    else -> SearchBarLeadingMode.MENU
+                }
+                Crossfade(targetState = leadingMode, label = "searchBarLeadingIcon") { mode ->
+                    when (mode) {
+                        SearchBarLeadingMode.SEARCH -> {
+                            IconButton(
+                                colors = IconButtonDefaults.iconButtonVibrantColors(),
+                                onClick = {
+                                    scope.launch { searchBarState.animateToCollapsed() }
+                                    viewModel.searchNotes(textFieldState.text.toString())
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null
+                                )
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null
-                            )
                         }
-                    else navigationIcon()
+
+                        SearchBarLeadingMode.BACK -> {
+                            IconButton(
+                                colors = IconButtonDefaults.iconButtonVibrantColors(),
+                                onClick = {
+                                    if (textFieldState.text.isNotEmpty()) {
+                                        textFieldState.clearText()
+                                    }
+                                    viewModel.clearSearchAndDateFilter()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = null
+                                )
+                            }
+                        }
+
+                        SearchBarLeadingMode.MENU -> navigationIcon()
+                    }
                 }
             },
             trailingIcon = {
-                Crossfade(searchBarState.currentValue == SearchBarValue.Expanded) { showClearIcon ->
+                Crossfade(targetState = isSearchBarExpandedOrExpanding, label = "searchBarTrailingIcon") { showClearIcon ->
                     if (showClearIcon)
                         IconButton(
                             onClick = {
@@ -533,10 +585,6 @@ fun MainScreenContent(
     LaunchedEffect(currentDrawerItem) {
         selectionState.clear()
         isDraggingTodo = false
-        if (textFieldState.text.isNotEmpty() || viewModel.dateFilter.value != null) {
-            textFieldState.clearText()
-            viewModel.clearSearchAndDateFilter()
-        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -808,7 +856,11 @@ fun MainScreenContent(
                                 searchHistorySet.forEach {
                                     SuggestionChip(
                                         modifier = Modifier.defaultMinSize(48.dp),
-                                        onClick = { textFieldState.setTextAndPlaceCursorAtEnd(it) },
+                                        onClick = {
+                                            textFieldState.setTextAndPlaceCursorAtEnd(it)
+                                            scope.launch { searchBarState.animateToCollapsed() }
+                                            viewModel.searchNotes(it)
+                                        },
                                         label = {
                                             Text(
                                                 text = it,
@@ -1309,8 +1361,7 @@ fun MainScreenContent(
                         folderHierarchy.associateBy { it.folder.id }
                     }
 
-                    val showSearchRes = (textFieldState.text.isNotBlank() || dateFilter != null) &&
-                        searchBarState.currentValue == SearchBarValue.Collapsed
+                    val showSearchRes = isFilterActive
 
                     // Ordered folder tabs: 0 = 全部, 1..N = 顶层自定义文件夹..., N+1 = 未分类
                     val pagerTabs = remember(folderHierarchy) {
@@ -1442,89 +1493,227 @@ fun MainScreenContent(
                     }
 
                     Column(modifier = Modifier.fillMaxSize()) {
-                        if (!showSearchRes) {
-                            FolderFilterBar(
-                                folderHierarchy = folderHierarchy,
-                                selectedDrawerItem = notesDrawerItemForPager,
-                                pagerState = folderPagerState,
-                                listState = folderFilterListState,
-                                onSelectAll = {
-                                    if (textFieldState.text.isNotEmpty()) {
-                                        textFieldState.clearText()
-                                        viewModel.searchNotes("")
-                                    }
-                                    onSelectDrawerItem(DrawerItem.AllNotes)
-                                },
-                                onSelectUncategorized = {
-                                    if (textFieldState.text.isNotEmpty()) {
-                                        textFieldState.clearText()
-                                        viewModel.searchNotes("")
-                                    }
-                                    onSelectDrawerItem(DrawerItem.Uncategorized)
-                                },
-                                onSelectFolder = { folder ->
-                                    if (textFieldState.text.isNotEmpty()) {
-                                        textFieldState.clearText()
-                                        viewModel.searchNotes("")
-                                    }
-                                    onSelectDrawerItem(DrawerItem.Folder(folder))
-                                },
-                                onManageFoldersClick = { navigateToScreen(Screen.Folders) }
-                            )
-
-                            if (stylePaneState.subFolderBarAnimationMode == SubFolderBarAnimationMode.EXPAND_UNDER_BAR) {
-                                InteractiveSubFolderDock(
-                                    pagerTabs = pagerTabs,
-                                    folderNodeById = folderNodeById,
-                                    pagerState = folderPagerState,
-                                    selectedSubFolderByParent = selectedSubFolderByParent,
-                                    onSelectSubFolder = onSelectSubFolder
+                        AnimatedVisibility(
+                            visible = !showSearchRes,
+                            enter = expandVertically(
+                                animationSpec = tween(
+                                    durationMillis = scaledMotionDuration(220, motionSpeed),
+                                    easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
                                 )
+                            ) + fadeIn(
+                                animationSpec = tween(durationMillis = scaledMotionDuration(180, motionSpeed))
+                            ),
+                            exit = shrinkVertically(
+                                animationSpec = tween(
+                                    durationMillis = scaledMotionDuration(180, motionSpeed),
+                                    easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                                )
+                            ) + fadeOut(
+                                animationSpec = tween(durationMillis = scaledMotionDuration(140, motionSpeed))
+                            )
+                        ) {
+                            Column {
+                                FolderFilterBar(
+                                    folderHierarchy = folderHierarchy,
+                                    selectedDrawerItem = notesDrawerItemForPager,
+                                    pagerState = folderPagerState,
+                                    listState = folderFilterListState,
+                                    onSelectAll = {
+                                        if (textFieldState.text.isNotEmpty()) {
+                                            textFieldState.clearText()
+                                            viewModel.searchNotes("")
+                                        }
+                                        onSelectDrawerItem(DrawerItem.AllNotes)
+                                    },
+                                    onSelectUncategorized = {
+                                        if (textFieldState.text.isNotEmpty()) {
+                                            textFieldState.clearText()
+                                            viewModel.searchNotes("")
+                                        }
+                                        onSelectDrawerItem(DrawerItem.Uncategorized)
+                                    },
+                                    onSelectFolder = { folder ->
+                                        if (textFieldState.text.isNotEmpty()) {
+                                            textFieldState.clearText()
+                                            viewModel.searchNotes("")
+                                        }
+                                        onSelectDrawerItem(DrawerItem.Folder(folder))
+                                    },
+                                    onManageFoldersClick = { navigateToScreen(Screen.Folders) }
+                                )
+
+                                if (stylePaneState.subFolderBarAnimationMode == SubFolderBarAnimationMode.EXPAND_UNDER_BAR) {
+                                    InteractiveSubFolderDock(
+                                        pagerTabs = pagerTabs,
+                                        folderNodeById = folderNodeById,
+                                        pagerState = folderPagerState,
+                                        selectedSubFolderByParent = selectedSubFolderByParent,
+                                        onSelectSubFolder = onSelectSubFolder
+                                    )
+                                }
                             }
                         }
 
-                        if (showSearchRes) {
-                            val searchResultCardList = remember(searchResultCards) {
-                                ImmutableList(searchResultCards)
-                            }
-                            dateFilter?.let { activeFilter ->
-                                ActiveDateFilterBar(
-                                    dateFilter = activeFilter,
-                                    resultCount = searchResultCards.size,
-                                    onEditClick = { showDateFilterSheet = true },
-                                    onClearClick = { viewModel.clearDateFilter() }
+                        AnimatedContent(
+                            targetState = showSearchRes,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            transitionSpec = {
+                                val easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                                val dur = scaledMotionDuration(
+                                    motionStyle.transitionDurationMillis.coerceIn(200, 280),
+                                    motionSpeed
                                 )
-                            }
-                            Page(
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                topPadding = if (dateFilter != null) 6.dp else 12.dp,
-                                keyword = textFieldState.text.toString(),
-                                isFiltered = true,
-                                notes = searchResultCardList,
-                                navigateToNote = openNoteById,
-                                selectionState = selectionState,
-                                noteItemProperties = noteItemProperties,
-                                isSelectionMode = isSelectionMode
-                            )
-                        } else {
-                            val activeTapTransition = folderTapTransition
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                            ) {
-                                if (activeTapTransition != null) {
-                                    Box(
+                                val enterFadeDur = (dur * 0.85f).fastRoundToInt()
+                                val exitFadeDur = (dur * 0.65f).fastRoundToInt()
+                                if (targetState) {
+                                    // Entering search results: smooth rise + fade + gentle scale
+                                    ContentTransform(
+                                        targetContentEnter = slideInVertically(
+                                            animationSpec = tween(durationMillis = dur, easing = easing),
+                                            initialOffsetY = { (it * 0.04f).fastRoundToInt() }
+                                        ) + scaleIn(
+                                            animationSpec = tween(durationMillis = dur, easing = easing),
+                                            initialScale = 0.985f
+                                        ) + fadeIn(
+                                            animationSpec = tween(durationMillis = enterFadeDur, easing = easing)
+                                        ),
+                                        initialContentExit = scaleOut(
+                                            animationSpec = tween(durationMillis = dur, easing = easing),
+                                            targetScale = 0.985f
+                                        ) + fadeOut(
+                                            animationSpec = tween(durationMillis = exitFadeDur)
+                                        ),
+                                        targetContentZIndex = 1f,
+                                        sizeTransform = SizeTransform(clip = false)
+                                    )
+                                } else {
+                                    // Exiting search results back to notes list
+                                    ContentTransform(
+                                        targetContentEnter = scaleIn(
+                                            animationSpec = tween(durationMillis = dur, easing = easing),
+                                            initialScale = 0.985f
+                                        ) + fadeIn(
+                                            animationSpec = tween(durationMillis = enterFadeDur, easing = easing)
+                                        ),
+                                        initialContentExit = slideOutVertically(
+                                            animationSpec = tween(durationMillis = dur, easing = easing),
+                                            targetOffsetY = { (it * 0.04f).fastRoundToInt() }
+                                        ) + fadeOut(
+                                            animationSpec = tween(durationMillis = exitFadeDur)
+                                        ),
+                                        targetContentZIndex = -1f,
+                                        sizeTransform = SizeTransform(clip = false)
+                                    )
+                                }
+                            },
+                            label = "searchResultsTransition"
+                        ) { inSearchResults ->
+                            if (inSearchResults) {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    val searchResultCardList = remember(searchResultCards) {
+                                        ImmutableList(searchResultCards)
+                                    }
+                                    AnimatedVisibility(
+                                        visible = dateFilter != null,
+                                        enter = expandVertically(
+                                            animationSpec = tween(
+                                                durationMillis = scaledMotionDuration(200, motionSpeed),
+                                                easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                                            )
+                                        ) + fadeIn(
+                                            animationSpec = tween(durationMillis = scaledMotionDuration(160, motionSpeed))
+                                        ),
+                                        exit = shrinkVertically(
+                                            animationSpec = tween(
+                                                durationMillis = scaledMotionDuration(160, motionSpeed),
+                                                easing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                                            )
+                                        ) + fadeOut(
+                                            animationSpec = tween(durationMillis = scaledMotionDuration(120, motionSpeed))
+                                        )
+                                    ) {
+                                        dateFilter?.let { activeFilter ->
+                                            ActiveDateFilterBar(
+                                                dateFilter = activeFilter,
+                                                resultCount = searchResultCards.size,
+                                                onEditClick = { showDateFilterSheet = true },
+                                                onClearClick = { viewModel.clearDateFilter() }
+                                            )
+                                        }
+                                    }
+                                    Page(
+                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                        topPadding = if (dateFilter != null) 6.dp else 12.dp,
+                                        keyword = searchKeyword,
+                                        isFiltered = true,
+                                        notes = searchResultCardList,
+                                        navigateToNote = openNoteById,
+                                        onPrefetchNote = prefetchNoteById,
+                                        selectionState = selectionState,
+                                        noteItemProperties = noteItemProperties,
+                                        isSelectionMode = isSelectionMode
+                                    )
+                                }
+                            } else {
+                                val activeTapTransition = folderTapTransition
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    if (activeTapTransition != null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    val p = folderTapProgress.value.coerceIn(0f, 1f)
+                                                    alpha = if (p < 0.999f) (1f - (p / 0.72f)).coerceIn(0f, 1f) else 0f
+                                                    translationX = -activeTapTransition.direction * (size.width / 6f) * p
+                                                }
+                                        ) {
+                                            FolderTabPageContent(
+                                                tab = activeTapTransition.outgoingTab,
+                                                folderNodeById = folderNodeById,
+                                                selectedSubFolderByParent = selectedSubFolderByParent,
+                                                subFolderBarAnimationMode = stylePaneState.subFolderBarAnimationMode,
+                                                allNoteCards = allNoteCards,
+                                                uncategorizedNoteCards = uncategorizedNoteCards,
+                                                notesByFolderId = notesByFolderId,
+                                                motionSpeed = motionSpeed,
+                                                selectionState = selectionState,
+                                                noteItemProperties = noteItemProperties,
+                                                isSelectionMode = isSelectionMode,
+                                                onSelectSubFolder = NoOpSelectSubFolder,
+                                                onOpenNote = NoOpOpenNote,
+                                                onPrefetchNote = NoOpOpenNote
+                                            )
+                                        }
+                                    }
+
+                                    HorizontalPager(
+                                        state = folderPagerState,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .graphicsLayer {
-                                                val p = folderTapProgress.value.coerceIn(0f, 1f)
-                                                alpha = if (p < 0.999f) (1f - (p / 0.72f)).coerceIn(0f, 1f) else 0f
-                                                translationX = -activeTapTransition.direction * (size.width / 6f) * p
+                                                if (activeTapTransition != null) {
+                                                    val p = folderTapProgress.value.coerceIn(0f, 1f)
+                                                    if (p < 0.999f) {
+                                                        alpha = (p / 0.86f).coerceIn(0f, 1f)
+                                                        translationX = activeTapTransition.direction * (size.width / 6f) * (1f - p)
+                                                    } else {
+                                                        alpha = 1f
+                                                        translationX = 0f
+                                                    }
+                                                } else {
+                                                    alpha = 1f
+                                                    translationX = 0f
+                                                }
                                             }
-                                    ) {
+                                            .nestedScroll(drawerPullConnection),
+                                        userScrollEnabled = !isSelectionMode &&
+                                            (drawerState.isFullyClosed || drawerState.isNestedScrollDragging),
+                                        beyondViewportPageCount = 0,
+                                        key = { index -> pagerTabs.getOrNull(index)?.id ?: index.toString() }
+                                    ) { pageIndex ->
+                                        val tab = pagerTabs.getOrNull(pageIndex)
                                         FolderTabPageContent(
-                                            tab = activeTapTransition.outgoingTab,
+                                            tab = tab,
                                             folderNodeById = folderNodeById,
                                             selectedSubFolderByParent = selectedSubFolderByParent,
                                             subFolderBarAnimationMode = stylePaneState.subFolderBarAnimationMode,
@@ -1535,53 +1724,11 @@ fun MainScreenContent(
                                             selectionState = selectionState,
                                             noteItemProperties = noteItemProperties,
                                             isSelectionMode = isSelectionMode,
-                                            onSelectSubFolder = NoOpSelectSubFolder,
-                                            onOpenNote = NoOpOpenNote
+                                            onSelectSubFolder = onSelectSubFolder,
+                                            onOpenNote = openNoteById,
+                                            onPrefetchNote = prefetchNoteById
                                         )
                                     }
-                                }
-
-                                HorizontalPager(
-                                    state = folderPagerState,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            if (activeTapTransition != null) {
-                                                val p = folderTapProgress.value.coerceIn(0f, 1f)
-                                                if (p < 0.999f) {
-                                                    alpha = (p / 0.86f).coerceIn(0f, 1f)
-                                                    translationX = activeTapTransition.direction * (size.width / 6f) * (1f - p)
-                                                } else {
-                                                    alpha = 1f
-                                                    translationX = 0f
-                                                }
-                                            } else {
-                                                alpha = 1f
-                                                translationX = 0f
-                                            }
-                                        }
-                                        .nestedScroll(drawerPullConnection),
-                                    userScrollEnabled = !isSelectionMode &&
-                                        (drawerState.isFullyClosed || drawerState.isNestedScrollDragging),
-                                    beyondViewportPageCount = 0,
-                                    key = { index -> pagerTabs.getOrNull(index)?.id ?: index.toString() }
-                                ) { pageIndex ->
-                                    val tab = pagerTabs.getOrNull(pageIndex)
-                                    FolderTabPageContent(
-                                        tab = tab,
-                                        folderNodeById = folderNodeById,
-                                        selectedSubFolderByParent = selectedSubFolderByParent,
-                                        subFolderBarAnimationMode = stylePaneState.subFolderBarAnimationMode,
-                                        allNoteCards = allNoteCards,
-                                        uncategorizedNoteCards = uncategorizedNoteCards,
-                                        notesByFolderId = notesByFolderId,
-                                        motionSpeed = motionSpeed,
-                                        selectionState = selectionState,
-                                        noteItemProperties = noteItemProperties,
-                                        isSelectionMode = isSelectionMode,
-                                        onSelectSubFolder = onSelectSubFolder,
-                                        onOpenNote = openNoteById
-                                    )
                                 }
                             }
                         }
@@ -1701,7 +1848,7 @@ fun MainScreenContent(
     }
 
     if (showDateFilterSheet) {
-        val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
+        val allNotes by viewModel.allNoteSummaries.collectAsStateWithLifecycle()
         DateFilterBottomSheet(
             currentFilter = dateFilter,
             allNotes = allNotes,
@@ -1712,7 +1859,7 @@ fun MainScreenContent(
 
     if (showFoldersDialog) {
         val foldersWithNoteCounts by viewModel.foldersWithNoteCounts.collectAsStateWithLifecycle()
-        val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
+        val allNotes by viewModel.allNoteSummaries.collectAsStateWithLifecycle()
         val activeParentId = (currentDrawerItem as? DrawerItem.Folder)?.folder?.id
         val fallbackTabFolderId = when (val sub = activeParentId?.let { selectedSubFolderByParent[it] }) {
             is SubFolderSelection.SubFolder -> sub.folderId
@@ -1756,7 +1903,8 @@ private fun FolderTabPageContent(
     noteItemProperties: NoteItemProperties,
     isSelectionMode: Boolean,
     onSelectSubFolder: (parentId: String, selection: SubFolderSelection) -> Unit,
-    onOpenNote: (String) -> Unit
+    onOpenNote: (String) -> Unit,
+    onPrefetchNote: (String) -> Unit
 ) {
     val folderNode = (tab as? DrawerItem.Folder)?.let { folderNodeById[it.folder.id] }
     val subSelection = if (folderNode != null && folderNode.hasChildren) {
@@ -1846,6 +1994,7 @@ private fun FolderTabPageContent(
                     topPadding = 4.dp,
                     notes = animatedNotes,
                     navigateToNote = onOpenNote,
+                    onPrefetchNote = onPrefetchNote,
                     selectionState = selectionState,
                     noteItemProperties = noteItemProperties,
                     isSelectionMode = isSelectionMode
@@ -1872,6 +2021,7 @@ private fun FolderTabPageContent(
             topPadding = 6.dp,
             notes = pageNotes,
             navigateToNote = onOpenNote,
+            onPrefetchNote = onPrefetchNote,
             selectionState = selectionState,
             noteItemProperties = noteItemProperties,
             isSelectionMode = isSelectionMode

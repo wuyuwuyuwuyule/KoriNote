@@ -5,6 +5,7 @@ import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.KoinAppDeclaration
 import org.koin.dsl.module
+import org.yangdai.kori.data.cache.NoteContentCache
 import org.yangdai.kori.data.local.AppDatabase
 import org.yangdai.kori.data.repository.DataStoreRepositoryImpl
 import org.yangdai.kori.data.repository.FolderRepositoryImpl
@@ -29,15 +30,16 @@ expect fun platformModule(): Module
 val appModule = module {
     includes(platformModule())
     single<DataStoreRepository>(createdAtStart = true) { DataStoreRepositoryImpl(get()) }
-    single { CloudSyncManager(get(), get(), get(), get(), get()) }
+    single { NoteContentCache() }
+    single { CloudSyncManager(get(), get(), get(), get(), get(), get()) }
     single<SyncChangeNotifier> { get<CloudSyncManager>() }
     single<FolderRepository> {
         val db = get<AppDatabase>()
-        FolderRepositoryImpl(db.folderDao(), db.noteDao(), db.syncRecordDao(), get())
+        FolderRepositoryImpl(db.folderDao(), db.noteDao(), db.syncRecordDao(), get(), get())
     }
     single<NoteRepository> {
         val db = get<AppDatabase>()
-        NoteRepositoryImpl(db.noteDao(), db.syncRecordDao(), get())
+        NoteRepositoryImpl(db.noteDao(), db.syncRecordDao(), get(), get())
     }
     single<TodoRepository> {
         val db = get<AppDatabase>()

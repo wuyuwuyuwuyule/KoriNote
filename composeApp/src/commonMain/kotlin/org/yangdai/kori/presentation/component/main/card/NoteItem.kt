@@ -90,7 +90,8 @@ fun LazyStaggeredGridItemScope.NoteItem(
     isSelected: Boolean,
     isSelectionMode: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    onPressStart: (() -> Unit)? = null
 ) {
     val motionSpeed = LocalAppConfig.current.motionSpeed
     val fadeInSpec = remember(motionSpeed) {
@@ -123,7 +124,8 @@ fun LazyStaggeredGridItemScope.NoteItem(
         isSelected = isSelected,
         isSelectionMode = isSelectionMode,
         onClick = onClick,
-        onLongClick = onLongClick
+        onLongClick = onLongClick,
+        onPressStart = onPressStart
     )
 }
 
@@ -160,7 +162,8 @@ fun NoteCard(
     isSelected: Boolean = false,
     isSelectionMode: Boolean = false,
     onClick: (() -> Unit)? = null,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    onPressStart: (() -> Unit)? = null
 ) {
     val appConfig = LocalAppConfig.current
     val isDark = appConfig.darkMode
@@ -176,6 +179,7 @@ fun NoteCard(
     }
     val latestMotionStyle by rememberUpdatedState(motionStyle)
     val latestMotionSpeed by rememberUpdatedState(motionSpeed)
+    val latestOnPressStart by rememberUpdatedState(onPressStart)
 
     if (interactionSource != null && pressScaleAnim != null) {
         LaunchedEffect(interactionSource, pressScaleAnim) {
@@ -184,7 +188,10 @@ fun NoteCard(
             var animJob: Job? = null
             interactionSource.interactions.collect { interaction ->
                 when (interaction) {
-                    is PressInteraction.Press -> activePresses++
+                    is PressInteraction.Press -> {
+                        activePresses++
+                        latestOnPressStart?.invoke()
+                    }
                     is PressInteraction.Release, is PressInteraction.Cancel -> {
                         activePresses = (activePresses - 1).coerceAtLeast(0)
                     }

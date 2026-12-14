@@ -6,9 +6,13 @@ Lorg/yangdai/kori/MainActivity;
 HSPLorg/yangdai/kori/MainActivity;->onCreate(Landroid/os/Bundle;)V
 Lorg/yangdai/kori/data/di/AppModuleKt;
 Lorg/yangdai/kori/data/di/AppModule_androidKt;
+Lorg/yangdai/kori/data/cache/NoteContentCache;
+Lorg/yangdai/kori/data/cache/SyncLock;
 Lorg/yangdai/kori/data/local/AppDatabase;
 Lorg/yangdai/kori/data/local/DatabaseKt;
 Lorg/yangdai/kori/data/local/entity/NoteEntity;
+Lorg/yangdai/kori/data/local/entity/NoteSummary;
+Lorg/yangdai/kori/data/local/entity/NoteSummaryKt;
 Lorg/yangdai/kori/data/local/entity/FolderEntity;
 Lorg/yangdai/kori/data/local/entity/NoteType;
 Lorg/yangdai/kori/data/local/entity/TodoEntity;

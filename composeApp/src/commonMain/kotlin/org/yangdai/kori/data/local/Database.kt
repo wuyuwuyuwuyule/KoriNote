@@ -112,6 +112,30 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "ALTER TABLE notes ADD COLUMN preview_title TEXT NOT NULL DEFAULT ''"
+        )
+        connection.execSQL(
+            "ALTER TABLE notes ADD COLUMN preview_text TEXT NOT NULL DEFAULT ''"
+        )
+        connection.execSQL(
+            "ALTER TABLE notes ADD COLUMN formatted_preview TEXT NOT NULL DEFAULT ''"
+        )
+        connection.execSQL(
+            "ALTER TABLE notes ADD COLUMN first_image_url TEXT DEFAULT NULL"
+        )
+        connection.execSQL(
+            "ALTER TABLE notes ADD COLUMN summary_version INTEGER NOT NULL DEFAULT 0"
+        )
+        connection.execSQL("DROP INDEX IF EXISTS `idx_notes_folder_id`")
+        connection.execSQL(
+            "CREATE INDEX IF NOT EXISTS `idx_notes_folder_active` ON `notes` (`folder_id`, `is_deleted`, `is_template`)"
+        )
+    }
+}
+
 @Database(
     entities = [
         NoteEntity::class,
@@ -120,7 +144,7 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         SyncRecordEntity::class,
         TodoEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 @ConstructedBy(AppDatabaseConstructor::class)
@@ -142,7 +166,14 @@ fun getRoomDatabase(
     builder: RoomDatabase.Builder<AppDatabase>
 ): AppDatabase {
     return builder
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        .addMigrations(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7
+        )
         .fallbackToDestructiveMigration(true)
         .fallbackToDestructiveMigrationOnDowngrade(true)
         .setDriver(BundledSQLiteDriver())

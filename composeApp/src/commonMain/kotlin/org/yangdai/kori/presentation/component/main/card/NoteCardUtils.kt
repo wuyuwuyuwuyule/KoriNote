@@ -12,8 +12,11 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
+import org.yangdai.kori.data.local.entity.NOTE_SUMMARY_VERSION
 import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.NoteSummary
 import org.yangdai.kori.data.local.entity.NoteType
+import org.yangdai.kori.data.local.entity.computeNoteSummary
 import org.yangdai.kori.presentation.component.note.richtext.extractFirstImageUrl
 import org.yangdai.kori.presentation.component.note.richtext.htmlToCardPreviewText
 import kotlin.time.Clock
@@ -97,23 +100,18 @@ fun resolveCardTitleAndPreview(note: NoteEntity): Pair<String, String> {
 }
 
 /**
- * Converts a [NoteEntity] to a pre-computed [NoteCardUiModel].
+ * Converts a pre-summarized [NoteSummary] to a [NoteCardUiModel] with zero regex or HTML parsing.
  */
-fun NoteEntity.toCardUiModel(
+fun NoteSummary.toCardUiModel(
     tz: TimeZone = TimeZone.currentSystemDefault(),
     today: LocalDate = Clock.System.now().toLocalDateTime(tz).date
 ): NoteCardUiModel {
-    val (resolvedTitle, resolvedPreview) = resolveCardTitleAndPreview(this)
-    val firstImageUrl = extractFirstNoteImageUrl(this)
-    val rawFormattedLines = if (noteType == NoteType.MARKDOWN || noteType == NoteType.TODO) {
-        val lines = content.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        val trimmed = if (title.isBlank()) lines.drop(1) else lines
-        trimmed.take(4).joinToString("\n")
-    } else {
-        ""
-    }
+    val hasSummary = summaryVersion >= NOTE_SUMMARY_VERSION
+    val resolvedTitle = if (hasSummary) previewTitle else title.trim()
+    val resolvedPreview = if (hasSummary) previewText else ""
+    val rawFormattedLines = if (hasSummary) formattedPreview else ""
+    val imageUrl = if (hasSummary) firstImageUrl else null
+
     val createdInstant = parseInstantOrNull(createdAt)
     val updatedInstant = parseInstantOrNull(updatedAt)
     val createdTimeLabel = createdInstant
@@ -139,8 +137,58 @@ fun NoteEntity.toCardUiModel(
         resolvedTitle = resolvedTitle,
         resolvedPreview = resolvedPreview,
         rawFormattedLines = rawFormattedLines,
-        firstImageUrl = firstImageUrl,
-        hasImage = firstImageUrl != null,
+        firstImageUrl = imageUrl,
+        hasImage = imageUrl != null,
+        createdTimeLabel = createdTimeLabel,
+        updatedTimeLabel = updatedTimeLabel,
+        createdYearMonthLabel = createdYearMonthLabel,
+        updatedYearMonthLabel = updatedYearMonthLabel
+    )
+}
+
+/**
+ * Converts a [NoteEntity] to a pre-computed [NoteCardUiModel].
+ */
+fun NoteEntity.toCardUiModel(
+    tz: TimeZone = TimeZone.currentSystemDefault(),
+    today: LocalDate = Clock.System.now().toLocalDateTime(tz).date
+): NoteCardUiModel {
+    val computed = if (summaryVersion >= NOTE_SUMMARY_VERSION) {
+        null
+    } else {
+        computeNoteSummary(title = title, content = content, noteType = noteType)
+    }
+    val resolvedTitle = computed?.previewTitle ?: previewTitle
+    val resolvedPreview = computed?.previewText ?: previewText
+    val rawFormattedLines = computed?.formattedPreview ?: formattedPreview
+    val resolvedImageUrl = computed?.firstImageUrl ?: firstImageUrl
+    val createdInstant = parseInstantOrNull(createdAt)
+    val updatedInstant = parseInstantOrNull(updatedAt)
+    val createdTimeLabel = createdInstant
+        ?.let { formatRelativeInstant(it, tz, today) }
+        .orEmpty()
+    val updatedTimeLabel = updatedInstant
+        ?.let { formatRelativeInstant(it, tz, today) }
+        .orEmpty()
+    val createdYearMonthLabel = createdInstant
+        ?.let { formatYearMonthLabel(it, tz) }
+        .orEmpty()
+    val updatedYearMonthLabel = updatedInstant
+        ?.let { formatYearMonthLabel(it, tz) }
+        .orEmpty()
+
+    return NoteCardUiModel(
+        id = id,
+        noteType = noteType,
+        isPinned = isPinned,
+        folderId = folderId,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        resolvedTitle = resolvedTitle,
+        resolvedPreview = resolvedPreview,
+        rawFormattedLines = rawFormattedLines,
+        firstImageUrl = resolvedImageUrl,
+        hasImage = resolvedImageUrl != null,
         createdTimeLabel = createdTimeLabel,
         updatedTimeLabel = updatedTimeLabel,
         createdYearMonthLabel = createdYearMonthLabel,

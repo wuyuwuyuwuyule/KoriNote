@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.yangdai.kori.data.cache.NoteContentCache
 import org.yangdai.kori.data.local.AppDatabase
 import org.yangdai.kori.domain.repository.DataStoreRepository
 import org.yangdai.kori.presentation.util.Constants
@@ -28,11 +29,12 @@ class CloudSyncManager(
     private val database: AppDatabase,
     private val transportRegistry: CloudSyncTransportRegistry,
     private val oneDriveOAuthLauncher: OneDriveOAuthLauncher,
-    private val platformSupport: SyncPlatformSupport
+    private val platformSupport: SyncPlatformSupport,
+    private val noteContentCache: NoteContentCache = NoteContentCache()
 ) : SyncChangeNotifier, OneDriveTokenUpdater {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val engine = CloudSyncEngine(database, platformSupport)
+    private val engine = CloudSyncEngine(database, platformSupport, noteContentCache)
     private val syncMutex = Mutex()
     private val launchCheckMutex = Mutex()
     private val configLoaded = CompletableDeferred<Unit>()
@@ -546,6 +548,13 @@ class CloudSyncManager(
             if (Clock.System.now().toEpochMilliseconds() < rateLimitCooldownUntilMs) return@launch
             delay(delayMs)
             executeSync(isManual = false)
+        }
+    }
+
+    suspend fun invalidateSyncBaselinesForKeys(entityKeys: List<String>) {
+        if (entityKeys.isEmpty()) return
+        syncMutex.withLock {
+            database.syncRecordDao().deleteRecordsByKeys(entityKeys)
         }
     }
 

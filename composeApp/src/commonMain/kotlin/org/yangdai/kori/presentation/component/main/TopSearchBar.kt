@@ -59,6 +59,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -108,7 +109,9 @@ fun TopSearchBar(
         inputField = inputField,
         colors = colors
     )
-    val shadowElevation by animateDpAsState(targetValue = if (searchBarState.targetValue == SearchBarValue.Expanded) 4.dp else 0.dp)
+    val shadowElevation by animateDpAsState(
+        targetValue = if (searchBarState.targetValue == SearchBarValue.Expanded) 6.dp else 0.dp
+    )
     ExpandedSearchBar(
         state = searchBarState,
         inputField = inputField,
@@ -122,8 +125,11 @@ private val SearchBarState.collapsedBounds: IntRect
     get() = collapsedCoords?.let { IntRect(offset = it.positionInParent().round(), size = it.size) }
         ?: IntRect.Zero
 
-private val SearchBarState.isExpanded
-    get() = this.currentValue == SearchBarValue.Expanded
+private val SearchBarState.isExpandedOrExpanding: Boolean
+    get() = currentValue == SearchBarValue.Expanded || targetValue == SearchBarValue.Expanded
+
+private val SearchBarState.isPopupVisible: Boolean
+    get() = isExpandedOrExpanding || progress > 0.001f
 
 @Composable
 private fun ExpandedSearchBar(
@@ -158,7 +164,7 @@ private fun ExpandedSearchBarImpl(
     properties: PopupProperties,
     content: @Composable (FocusRequester) -> Unit
 ) {
-    if (!state.isExpanded) return
+    if (!state.isPopupVisible) return
 
     val scope = rememberCoroutineScope()
 
@@ -196,7 +202,7 @@ private fun SearchBarLayout(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    BackHandler(enabled = state.isExpanded) { scope.launch { state.animateToCollapsed() } }
+    BackHandler(enabled = state.isExpandedOrExpanding) { scope.launch { state.animateToCollapsed() } }
 
     Surface(
         shape = shape,
@@ -213,7 +219,13 @@ private fun SearchBarLayout(
                 listOf(
                     inputField,
                     {
-                        Column {
+                        Column(
+                            modifier = Modifier.graphicsLayer {
+                                val p = state.progress.coerceIn(0f, 1f)
+                                alpha = ((p - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                                translationY = -(1f - p) * 10.dp.toPx()
+                            }
+                        ) {
                             HorizontalDivider(color = colors.dividerColor)
                             content()
                         }
@@ -221,17 +233,12 @@ private fun SearchBarLayout(
                 )
         ) { measurables, baseConstraints ->
             val (inputFieldMeasurables, contentMeasurables) = measurables
-            val constraintMaxHeight =
-                lerp(state.collapsedBounds.height, maxHeight.roundToPx(), state.progress)
-            val constraints =
-                baseConstraints.constrain(
-                    Constraints(
-                        minHeight = minHeight.roundToPx().coerceAtMost(constraintMaxHeight),
-                        maxHeight = constraintMaxHeight,
-                    )
-                )
-            val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+            val maxHeightPx = maxHeight.roundToPx().coerceAtLeast(InputFieldHeight.roundToPx())
+            val minHeightPx = minHeight.roundToPx().coerceAtMost(maxHeightPx)
+            val collapsedHeightPx = state.collapsedBounds.height.coerceAtLeast(InputFieldHeight.roundToPx())
+            val progress = state.progress.coerceIn(0f, 1f)
 
+            val looseConstraints = baseConstraints.copy(minWidth = 0, minHeight = 0, maxHeight = maxHeightPx)
             val inputFieldPlaceables =
                 inputFieldMeasurables.fastMap { it.measure(looseConstraints) }
             val inputFieldWidth = inputFieldPlaceables.fastMaxOfOrNull { it.width } ?: 0
@@ -242,11 +249,18 @@ private fun SearchBarLayout(
                     .offset(vertical = -inputFieldHeight)
                     .copy(maxWidth = inputFieldWidth)
             val contentPlaceables = contentMeasurables.fastMap { it.measure(contentConstraints) }
+            val contentHeight = contentPlaceables.fastMaxOfOrNull { it.height } ?: 0
 
-            val height = inputFieldHeight + (contentPlaceables.fastMaxOfOrNull { it.height } ?: 0)
+            val targetExpandedHeight = (inputFieldHeight + contentHeight)
+                .coerceIn(minHeightPx.coerceAtLeast(inputFieldHeight), maxHeightPx)
+            val animatedHeight = lerp(
+                collapsedHeightPx.coerceAtLeast(inputFieldHeight),
+                targetExpandedHeight,
+                progress
+            )
             val width = max(inputFieldWidth, contentPlaceables.fastMaxOfOrNull { it.width } ?: 0)
 
-            layout(constraints.constrainWidth(width), constraints.constrainHeight(height)) {
+            layout(baseConstraints.constrainWidth(width), baseConstraints.constrainHeight(animatedHeight)) {
                 inputFieldPlaceables.fastForEach { it.place(0, 0) }
                 contentPlaceables.fastForEach { it.place(0, inputFieldHeight) }
             }
@@ -297,13 +311,13 @@ fun SearchBarInputField(
         state = textFieldState,
         modifier = Modifier
             .onPreviewKeyEvent {
-                val expandOnDownKey = !isInTouchMode && !searchBarState.isExpanded
+                val expandOnDownKey = !isInTouchMode && !searchBarState.isExpandedOrExpanding
                 if (expandOnDownKey && it.key == Key.DirectionDown) {
                     coroutineScope.launch { searchBarState.animateToExpanded() }
                     return@onPreviewKeyEvent true
                 }
                 // Make sure arrow key down moves to list of suggestions.
-                if (searchBarState.isExpanded && it.key == Key.DirectionDown) {
+                if (searchBarState.isExpandedOrExpanding && it.key == Key.DirectionDown) {
                     focusManager.moveFocus(FocusDirection.Down)
                     return@onPreviewKeyEvent true
                 }
@@ -364,7 +378,7 @@ fun SearchBarInputField(
     LaunchedEffect(interactionSource) {
         interactionSource.interactions.collect { interaction ->
             if (interaction is PressInteraction.Release) {
-                if (!searchBarState.isExpanded) {
+                if (!searchBarState.isExpandedOrExpanding) {
                     coroutineScope.launch { searchBarState.animateToExpanded() }
                 }
             }
@@ -373,12 +387,12 @@ fun SearchBarInputField(
 
     // Expand search bar if the user starts typing
     LaunchedEffect(searchBarState, textFieldState) {
-        if (!searchBarState.isExpanded) {
+        if (!searchBarState.isExpandedOrExpanding) {
             var prevLength = textFieldState.text.length
             snapshotFlow { textFieldState.text }
                 .onEach {
                     val currLength = it.length
-                    if (currLength > prevLength && focused && !searchBarState.isExpanded) {
+                    if (currLength > prevLength && focused && !searchBarState.isExpandedOrExpanding) {
                         // Don't use LaunchedEffect's coroutine because
                         // cancelling the animation shouldn't cancel the Flow
                         coroutineScope.launch { searchBarState.animateToExpanded() }
@@ -389,8 +403,10 @@ fun SearchBarInputField(
         }
     }
 
-    LaunchedEffect(searchBarState.isExpanded) {
-        val shouldClearFocusOnCollapse = !searchBarState.isExpanded && focused && isInTouchMode
+    val isFullyCollapsed = searchBarState.currentValue == SearchBarValue.Collapsed &&
+        searchBarState.targetValue == SearchBarValue.Collapsed
+    LaunchedEffect(isFullyCollapsed) {
+        val shouldClearFocusOnCollapse = isFullyCollapsed && focused && isInTouchMode
         if (shouldClearFocusOnCollapse) focusManager.clearFocus()
     }
 }

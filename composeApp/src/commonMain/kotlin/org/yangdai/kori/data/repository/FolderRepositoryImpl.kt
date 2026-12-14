@@ -1,6 +1,7 @@
 package org.yangdai.kori.data.repository
 
 import kotlinx.coroutines.flow.Flow
+import org.yangdai.kori.data.cache.NoteContentCache
 import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.dao.FolderDao.FolderWithNoteCount
 import org.yangdai.kori.data.local.dao.NoteDao
@@ -17,7 +18,8 @@ class FolderRepositoryImpl(
     private val dao: FolderDao,
     private val noteDao: NoteDao,
     private val syncRecordDao: SyncRecordDao,
-    private val syncChangeNotifier: SyncChangeNotifier
+    private val syncChangeNotifier: SyncChangeNotifier,
+    private val noteContentCache: NoteContentCache = NoteContentCache()
 ) : FolderRepository {
     override suspend fun insertFolder(folder: FolderEntity): Long {
         val result = dao.insertFolder(folder)
@@ -28,7 +30,7 @@ class FolderRepositoryImpl(
 
     override suspend fun insertFolders(folders: List<FolderEntity>) {
         dao.insertFolders(folders)
-        folders.forEach { syncRecordDao.clearLocalTombstoneIfPresent(SyncRecordEntity.folderKey(it.id)) }
+        syncRecordDao.clearLocalTombstonesIfPresent(folders.map { SyncRecordEntity.folderKey(it.id) })
         if (folders.isNotEmpty()) {
             syncChangeNotifier.onLocalDataMutated()
         }
@@ -42,15 +44,17 @@ class FolderRepositoryImpl(
 
     override suspend fun deleteFolder(folder: FolderEntity) {
         dao.clearParentIdForChildren(folder.id)
-        recordFolderAndCascadeNoteTombstones(folder.id)
+        val affectedNoteIds = recordFolderAndCascadeNoteTombstones(folder.id)
         dao.deleteFolder(folder)
+        noteContentCache.invalidate(affectedNoteIds)
         syncChangeNotifier.onLocalDataMutated()
     }
 
     override suspend fun deleteFolderById(id: String) {
         dao.clearParentIdForChildren(id)
-        recordFolderAndCascadeNoteTombstones(id)
+        val affectedNoteIds = recordFolderAndCascadeNoteTombstones(id)
         dao.deleteFolderById(id)
+        noteContentCache.invalidate(affectedNoteIds)
         syncChangeNotifier.onLocalDataMutated()
     }
 
@@ -58,6 +62,7 @@ class FolderRepositoryImpl(
         val now = Clock.System.now().toString()
         when (mode) {
             FolderDeleteMode.DISSOLVE_GROUP -> {
+                val affectedNoteIds = noteDao.getNoteIdsByFolderId(folderId)
                 dao.clearParentIdForChildren(folderId)
                 noteDao.detachNotesFromFolder(folderId, now)
                 syncRecordDao.markDeletedLocallyIfSynced(
@@ -66,11 +71,13 @@ class FolderRepositoryImpl(
                     deletedAt = now
                 )
                 dao.deleteFolderById(folderId)
+                noteContentCache.invalidate(affectedNoteIds)
             }
 
             FolderDeleteMode.MOVE_ALL_TO_TRASH -> {
                 val childIds = dao.getChildFolderIds(folderId)
                 val allFolderIds = listOf(folderId) + childIds
+                val affectedNoteIds = noteDao.getNoteIdsByFolderIds(allFolderIds)
                 // Detach folder_id & mark soft-deleted BEFORE deleting folders so CASCADE never destroys notes
                 noteDao.softDeleteNotesInFolders(allFolderIds, now)
                 syncRecordDao.markDeletedLocallyIfSynced(
@@ -79,6 +86,7 @@ class FolderRepositoryImpl(
                     deletedAt = now
                 )
                 dao.deleteFoldersByIds(allFolderIds)
+                noteContentCache.invalidate(affectedNoteIds)
             }
         }
         syncChangeNotifier.onLocalDataMutated()
@@ -87,6 +95,7 @@ class FolderRepositoryImpl(
     override suspend fun deleteAllFolders() {
         // Local database reset: do not propagate destructive tombstones to cloud
         dao.deleteAllFolders()
+        noteContentCache.invalidateAll()
         syncRecordDao.deleteAllRecords()
     }
 
@@ -108,7 +117,7 @@ class FolderRepositoryImpl(
             FolderSortType.NOTE_COUNT_ASC -> dao.getFoldersWithNoteCountsByNoteCountAsc()
         }
 
-    private suspend fun recordFolderAndCascadeNoteTombstones(folderId: String) {
+    private suspend fun recordFolderAndCascadeNoteTombstones(folderId: String): List<String> {
         val now = Clock.System.now().toString()
         val childNoteIds = noteDao.getNoteIdsByFolderId(folderId)
         if (childNoteIds.isNotEmpty()) {
@@ -123,5 +132,6 @@ class FolderRepositoryImpl(
             entityIds = listOf(folderId),
             deletedAt = now
         )
+        return childNoteIds
     }
 }

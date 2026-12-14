@@ -8,6 +8,7 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.todayIn
 import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.NoteSummary
 import org.yangdai.kori.presentation.component.main.card.parseInstantOrNull
 import kotlin.time.Clock
 
@@ -30,8 +31,18 @@ data class NoteDateFilter(
     val field: DateFilterField = DateFilterField.UPDATED_AT,
     val preset: DateQuickPreset? = null
 ) {
-    fun matches(note: NoteEntity, timeZone: TimeZone = TimeZone.currentSystemDefault()): Boolean {
-        val raw = if (field == DateFilterField.UPDATED_AT) note.updatedAt else note.createdAt
+    fun matches(note: NoteEntity, timeZone: TimeZone = TimeZone.currentSystemDefault()): Boolean =
+        matchesTimestamps(createdAt = note.createdAt, updatedAt = note.updatedAt, timeZone = timeZone)
+
+    fun matches(summary: NoteSummary, timeZone: TimeZone = TimeZone.currentSystemDefault()): Boolean =
+        matchesTimestamps(createdAt = summary.createdAt, updatedAt = summary.updatedAt, timeZone = timeZone)
+
+    private fun matchesTimestamps(
+        createdAt: String,
+        updatedAt: String,
+        timeZone: TimeZone
+    ): Boolean {
+        val raw = if (field == DateFilterField.UPDATED_AT) updatedAt else createdAt
         val noteDate = parseInstantOrNull(raw)?.toLocalDateTime(timeZone)?.date ?: return false
         return noteDate >= startDate && noteDate <= endDate
     }
@@ -95,7 +106,7 @@ fun buildPresetDateRange(
 }
 
 fun extractNoteDates(
-    notes: List<NoteEntity>,
+    notes: List<NoteSummary>,
     field: DateFilterField,
     timeZone: TimeZone = TimeZone.currentSystemDefault()
 ): Set<LocalDate> {

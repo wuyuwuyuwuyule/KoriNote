@@ -39,12 +39,16 @@ import kotlinx.serialization.json.Json
 import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.NoteSummary
 import org.yangdai.kori.data.local.entity.NoteType
+import org.yangdai.kori.data.local.entity.SyncRecordEntity
 import org.yangdai.kori.data.local.entity.TodoEntity
 import org.yangdai.kori.data.local.entity.TodoSubTask
 import org.yangdai.kori.data.local.entity.decodeTodoSubTasks
 import org.yangdai.kori.data.local.entity.defaultFolderColor
 import org.yangdai.kori.data.local.entity.encodeTodoSubTasks
+import org.yangdai.kori.presentation.screen.note.NoteLaunchCache
+import kotlin.concurrent.Volatile
 import org.yangdai.kori.data.sync.CloudSyncConfig
 import org.yangdai.kori.data.sync.CloudSyncManager
 import org.yangdai.kori.data.sync.CloudSyncProvider
@@ -221,8 +225,6 @@ class MainViewModel(
         .map { password -> password.isNotEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    private val _currentFolderId = MutableStateFlow<String?>(null)
-
     private val _currentDrawerItem = MutableStateFlow<DrawerItem>(DrawerItem.AllNotes)
     val currentDrawerItem: StateFlow<DrawerItem> = _currentDrawerItem.asStateFlow()
     private var lastNotesDrawerItem: DrawerItem = DrawerItem.AllNotes
@@ -232,6 +234,7 @@ class MainViewModel(
         _selectedSubFolderByParent.asStateFlow()
 
     fun selectDrawerItem(item: DrawerItem) {
+        clearSearchAndDateFilter()
         if (item is DrawerItem.Folder && item.folder.isSubFolder) {
             val parentId = item.folder.parentId
             val parent = foldersWithNoteCounts.value.firstOrNull { it.folder.id == parentId }?.folder
@@ -239,7 +242,6 @@ class MainViewModel(
                 val parentItem = DrawerItem.Folder(parent)
                 lastNotesDrawerItem = parentItem
                 _currentDrawerItem.value = parentItem
-                _currentFolderId.value = parent.id
                 selectSubFolder(parent.id, SubFolderSelection.SubFolder(item.folder.id))
                 return
             }
@@ -248,18 +250,13 @@ class MainViewModel(
             lastNotesDrawerItem = item
         }
         _currentDrawerItem.value = item
-        if (item is DrawerItem.Folder) {
-            _currentFolderId.value = item.folder.id
-        } else {
-            _currentFolderId.value = null
-        }
     }
 
     fun selectTopFolderFromDrawer(folder: FolderEntity) {
+        clearSearchAndDateFilter()
         val folderItem = DrawerItem.Folder(folder)
         lastNotesDrawerItem = folderItem
         _currentDrawerItem.value = folderItem
-        _currentFolderId.value = folder.id
         selectSubFolder(folder.id, SubFolderSelection.All)
     }
 
@@ -287,6 +284,7 @@ class MainViewModel(
     }
 
     private val _searchKeyword = MutableStateFlow("")
+    val searchKeyword: StateFlow<String> = _searchKeyword.asStateFlow()
     private val _dateFilter = MutableStateFlow<NoteDateFilter?>(null)
     val dateFilter: StateFlow<NoteDateFilter?> = _dateFilter.asStateFlow()
     private var searchHistoryJob: Job? = null
@@ -305,9 +303,9 @@ class MainViewModel(
         .distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val allNotes: StateFlow<List<NoteEntity>> = _noteSortTypeFlow
+    val allNoteSummaries: StateFlow<List<NoteSummary>> = _noteSortTypeFlow
         .flatMapLatest { sortType ->
-            noteRepository.getAllNotes(sortType)
+            noteRepository.getAllNoteSummaries(sortType)
         }
         .stateIn(
             scope = viewModelScope,
@@ -319,52 +317,78 @@ class MainViewModel(
         val id: String,
         val createdAt: String,
         val updatedAt: String,
-        val title: String,
         val isPinned: Boolean,
         val folderId: String?,
         val noteType: NoteType,
-        val contentLength: Int,
-        val contentHead: String
+        val title: String,
+        val previewTitle: String,
+        val previewText: String,
+        val formattedPreview: String,
+        val firstImageUrl: String?,
+        val summaryVersion: Int
     )
 
-    // Pre-computed card models mapped incrementally off the main thread
-    private var lastCardCacheDay: LocalDate? = null
-    private var cardModelCache = HashMap<CardCacheKey, NoteCardUiModel>()
+    private fun NoteSummary.toCardCacheKey(): CardCacheKey = CardCacheKey(
+        id = id,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        isPinned = isPinned,
+        folderId = folderId,
+        noteType = noteType,
+        title = title,
+        previewTitle = previewTitle,
+        previewText = previewText,
+        formattedPreview = formattedPreview,
+        firstImageUrl = firstImageUrl,
+        summaryVersion = summaryVersion
+    )
 
-    private fun mapNotesToCardUiModels(notes: List<NoteEntity>): List<NoteCardUiModel> {
-        if (notes.isEmpty()) {
-            cardModelCache = HashMap()
+    // Pre-computed card models mapped incrementally off the main thread without reading `content`.
+    private var lastCardCacheDay: LocalDate? = null
+    @Volatile
+    private var cardModelCacheSnapshot: Pair<LocalDate?, Map<CardCacheKey, NoteCardUiModel>> =
+        Pair(null, emptyMap())
+
+    private fun mapSummariesToCardUiModels(summaries: List<NoteSummary>): List<NoteCardUiModel> {
+        if (summaries.isEmpty()) {
+            lastCardCacheDay = null
+            cardModelCacheSnapshot = Pair(null, emptyMap())
             return emptyList()
         }
         val tz = TimeZone.currentSystemDefault()
         val today = Clock.System.now().toLocalDateTime(tz).date
-        val previousCache = if (lastCardCacheDay == today) cardModelCache else HashMap()
-        val nextCache = HashMap<CardCacheKey, NoteCardUiModel>(notes.size)
-        val result = ArrayList<NoteCardUiModel>(notes.size)
-        for (note in notes) {
-            val key = CardCacheKey(
-                id = note.id,
-                createdAt = note.createdAt,
-                updatedAt = note.updatedAt,
-                title = note.title,
-                isPinned = note.isPinned,
-                folderId = note.folderId,
-                noteType = note.noteType,
-                contentLength = note.content.length,
-                contentHead = note.content.take(64)
-            )
+        val (snapshotDay, snapshotMap) = cardModelCacheSnapshot
+        val previousCache = if (lastCardCacheDay == today && snapshotDay == today) snapshotMap else emptyMap()
+        val nextCache = HashMap<CardCacheKey, NoteCardUiModel>(summaries.size)
+        val result = ArrayList<NoteCardUiModel>(summaries.size)
+        for (summary in summaries) {
+            val key = summary.toCardCacheKey()
             val cached = previousCache[key]
-            val model = cached ?: note.toCardUiModel(tz = tz, today = today)
+            val model = cached ?: summary.toCardUiModel(tz = tz, today = today)
             nextCache[key] = model
             result.add(model)
         }
         lastCardCacheDay = today
-        cardModelCache = nextCache
+        cardModelCacheSnapshot = Pair(today, nextCache)
         return result
     }
 
-    val allNoteCards: StateFlow<List<NoteCardUiModel>> = allNotes
-        .map { notes -> mapNotesToCardUiModels(notes) }
+    private fun mapSummariesReusingCache(summaries: List<NoteSummary>): List<NoteCardUiModel> {
+        if (summaries.isEmpty()) return emptyList()
+        val tz = TimeZone.currentSystemDefault()
+        val today = Clock.System.now().toLocalDateTime(tz).date
+        val (snapshotDay, snapshotMap) = cardModelCacheSnapshot
+        val cache = if (snapshotDay == today) snapshotMap else emptyMap()
+        val result = ArrayList<NoteCardUiModel>(summaries.size)
+        for (summary in summaries) {
+            val model = cache[summary.toCardCacheKey()] ?: summary.toCardUiModel(tz = tz, today = today)
+            result.add(model)
+        }
+        return result
+    }
+
+    val allNoteCards: StateFlow<List<NoteCardUiModel>> = allNoteSummaries
+        .map { summaries -> mapSummariesToCardUiModels(summaries) }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -390,18 +414,18 @@ class MainViewModel(
             initialValue = emptyList()
         )
 
-    // 计数（active/uncategorized 直接从 allNotes 派生，避免冷启动额外并发查库）
-    val activeNotesCount: StateFlow<Int> = allNotes
+    // 计数（active/uncategorized 直接从 allNoteSummaries 派生，避免冷启动额外并发查库）
+    val activeNotesCount: StateFlow<Int> = allNoteSummaries
         .map { it.size }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
-    val uncategorizedNotesCount: StateFlow<Int> = allNotes
+    val uncategorizedNotesCount: StateFlow<Int> = allNoteSummaries
         .map { notes -> notes.count { it.folderId == null } }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
-    val pinnedNoteIds: StateFlow<Set<String>> = allNotes
+    val pinnedNoteIds: StateFlow<Set<String>> = allNoteSummaries
         .map { notes -> notes.asSequence().filter { it.isPinned }.map { it.id }.toSet() }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptySet())
@@ -582,7 +606,7 @@ class MainViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val searchResults: StateFlow<List<NoteEntity>> = combine(
+    val searchResultSummaries: StateFlow<List<NoteSummary>> = combine(
         _searchKeyword,
         _dateFilter,
         _noteSortTypeFlow
@@ -593,35 +617,28 @@ class MainViewModel(
             keyword.isEmpty() && filter == null -> flowOf(emptyList())
             keyword.isEmpty() && filter != null -> {
                 val tz = TimeZone.currentSystemDefault()
-                allNotes.map { notes -> notes.filter { filter.matches(it, tz) } }
+                allNoteSummaries.map { notes -> notes.filter { filter.matches(it, tz) } }
             }
 
-            filter == null -> noteRepository.searchNotesByKeyword(keyword, sortType)
+            filter == null -> noteRepository.searchNoteSummariesByKeyword(keyword, sortType)
             else -> {
                 val tz = TimeZone.currentSystemDefault()
-                noteRepository.searchNotesByKeyword(keyword, sortType)
+                noteRepository.searchNoteSummariesByKeyword(keyword, sortType)
                     .map { notes -> notes.filter { filter.matches(it, tz) } }
             }
         }
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.Eagerly,
         initialValue = emptyList()
     )
 
-    val searchResultCards: StateFlow<List<NoteCardUiModel>> = searchResults
-        .map { notes ->
-            if (notes.isEmpty()) emptyList()
-            else {
-                val tz = TimeZone.currentSystemDefault()
-                val today = Clock.System.now().toLocalDateTime(tz).date
-                notes.map { it.toCardUiModel(tz = tz, today = today) }
-            }
-        }
+    val searchResultCards: StateFlow<List<NoteCardUiModel>> = searchResultSummaries
+        .map { summaries -> mapSummariesReusingCache(summaries) }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
+            started = SharingStarted.Eagerly,
             initialValue = emptyList()
         )
 
@@ -639,28 +656,28 @@ class MainViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val trashNotes: StateFlow<Pair<List<NoteCardUiModel>, String>> = _noteSortTypeFlow
         .flatMapLatest { sortType ->
-            noteRepository.getNotesInTrash(sortType)
-                .map { notes: List<NoteEntity> ->
-                    val totalBytes = notes.sumOf { it.content.encodeToByteArray().size }
-                    val sizeString = when {
-                        totalBytes == 0 -> ""
-                        totalBytes < 1024 -> "$totalBytes B"
-                        totalBytes < 1024 * 1024 -> {
-                            val kb = totalBytes / 1024.0
-                            "${(round(kb * 100) / 100)} KB"
-                        }
-
-                        else -> {
-                            val mb = totalBytes / 1024.0 / 1024.0
-                            "${(round(mb * 100) / 100)} MB"
-                        }
+            combine(
+                noteRepository.getTrashNoteSummaries(sortType),
+                noteRepository.getTrashNotesTotalBytes()
+            ) { summaries, totalBytes ->
+                val sizeString = when {
+                    totalBytes <= 0L -> ""
+                    totalBytes < 1024L -> "$totalBytes B"
+                    totalBytes < 1024L * 1024L -> {
+                        val kb = totalBytes / 1024.0
+                        "${(round(kb * 100) / 100)} KB"
                     }
-                    val tz = TimeZone.currentSystemDefault()
-                    val today = Clock.System.now().toLocalDateTime(tz).date
-                    val cards = notes.map { it.toCardUiModel(tz = tz, today = today) }
-                    Pair(cards, sizeString)
+
+                    else -> {
+                        val mb = totalBytes / 1024.0 / 1024.0
+                        "${(round(mb * 100) / 100)} MB"
+                    }
                 }
-                .flowOn(Dispatchers.Default)
+                val tz = TimeZone.currentSystemDefault()
+                val today = Clock.System.now().toLocalDateTime(tz).date
+                val cards = summaries.map { it.toCardUiModel(tz = tz, today = today) }
+                Pair(cards, sizeString)
+            }.flowOn(Dispatchers.Default)
         }
         .stateIn(
             scope = viewModelScope,
@@ -698,6 +715,20 @@ class MainViewModel(
         )
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            noteRepository.backfillMissingSummaries()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            delay(650L)
+            allNoteSummaries
+                .map { summaries -> summaries.take(8).map { it.id } }
+                .distinctUntilChanged()
+                .collect { topIds ->
+                    for (id in topIds) {
+                        noteRepository.prefetchNote(id)
+                    }
+                }
+        }
         viewModelScope.launch {
             foldersWithNoteCounts.collect { folders ->
                 val byId = folders.associateBy { it.folder.id }
@@ -710,14 +741,12 @@ class MainViewModel(
                         if (parentFolder != null && parentFolder.parentId.isNullOrBlank()) {
                             // Current top-level folder became a subfolder -> keep user on its parent + subfolder filter
                             _currentDrawerItem.value = DrawerItem.Folder(parentFolder)
-                            _currentFolderId.value = parentFolder.id
                             selectSubFolder(parentFolder.id, SubFolderSelection.SubFolder(matched.id))
                         } else if (matched != current.folder) {
                             _currentDrawerItem.value = DrawerItem.Folder(matched)
                         }
                     } else {
                         _currentDrawerItem.value = DrawerItem.AllNotes
-                        _currentFolderId.value = null
                     }
                 }
 
@@ -807,25 +836,6 @@ class MainViewModel(
         }
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val currentFolderNotes: StateFlow<List<NoteEntity>> = combine(
-        _currentFolderId,
-        _noteSortTypeFlow
-    ) { folderId, sortType -> folderId to sortType }
-        .flatMapLatest { (folderId, sortType) ->
-            if (folderId.isNullOrEmpty()) flowOf(emptyList())
-            else noteRepository.getNotesByFolderId(folderId, sortType)
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
-            initialValue = emptyList()
-        )
-
-    fun loadNotesByFolder(folderId: String) {
-        _currentFolderId.value = folderId
-    }
-
     fun searchNotes(keyword: String) {
         _searchKeyword.value = keyword
         searchHistoryJob?.cancel()
@@ -868,72 +878,37 @@ class MainViewModel(
     }
 
     fun setNotesPinned(noteIds: Set<String>, pinned: Boolean) {
+        if (noteIds.isEmpty()) return
         viewModelScope.launch {
-            val now = Clock.System.now().toString()
-            noteIds.forEach { noteId ->
-                val note = noteRepository.getNoteById(noteId)
-                note?.let {
-                    if (it.isPinned != pinned) {
-                        noteRepository.updateNote(it.copy(isPinned = pinned, updatedAt = now))
-                    }
-                }
-            }
+            noteRepository.setNotesPinned(noteIds.toList(), pinned)
         }
     }
 
     fun duplicateNotes(noteIds: Set<String>) {
+        if (noteIds.isEmpty()) return
         viewModelScope.launch {
-            noteIds.forEach { noteId ->
-                val note = noteRepository.getNoteById(noteId)
-                note?.let {
-                    val duplicateNote = it.copy(
-                        id = Uuid.random().toString(),
-                        title = it.title + " (\uD83D\uDCD1)",
-                        createdAt = Clock.System.now().toString(),
-                        updatedAt = Clock.System.now().toString()
-                    )
-                    noteRepository.insertNote(duplicateNote)
-                }
-            }
+            noteRepository.duplicateNotes(noteIds.toList())
         }
     }
 
     fun moveNotesToFolder(noteIds: Set<String>, folderId: String?) {
+        if (noteIds.isEmpty()) return
         viewModelScope.launch {
-            val now = Clock.System.now().toString()
-            noteIds.forEach { noteId ->
-                val note = noteRepository.getNoteById(noteId)
-                note?.let {
-                    val updatedNote = it.copy(folderId = folderId, updatedAt = now)
-                    noteRepository.updateNote(updatedNote)
-                }
-            }
+            noteRepository.moveNotesToFolder(noteIds.toList(), folderId)
         }
     }
 
     fun moveNotesToTrash(noteIds: Set<String>) {
+        if (noteIds.isEmpty()) return
         viewModelScope.launch {
-            val now = Clock.System.now().toString()
-            noteIds.forEach { noteId ->
-                val note = noteRepository.getNoteById(noteId)
-                note?.let {
-                    val trashNote = it.copy(isDeleted = true, isPinned = false, updatedAt = now)
-                    noteRepository.updateNote(trashNote)
-                }
-            }
+            noteRepository.moveNotesToTrash(noteIds.toList())
         }
     }
 
     fun restoreNotesFromTrash(noteIds: Set<String>) {
+        if (noteIds.isEmpty()) return
         viewModelScope.launch {
-            val now = Clock.System.now().toString()
-            noteIds.forEach { noteId ->
-                val note = noteRepository.getNoteById(noteId)
-                note?.let {
-                    val restoredNote = it.copy(isDeleted = false, updatedAt = now)
-                    noteRepository.updateNote(restoredNote)
-                }
-            }
+            noteRepository.restoreNotesFromTrash(noteIds.toList())
         }
     }
 
@@ -981,8 +956,30 @@ class MainViewModel(
         return noteId
     }
 
-    fun findCachedNote(noteId: String): NoteEntity? =
-        allNotes.value.firstOrNull { it.id == noteId }
+    fun prefetchNote(noteId: String) {
+        if (noteId.isNotEmpty()) {
+            noteRepository.prefetchNote(noteId)
+        }
+    }
+
+    /**
+     * Primes [NoteLaunchCache] before navigating to [org.yangdai.kori.presentation.navigation.Screen.Note].
+     * Returns the note's [NoteType.ordinal] when known so the route opens with exact editor type on Frame 0.
+     */
+    fun primeNoteLaunch(noteId: String): Int? {
+        noteRepository.getCachedNote(noteId)?.let { full ->
+            NoteLaunchCache.primeFull(full)
+            return full.noteType.ordinal
+        }
+        val summary = allNoteSummaries.value.firstOrNull { it.id == noteId }
+            ?: searchResultSummaries.value.firstOrNull { it.id == noteId }
+        if (summary != null) {
+            val pending = noteRepository.prefetchNote(noteId)
+            NoteLaunchCache.primeSummary(summary = summary, pendingLoad = pending)
+            return summary.noteType.ordinal
+        }
+        return null
+    }
 
     /*----*/
 
@@ -1288,7 +1285,7 @@ class MainViewModel(
     }
 
     suspend fun buildBackupPackagePayload(): BackupPackagePayload = withContext(Dispatchers.IO) {
-        val rawNotes = noteRepository.getAllNotes().firstOrNull() ?: emptyList()
+        val rawNotes = noteRepository.getAllActiveNotesRaw()
         val mediaPaths = extractBackupMediaRelativePaths(rawNotes)
         val encodedNotes = rawNotes.map {
             it.copy(
@@ -1322,7 +1319,7 @@ class MainViewModel(
             delay(300L.milliseconds)
             runCatching {
                 val notes = async {
-                    (noteRepository.getAllNotes().firstOrNull() ?: emptyList())
+                    noteRepository.getAllActiveNotesRaw()
                         .map {
                             it.copy(
                                 title = Base64.encode(it.title.encodeToByteArray()),
@@ -1380,25 +1377,31 @@ class MainViewModel(
                         )
                     }
                 )
-                folderRepository.insertFolders(decodedFolders)
-                noteRepository.insertNotes(
-                    backupData.notes.map {
-                        it.copy(
-                            title = Base64.decode(it.title).decodeToString(),
-                            content = Base64.decode(it.content).decodeToString()
-                        )
-                    }
-                )
-                if (backupData.todos.isNotEmpty()) {
-                    todoRepository.insertTodos(
-                        backupData.todos.map { todo ->
-                            todo.copy(
-                                title = runCatching { Base64.decode(todo.title).decodeToString() }.getOrElse { todo.title },
-                                note = runCatching { Base64.decode(todo.note).decodeToString() }.getOrElse { todo.note },
-                                subtasksJson = runCatching { Base64.decode(todo.subtasksJson).decodeToString() }.getOrElse { todo.subtasksJson }
-                            )
-                        }
+                val decodedNotes = backupData.notes.map {
+                    it.copy(
+                        title = Base64.decode(it.title).decodeToString(),
+                        content = Base64.decode(it.content).decodeToString()
                     )
+                }
+                val decodedTodos = backupData.todos.map { todo ->
+                    todo.copy(
+                        title = runCatching { Base64.decode(todo.title).decodeToString() }.getOrElse { todo.title },
+                        note = runCatching { Base64.decode(todo.note).decodeToString() }.getOrElse { todo.note },
+                        subtasksJson = runCatching { Base64.decode(todo.subtasksJson).decodeToString() }.getOrElse { todo.subtasksJson }
+                    )
+                }
+                // Invalidate sync hash baselines for restored entities so CloudSync fast-path
+                // never skips a note whose restored content differs at the same updatedAt.
+                val restoredKeys = buildList(decodedFolders.size + decodedNotes.size + decodedTodos.size) {
+                    decodedFolders.forEach { add(SyncRecordEntity.folderKey(it.id)) }
+                    decodedNotes.forEach { add(SyncRecordEntity.noteKey(it.id)) }
+                    decodedTodos.forEach { add(SyncRecordEntity.todoKey(it.id)) }
+                }
+                cloudSyncManager.invalidateSyncBaselinesForKeys(restoredKeys)
+                folderRepository.insertFolders(decodedFolders)
+                noteRepository.insertNotes(decodedNotes)
+                if (decodedTodos.isNotEmpty()) {
+                    todoRepository.insertTodos(decodedTodos)
                 }
                 _dataActionState.update { it.copy(progress = 1f) }
             }.onSuccess {

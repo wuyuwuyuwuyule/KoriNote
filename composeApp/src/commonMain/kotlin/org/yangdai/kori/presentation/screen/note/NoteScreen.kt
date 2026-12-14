@@ -646,7 +646,7 @@ fun NoteScreen(
             }
         }
     ) {
-        if (!editingState.isLoaded) {
+        if (!editingState.isLoaded && !editingState.hasHeaderMetadata) {
             Box(Modifier.fillMaxSize())
         } else {
             if (isSearching) {
@@ -702,10 +702,10 @@ fun NoteScreen(
                     }
 
                     val wordCountText = stringResource(Res.string.word_count_suffix, charCount)
-                    val metaText = if (formattedMetaDate.isNotEmpty()) {
-                        "$formattedMetaDate  |  $wordCountText"
-                    } else {
-                        wordCountText
+                    val metaText = when {
+                        !editingState.isLoaded -> formattedMetaDate
+                        formattedMetaDate.isNotEmpty() -> "$formattedMetaDate  |  $wordCountText"
+                        else -> wordCountText
                     }
                     Text(
                         text = metaText,
@@ -784,6 +784,9 @@ fun NoteScreen(
                 }
 
                 else -> {
+                    if (!editingState.isLoaded) {
+                        Box(Modifier.fillMaxWidth().weight(1f))
+                    } else {
                     var firstVisibleCharPosition by remember { mutableIntStateOf(0) }
                     AdaptiveEditorViewer(
                         showDualPane = isWideScreen,
@@ -821,6 +824,7 @@ fun NoteScreen(
                             )
                         } else null
                     )
+                    }
                 }
             }
         }

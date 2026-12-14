@@ -12,5 +12,6 @@ data class NoteEditingState(
     val noteType: NoteType = NoteType.RICH_TEXT,
     val isTemplate: Boolean = false,
     val isNewNote: Boolean = false,
-    val isLoaded: Boolean = false
+    val isLoaded: Boolean = false,
+    val hasHeaderMetadata: Boolean = false
 )

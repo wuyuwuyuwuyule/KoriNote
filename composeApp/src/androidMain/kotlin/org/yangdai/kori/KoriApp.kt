@@ -14,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.koin.android.ext.koin.androidContext
+import org.koin.core.context.GlobalContext
+import org.yangdai.kori.data.cache.NoteContentCache
 import org.yangdai.kori.data.di.initKoin
 import org.yangdai.kori.presentation.component.note.richtext.RichTextWebViewPool
 import org.yangdai.kori.presentation.util.Constants
@@ -40,12 +42,14 @@ class KoriApp : Application() {
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
         ) {
             RichTextWebViewPool.clearIdlePool()
+            GlobalContext.getOrNull()?.getOrNull<NoteContentCache>()?.invalidateAll()
         }
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
         RichTextWebViewPool.clearIdlePool()
+        GlobalContext.getOrNull()?.getOrNull<NoteContentCache>()?.invalidateAll()
     }
 
     private fun registerDynamicShortcutsIfNeeded() {

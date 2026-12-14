@@ -1,24 +1,46 @@
 package org.yangdai.kori.presentation.screen.note
 
+import kotlinx.coroutines.Deferred
 import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.NoteSummary
 
-/**
- * Single-slot synchronous handoff cache so tapping an existing note card hydrates
- * NoteViewModel on Frame 0 before the first composition of NoteScreen.
- * This eliminates the async DB delay that made Rich Text vs Markdown entry animations
- * feel out-of-sync under MINIMAL_ORIGINAL and other presets.
- */
-object NoteLaunchCache {
-    private var cachedNote: NoteEntity? = null
+sealed interface PrimedNoteLaunch {
+    val noteId: String
 
-    fun prime(note: NoteEntity?) {
-        cachedNote = note
+    data class Full(val note: NoteEntity) : PrimedNoteLaunch {
+        override val noteId: String get() = note.id
     }
 
-    fun consume(noteId: String): NoteEntity? {
-        val hit = cachedNote
-        if (hit != null && hit.id == noteId) {
-            cachedNote = null
+    data class Summary(
+        val summary: NoteSummary,
+        val pendingLoad: Deferred<NoteEntity?>? = null
+    ) : PrimedNoteLaunch {
+        override val noteId: String get() = summary.id
+    }
+}
+
+/**
+ * Two-tier synchronous handoff cache so tapping an existing note card hydrates
+ * NoteViewModel on Frame 0 before the first composition of NoteScreen:
+ * - [primeFull]: full [NoteEntity] from LRU cache (zero-delay Frame-0 editor bootstrap).
+ * - [primeSummary]: lightweight [NoteSummary] + in-flight [Deferred] prefetch so title and
+ *   metadata render on Frame 0 while full content arrives from the already-started IO load.
+ */
+object NoteLaunchCache {
+    private var primed: PrimedNoteLaunch? = null
+
+    fun primeFull(note: NoteEntity) {
+        primed = PrimedNoteLaunch.Full(note)
+    }
+
+    fun primeSummary(summary: NoteSummary, pendingLoad: Deferred<NoteEntity?>? = null) {
+        primed = PrimedNoteLaunch.Summary(summary = summary, pendingLoad = pendingLoad)
+    }
+
+    fun consume(noteId: String): PrimedNoteLaunch? {
+        val hit = primed
+        if (hit != null && hit.noteId == noteId) {
+            primed = null
             return hit
         }
         return null

@@ -68,14 +68,13 @@ import org.yangdai.kori.MainActivity
 import org.yangdai.kori.R
 import org.yangdai.kori.data.dataStore
 import org.yangdai.kori.data.getDatabaseBuilder
-import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.NOTE_SUMMARY_VERSION
+import org.yangdai.kori.data.local.entity.NoteSummary
 import org.yangdai.kori.data.local.entity.NoteType
-import org.yangdai.kori.presentation.component.note.richtext.htmlToPlainText
 import org.yangdai.kori.data.local.getRoomDatabase
 import org.yangdai.kori.data.repository.DataStoreRepositoryImpl
 import org.yangdai.kori.data.repository.NoteRepositoryImpl
 import org.yangdai.kori.data.sync.SyncChangeNotifier
-import org.yangdai.kori.presentation.component.note.markdown.Properties.splitPropertiesAndContent
 import java.io.File
 
 class MyAppWidget : GlanceAppWidget() {
@@ -104,41 +103,80 @@ class MyAppWidget : GlanceAppWidget() {
         val dataStoreRepository = DataStoreRepositoryImpl(context.dataStore, eagerPreload = false)
 
         provideContent {
-            val notes by noteRepository.getAllNotes().collectAsState(initial = emptyList())
+            val notes by noteRepository.getRecentNoteSummaries(25).collectAsState(initial = emptyList())
+            val totalCount by noteRepository.getActiveNotesCount().collectAsState(initial = 0)
             val fontSize by dataStoreRepository.intFlow(WIDGET_FONT_SIZE, 14)
                 .collectAsState(initial = 14)
             val maxLines by dataStoreRepository.intFlow(WIDGET_MAX_LINES, 3)
                 .collectAsState(initial = 3)
-            Content(notes, WidgetConfig(fontSize, maxLines))
+            Content(notes, totalCount, WidgetConfig(fontSize, maxLines))
         }
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
         provideContent {
             val notes = listOf(
-                NoteEntity(
+                NoteSummary(
                     id = "1",
                     title = "Sample Note 1",
-                    content = "This is a sample note content with properties."
+                    createdAt = "",
+                    updatedAt = "",
+                    isPinned = false,
+                    isDeleted = false,
+                    folderId = null,
+                    noteType = NoteType.RICH_TEXT,
+                    isTemplate = false,
+                    previewTitle = "Sample Note 1",
+                    previewText = "This is a sample note content with properties.",
+                    formattedPreview = "",
+                    firstImageUrl = null,
+                    summaryVersion = NOTE_SUMMARY_VERSION
                 ),
-                NoteEntity(
+                NoteSummary(
                     id = "2",
                     title = "Sample Note 2",
-                    content = "This is another sample note content with properties."
+                    createdAt = "",
+                    updatedAt = "",
+                    isPinned = false,
+                    isDeleted = false,
+                    folderId = null,
+                    noteType = NoteType.RICH_TEXT,
+                    isTemplate = false,
+                    previewTitle = "Sample Note 2",
+                    previewText = "This is another sample note content with properties.",
+                    formattedPreview = "",
+                    firstImageUrl = null,
+                    summaryVersion = NOTE_SUMMARY_VERSION
                 ),
-                NoteEntity(
+                NoteSummary(
                     id = "3",
                     title = "Sample Note 3",
-                    content = "This is a third sample note content with properties."
+                    createdAt = "",
+                    updatedAt = "",
+                    isPinned = false,
+                    isDeleted = false,
+                    folderId = null,
+                    noteType = NoteType.RICH_TEXT,
+                    isTemplate = false,
+                    previewTitle = "Sample Note 3",
+                    previewText = "This is a third sample note content with properties.",
+                    formattedPreview = "",
+                    firstImageUrl = null,
+                    summaryVersion = NOTE_SUMMARY_VERSION
                 )
             )
-            Content(notes, WidgetConfig(fontSize = 14, maxLines = 3))
+            Content(notes, notes.size, WidgetConfig(fontSize = 14, maxLines = 3))
         }
     }
 
     @Composable
-    private fun Content(notes: List<NoteEntity>, config: WidgetConfig = WidgetConfig()) {
+    private fun Content(
+        notes: List<NoteSummary>,
+        totalCount: Int = notes.size,
+        config: WidgetConfig = WidgetConfig()
+    ) {
         val size = LocalSize.current
+        val displayCount = totalCount.coerceAtLeast(notes.size)
         GlanceTheme {
             if (size.height >= LARGE.height) {
                 Scaffold(
@@ -150,7 +188,7 @@ class MyAppWidget : GlanceAppWidget() {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = LocalContext.current.getString(R.string.app_name) + if (notes.isNotEmpty()) " " else "",
+                                text = LocalContext.current.getString(R.string.app_name) + if (displayCount > 0) " " else "",
                                 maxLines = 1,
                                 style = TextStyle(
                                     color = GlanceTheme.colors.onBackground,
@@ -159,9 +197,9 @@ class MyAppWidget : GlanceAppWidget() {
                                     fontFamily = FontFamily.Serif
                                 )
                             )
-                            val notesCount = if (notes.size > 99) "99+" else notes.size.toString()
+                            val notesCount = if (displayCount > 99) "99+" else displayCount.toString()
                             Text(
-                                text = if (notes.isNotEmpty()) "($notesCount)" else "",
+                                text = if (displayCount > 0) "($notesCount)" else "",
                                 maxLines = 1,
                                 style = TextStyle(
                                     color = GlanceTheme.colors.onBackground,
@@ -299,7 +337,7 @@ class MyAppWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun NoteList(notes: List<NoteEntity>, config: WidgetConfig) {
+    private fun NoteList(notes: List<NoteSummary>, config: WidgetConfig) {
         val size = LocalSize.current
         val spacerHeight =
             if (size.width >= MEDIUM.width && size.height < LARGE.height) 12.dp else 0.dp
@@ -307,7 +345,8 @@ class MyAppWidget : GlanceAppWidget() {
             item {
                 Spacer(GlanceModifier.height(spacerHeight))
             }
-            items(notes.take(25)) {
+            items(notes) {
+                val displayTitle = it.title.ifBlank { it.previewTitle }
                 Column {
                     Column(
                         modifier = GlanceModifier
@@ -321,10 +360,10 @@ class MyAppWidget : GlanceAppWidget() {
                                 )
                             )
                     ) {
-                        if (it.title.isNotEmpty())
+                        if (displayTitle.isNotEmpty())
                             Text(
                                 modifier = GlanceModifier.fillMaxWidth(),
-                                text = it.title,
+                                text = displayTitle,
                                 style = TextStyle(
                                     color = GlanceTheme.colors.onSecondaryContainer,
                                     fontSize = config.fontSize.sp,
@@ -361,15 +400,10 @@ class MyAppWidget : GlanceAppWidget() {
                                     contentDescription = null
                                 )
                             }
-                        } else {
-                            val previewText = if (it.noteType == NoteType.RICH_TEXT) {
-                                htmlToPlainText(it.content)
-                            } else {
-                                it.content.splitPropertiesAndContent().second
-                            }
+                        } else if (it.previewText.isNotEmpty()) {
                             Text(
                                 modifier = GlanceModifier.fillMaxWidth(),
-                                text = previewText,
+                                text = it.previewText,
                                 style = TextStyle(
                                     color = GlanceTheme.colors.onSurface,
                                     fontSize = config.fontSize.sp

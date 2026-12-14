@@ -92,7 +92,7 @@ import kori.composeapp.generated.resources.weekday_wed
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import org.jetbrains.compose.resources.stringResource
-import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.NoteSummary
 import org.yangdai.kori.presentation.screen.main.DateFilterField
 import org.yangdai.kori.presentation.screen.main.DateQuickPreset
 import org.yangdai.kori.presentation.screen.main.NoteDateFilter
@@ -121,7 +121,7 @@ private fun DateSheetDragHandle() = Surface(
 @Composable
 fun DateFilterBottomSheet(
     currentFilter: NoteDateFilter?,
-    allNotes: List<NoteEntity>,
+    allNotes: List<NoteSummary>,
     onDismissRequest: () -> Unit,
     onApplyFilter: (NoteDateFilter?) -> Unit
 ) {
