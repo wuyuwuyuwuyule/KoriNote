@@ -128,8 +128,8 @@ android {
         applicationId = "io.korinote.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 150
-        versionName = "1.5.0"
+        versionCode = 160
+        versionName = "1.6.0"
 
         val oneDriveClientId = providers.environmentVariable("KORINOTE_ONEDRIVE_CLIENT_ID")
             .orElse(providers.gradleProperty("KORINOTE_ONEDRIVE_CLIENT_ID"))
@@ -285,7 +285,7 @@ compose.desktop {
                 TargetFormat.Rpm
             )
             packageName = "KoriNote"
-            packageVersion = "1.3.1"
+            packageVersion = "1.6.0"
             description = "KoriNote - Offline Rich-Text Note-Taking App"
             licenseFile.set(rootProject.file("LICENSE.txt"))
         }
