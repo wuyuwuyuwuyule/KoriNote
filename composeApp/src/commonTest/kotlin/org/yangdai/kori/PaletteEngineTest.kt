@@ -1,10 +1,19 @@
 package org.yangdai.kori
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import org.yangdai.kori.presentation.screen.settings.AppColor
 import org.yangdai.kori.presentation.screen.settings.AppPaletteStyle
+import org.yangdai.kori.presentation.screen.settings.DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR
+import org.yangdai.kori.presentation.screen.settings.PIN_FIXED_GOLD_ARGB
+import org.yangdai.kori.presentation.screen.settings.PinColorMode
+import org.yangdai.kori.presentation.screen.settings.PinColorMode.Companion.toInt
+import org.yangdai.kori.presentation.screen.settings.SubFolderPillColorMode
+import org.yangdai.kori.presentation.screen.settings.SubFolderPillColorMode.Companion.toInt
 import org.yangdai.kori.presentation.theme.generateColorScheme
+import org.yangdai.kori.presentation.theme.resolvePinAccentColor
 import org.yangdai.kori.presentation.theme.resolveSeedArgb
+import org.yangdai.kori.presentation.theme.resolveSubFolderPillPalette
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -81,5 +90,68 @@ class PaletteEngineTest {
         assertEquals(AppColor.BLACK, AppColor.fromInt(7))
         assertEquals(12, AppColor.gridPresets.size)
         assertEquals(20, AppPaletteStyle.entries.size)
+    }
+
+    @Test
+    fun pinColorModesResolveExpectedAccents() {
+        val scheme = generateColorScheme(
+            seedArgb = AppColor.BLUE.seedArgb,
+            style = AppPaletteStyle.CANDY_POP,
+            isDark = false
+        )
+        assertEquals(Color(PIN_FIXED_GOLD_ARGB), resolvePinAccentColor(PinColorMode.FIXED_GOLD, scheme))
+        assertEquals(scheme.primary, resolvePinAccentColor(PinColorMode.PRIMARY, scheme))
+        assertEquals(scheme.tertiary, resolvePinAccentColor(PinColorMode.TERTIARY, scheme))
+
+        for (mode in PinColorMode.entries) {
+            assertEquals(mode, PinColorMode.fromInt(mode.toInt()))
+        }
+        assertEquals(PinColorMode.FIXED_GOLD, PinColorMode.fromInt(999))
+    }
+
+    @Test
+    fun subFolderPillModesAndCustomFixedColorsResolveCleanly() {
+        val lightScheme = generateColorScheme(AppColor.INDIGO.seedArgb, AppPaletteStyle.VIBRANT, isDark = false)
+        val darkScheme = generateColorScheme(AppColor.INDIGO.seedArgb, AppPaletteStyle.VIBRANT, isDark = true)
+
+        assertEquals(
+            lightScheme.primary,
+            resolveSubFolderPillPalette(SubFolderPillColorMode.PRIMARY, 0, lightScheme, isDark = false).selectedText
+        )
+        assertEquals(
+            darkScheme.tertiary,
+            resolveSubFolderPillPalette(SubFolderPillColorMode.TERTIARY, 0, darkScheme, isDark = true).selectedText
+        )
+
+        // Default fixed gold keeps original amber text tones
+        val defaultLight = resolveSubFolderPillPalette(
+            SubFolderPillColorMode.FIXED,
+            DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR,
+            lightScheme,
+            isDark = false
+        )
+        val defaultDark = resolveSubFolderPillPalette(
+            SubFolderPillColorMode.FIXED,
+            DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR,
+            darkScheme,
+            isDark = true
+        )
+        assertEquals(0xFF8C5200.toInt(), defaultLight.selectedText.toArgb())
+        assertEquals(0xFFFFD17A.toInt(), defaultDark.selectedText.toArgb())
+
+        // Arbitrary fixed colors (including extremes) produce distinct, opaque readable text in light vs dark
+        val testColors = listOf(0xFF1976D2.toInt(), 0xFFD81B60.toInt(), 0xFFFFFFFF.toInt(), 0xFF000000.toInt())
+        for (argb in testColors) {
+            val lightPill = resolveSubFolderPillPalette(SubFolderPillColorMode.FIXED, argb, lightScheme, isDark = false)
+            val darkPill = resolveSubFolderPillPalette(SubFolderPillColorMode.FIXED, argb, darkScheme, isDark = true)
+            assertNotEquals(lightPill.selectedText, darkPill.selectedText)
+            assertEquals(0xFF, (lightPill.selectedText.toArgb() ushr 24) and 0xFF)
+            assertEquals(0xFF, (darkPill.selectedText.toArgb() ushr 24) and 0xFF)
+        }
+
+        for (mode in SubFolderPillColorMode.entries) {
+            assertEquals(mode, SubFolderPillColorMode.fromInt(mode.toInt()))
+        }
+        assertEquals(SubFolderPillColorMode.FIXED, SubFolderPillColorMode.fromInt(-1))
     }
 }

@@ -79,6 +79,9 @@ data class StylePaneState(
     val color: AppColor = AppColor.DYNAMIC,
     val paletteStyle: AppPaletteStyle = AppPaletteStyle.TONAL_SPOT,
     val customSeedColor: Int = DEFAULT_CUSTOM_SEED_COLOR,
+    val pinColorMode: PinColorMode = PinColorMode.FIXED_GOLD,
+    val subFolderPillColorMode: SubFolderPillColorMode = SubFolderPillColorMode.FIXED,
+    val subFolderPillFixedColor: Int = DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR,
     val isAppInAmoledMode: Boolean = false,
     val fontSize: Float = 1f,
     val fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
@@ -145,6 +148,30 @@ enum class AppTheme(private val value: Int) {
 }
 
 const val DEFAULT_CUSTOM_SEED_COLOR: Int = 0xFFFFB300.toInt()
+const val PIN_FIXED_GOLD_ARGB: Int = 0xFFF5A623.toInt()
+const val DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR: Int = 0xFFF5A623.toInt()
+
+enum class PinColorMode(private val value: Int) {
+    FIXED_GOLD(0),
+    PRIMARY(1),
+    TERTIARY(2);
+
+    companion object {
+        fun fromInt(value: Int) = entries.firstOrNull { it.value == value } ?: FIXED_GOLD
+        fun PinColorMode.toInt() = value
+    }
+}
+
+enum class SubFolderPillColorMode(private val value: Int) {
+    FIXED(0),
+    PRIMARY(1),
+    TERTIARY(2);
+
+    companion object {
+        fun fromInt(value: Int) = entries.firstOrNull { it.value == value } ?: FIXED
+        fun SubFolderPillColorMode.toInt() = value
+    }
+}
 
 enum class AppColor(private val value: Int, val seedArgb: Int) {
     DYNAMIC(0, 0xFF6750A4.toInt()),

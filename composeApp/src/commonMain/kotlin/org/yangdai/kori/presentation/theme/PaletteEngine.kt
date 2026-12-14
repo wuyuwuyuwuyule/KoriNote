@@ -1,6 +1,7 @@
 package org.yangdai.kori.presentation.theme
 
 import androidx.compose.material3.ColorScheme
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import com.materialkolor.hct.Cam16
 import com.materialkolor.hct.Hct
@@ -17,6 +18,10 @@ import com.materialkolor.scheme.SchemeTonalSpot
 import com.materialkolor.scheme.SchemeVibrant
 import org.yangdai.kori.presentation.screen.settings.AppColor
 import org.yangdai.kori.presentation.screen.settings.AppPaletteStyle
+import org.yangdai.kori.presentation.screen.settings.DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR
+import org.yangdai.kori.presentation.screen.settings.PIN_FIXED_GOLD_ARGB
+import org.yangdai.kori.presentation.screen.settings.PinColorMode
+import org.yangdai.kori.presentation.screen.settings.SubFolderPillColorMode
 import kotlin.math.max
 
 /**
@@ -32,6 +37,76 @@ fun resolveSeedArgb(
     AppColor.DYNAMIC -> dynamicSeedArgb ?: AppColor.PURPLE.seedArgb
     AppColor.CUSTOM -> customSeedColor or (0xFF shl 24)
     else -> color.seedArgb
+}
+
+/**
+ * Resolves the global pinned-indicator accent color.
+ * Fixed mode is intentionally locked to the signature gold (#F5A623).
+ */
+fun resolvePinAccentColor(
+    mode: PinColorMode,
+    colorScheme: ColorScheme
+): Color = when (mode) {
+    PinColorMode.FIXED_GOLD -> Color(PIN_FIXED_GOLD_ARGB)
+    PinColorMode.PRIMARY -> colorScheme.primary
+    PinColorMode.TERTIARY -> colorScheme.tertiary
+}
+
+@Immutable
+data class SubFolderPillPalette(
+    val selectedContainer: Color,
+    val selectedBorder: Color,
+    val selectedText: Color
+)
+
+/**
+ * Resolves the selected-state colors for the secondary subfolder pill bar.
+ * For arbitrary user-chosen fixed colors, HCT tone adaptation ensures crisp legibility
+ * in both light and dark modes while preserving the original amber look for the default gold.
+ */
+fun resolveSubFolderPillPalette(
+    mode: SubFolderPillColorMode,
+    fixedColorArgb: Int,
+    colorScheme: ColorScheme,
+    isDark: Boolean
+): SubFolderPillPalette = when (mode) {
+    SubFolderPillColorMode.PRIMARY -> SubFolderPillPalette(
+        selectedContainer = colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.14f),
+        selectedBorder = colorScheme.primary.copy(alpha = if (isDark) 0.85f else 0.72f),
+        selectedText = colorScheme.primary
+    )
+
+    SubFolderPillColorMode.TERTIARY -> SubFolderPillPalette(
+        selectedContainer = colorScheme.tertiary.copy(alpha = if (isDark) 0.22f else 0.14f),
+        selectedBorder = colorScheme.tertiary.copy(alpha = if (isDark) 0.85f else 0.72f),
+        selectedText = colorScheme.tertiary
+    )
+
+    SubFolderPillColorMode.FIXED -> {
+        val opaqueArgb = fixedColorArgb or (0xFF shl 24)
+        if (opaqueArgb == DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR) {
+            val defaultGold = Color(DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR)
+            SubFolderPillPalette(
+                selectedContainer = defaultGold.copy(alpha = if (isDark) 0.22f else 0.14f),
+                selectedBorder = defaultGold.copy(alpha = if (isDark) 0.85f else 0.75f),
+                selectedText = if (isDark) Color(0xFFFFD17A) else Color(0xFF8C5200)
+            )
+        } else {
+            val hct = Hct.fromInt(opaqueArgb)
+            val isNearNeutral = hct.chroma < 6.0
+            val bgTone = if (isDark) hct.tone.coerceIn(45.0, 75.0) else hct.tone.coerceIn(40.0, 72.0)
+            val borderTone = if (isDark) hct.tone.coerceIn(58.0, 82.0) else hct.tone.coerceIn(32.0, 62.0)
+            val textTone = if (isDark) 84.0 else 34.0
+            val textChroma = if (isNearNeutral) hct.chroma else hct.chroma.coerceAtLeast(32.0)
+            SubFolderPillPalette(
+                selectedContainer = Color(Hct.from(hct.hue, hct.chroma, bgTone).toInt())
+                    .copy(alpha = if (isDark) 0.24f else 0.14f),
+                selectedBorder = Color(Hct.from(hct.hue, hct.chroma, borderTone).toInt())
+                    .copy(alpha = if (isDark) 0.85f else 0.75f),
+                selectedText = Color(Hct.from(hct.hue, textChroma, textTone).toInt())
+            )
+        }
+    }
 }
 
 private data class PaletteCacheKey(

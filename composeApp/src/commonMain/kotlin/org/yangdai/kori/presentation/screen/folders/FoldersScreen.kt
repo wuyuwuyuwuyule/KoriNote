@@ -130,10 +130,12 @@ import org.yangdai.kori.presentation.component.evaluateSwapDirection
 import org.yangdai.kori.presentation.component.flattenFolderHierarchyIds
 import org.yangdai.kori.presentation.component.reconcilePendingFolderHierarchy
 import org.yangdai.kori.presentation.component.rememberPlatformStyleTopAppBarState
+import org.yangdai.kori.presentation.theme.rememberPinAccentColor
 import kotlin.math.abs
 import kotlin.uuid.Uuid
 
-private val FolderPinYellow = Color(0xFFF5A623)
+private val FolderPinYellow: Color
+    @Composable get() = rememberPinAccentColor()
 
 private data class FolderDragTarget(
     val folderId: String,

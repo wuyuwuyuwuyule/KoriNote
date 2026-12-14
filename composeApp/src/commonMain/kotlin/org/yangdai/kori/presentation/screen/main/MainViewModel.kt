@@ -73,6 +73,9 @@ import org.yangdai.kori.presentation.screen.settings.AppFontFamily
 import org.yangdai.kori.presentation.screen.settings.AppPaletteStyle
 import org.yangdai.kori.presentation.screen.settings.AppTheme
 import org.yangdai.kori.presentation.screen.settings.DEFAULT_CUSTOM_SEED_COLOR
+import org.yangdai.kori.presentation.screen.settings.DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR
+import org.yangdai.kori.presentation.screen.settings.PinColorMode
+import org.yangdai.kori.presentation.screen.settings.SubFolderPillColorMode
 import org.yangdai.kori.presentation.screen.settings.BackupData
 import org.yangdai.kori.presentation.screen.settings.BackupPackagePayload
 import org.yangdai.kori.presentation.screen.settings.CardPaneState
@@ -995,6 +998,16 @@ class MainViewModel(
             Constants.Preferences.CUSTOM_SEED_COLOR,
             DEFAULT_CUSTOM_SEED_COLOR
         ),
+        pinColorMode = PinColorMode.fromInt(
+            dataStoreRepository.getInt(Constants.Preferences.PIN_COLOR_MODE, 0)
+        ),
+        subFolderPillColorMode = SubFolderPillColorMode.fromInt(
+            dataStoreRepository.getInt(Constants.Preferences.SUB_FOLDER_PILL_COLOR_MODE, 0)
+        ),
+        subFolderPillFixedColor = dataStoreRepository.getInt(
+            Constants.Preferences.SUB_FOLDER_PILL_FIXED_COLOR,
+            DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR
+        ),
         isAppInAmoledMode = dataStoreRepository.getBoolean(Constants.Preferences.IS_APP_IN_AMOLED_MODE, false),
         fontSize = dataStoreRepository.getFloat(Constants.Preferences.FONT_SIZE, 1f).coerceIn(0.85f, 1.50f),
         fontFamily = AppFontFamily.fromInt(dataStoreRepository.getInt(Constants.Preferences.FONT_FAMILY, 0)),
@@ -1036,6 +1049,20 @@ class MainViewModel(
             )
         },
         combine(
+            dataStoreRepository.intFlow(Constants.Preferences.PIN_COLOR_MODE, 0),
+            dataStoreRepository.intFlow(Constants.Preferences.SUB_FOLDER_PILL_COLOR_MODE, 0),
+            dataStoreRepository.intFlow(
+                Constants.Preferences.SUB_FOLDER_PILL_FIXED_COLOR,
+                DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR
+            )
+        ) { pinColorMode, subFolderPillColorMode, subFolderPillFixedColor ->
+            AccentStylePrefs(
+                pinColorMode = PinColorMode.fromInt(pinColorMode),
+                subFolderPillColorMode = SubFolderPillColorMode.fromInt(subFolderPillColorMode),
+                subFolderPillFixedColor = subFolderPillFixedColor
+            )
+        },
+        combine(
             dataStoreRepository.floatFlow(Constants.Preferences.FONT_SIZE, 1f),
             dataStoreRepository.intFlow(Constants.Preferences.FONT_FAMILY, 0),
             dataStoreRepository.stringFlow(Constants.Preferences.CUSTOM_FONT_PATH),
@@ -1063,8 +1090,11 @@ class MainViewModel(
                 predictiveBackEnabled = predictiveBackEnabled
             )
         }
-    ) { base, fontPrefs, interaction ->
+    ) { base, accentPrefs, fontPrefs, interaction ->
         base.copy(
+            pinColorMode = accentPrefs.pinColorMode,
+            subFolderPillColorMode = accentPrefs.subFolderPillColorMode,
+            subFolderPillFixedColor = accentPrefs.subFolderPillFixedColor,
             fontSize = fontPrefs.fontSize,
             fontFamily = fontPrefs.fontFamily,
             customFontPath = fontPrefs.customFontPath,
@@ -1422,6 +1452,12 @@ class MainViewModel(
         }
     }
 }
+
+private data class AccentStylePrefs(
+    val pinColorMode: PinColorMode,
+    val subFolderPillColorMode: SubFolderPillColorMode,
+    val subFolderPillFixedColor: Int
+)
 
 private data class FontStylePrefs(
     val fontSize: Float,

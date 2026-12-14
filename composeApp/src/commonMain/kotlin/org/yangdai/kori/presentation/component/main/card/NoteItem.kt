@@ -68,11 +68,11 @@ import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.isDesktop
 import org.yangdai.kori.presentation.screen.settings.CardSize
 import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.rememberPinAccentColor
 import org.yangdai.kori.presentation.theme.scaledMotionDuration
 import org.yangdai.kori.presentation.theme.scaledSpringStiffness
 
 private val NoteCardShape = RoundedCornerShape(16.dp)
-private val PinGoldColor = Color(0xFFF5A623)
 private val SelectionFloatAnimSpec = tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing)
 
 @Immutable
@@ -485,17 +485,18 @@ fun NoteCard(
                     val dotColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
 
                     if (note.isPinned) {
+                        val pinColor = rememberPinAccentColor()
                         Icon(
                             imageVector = Icons.Default.PushPin,
                             contentDescription = null,
-                            tint = PinGoldColor,
+                            tint = pinColor,
                             modifier = Modifier.size(12.dp).rotate(42f)
                         )
                         Text(
                             text = stringResource(Res.string.pinned),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
-                            color = PinGoldColor,
+                            color = pinColor,
                             maxLines = 1
                         )
                         Text(

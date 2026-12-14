@@ -67,14 +67,13 @@ import org.yangdai.kori.data.local.entity.defaultFolderColor
 import org.yangdai.kori.domain.model.FolderTreeNode
 import org.yangdai.kori.domain.model.SubFolderSelection
 import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.rememberSubFolderPillPalette
 import org.yangdai.kori.presentation.theme.scaledMotionDuration
 import org.yangdai.kori.presentation.theme.scaledSpringStiffness
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
-
-private val SubPillAccent = Color(0xFFF5A623)
 
 /**
  * 方案 A 二级小胶囊栏：展示「全部(总数)」「子文件夹(数量)...」「未细分(直属数量)」。
@@ -95,13 +94,10 @@ fun SubFolderFilterBar(
     } else {
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
-    val selectedBg = if (isDark) {
-        SubPillAccent.copy(alpha = 0.22f)
-    } else {
-        SubPillAccent.copy(alpha = 0.14f)
-    }
-    val selectedBorder = SubPillAccent.copy(alpha = if (isDark) 0.85f else 0.75f)
-    val selectedText = if (isDark) Color(0xFFFFD17A) else Color(0xFF8C5200)
+    val pillPalette = rememberSubFolderPillPalette()
+    val selectedBg = pillPalette.selectedContainer
+    val selectedBorder = pillPalette.selectedBorder
+    val selectedText = pillPalette.selectedText
     val borderStrokeColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
 
     val activeListIndex = remember(selection, node.children) {

@@ -65,11 +65,13 @@ import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.defaultFolderColor
 import org.yangdai.kori.domain.model.FolderTreeNode
 import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.rememberPinAccentColor
 import org.yangdai.kori.presentation.theme.scaledMotionDuration
 import org.yangdai.kori.presentation.theme.scaledSpringStiffness
 import kotlin.math.abs
 
-private val PillPinYellow = Color(0xFFF5A623)
+private val PillPinColor: Color
+    @Composable get() = rememberPinAccentColor()
 
 @Composable
 fun FolderFilterBar(
@@ -358,7 +360,7 @@ private fun FolderFilterPill(
                 Icon(
                     imageVector = Icons.Default.PushPin,
                     contentDescription = null,
-                    tint = PillPinYellow,
+                    tint = PillPinColor,
                     modifier = Modifier.size(11.dp).rotate(42f)
                 )
             } else if (accentDotColor != null) {

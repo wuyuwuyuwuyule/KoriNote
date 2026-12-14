@@ -6,6 +6,8 @@ import org.yangdai.kori.presentation.screen.settings.AppColor
 import org.yangdai.kori.presentation.screen.settings.AppFontFamily
 import org.yangdai.kori.presentation.screen.settings.AppMotionStyle
 import org.yangdai.kori.presentation.screen.settings.AppPaletteStyle
+import org.yangdai.kori.presentation.screen.settings.PinColorMode
+import org.yangdai.kori.presentation.screen.settings.SubFolderPillColorMode
 
 @Composable
 actual fun rememberDynamicSeedArgb(): Int? = null
@@ -17,6 +19,9 @@ actual fun KoriTheme(
     color: AppColor,
     paletteStyle: AppPaletteStyle,
     customSeedColor: Int,
+    pinColorMode: PinColorMode,
+    subFolderPillColorMode: SubFolderPillColorMode,
+    subFolderPillFixedColor: Int,
     fontScale: Float,
     fontFamily: AppFontFamily,
     customFontPath: String,
@@ -35,6 +40,9 @@ actual fun KoriTheme(
         darkMode = darkMode,
         amoledMode = amoledMode,
         targetColorScheme = targetColorScheme,
+        pinColorMode = pinColorMode,
+        subFolderPillColorMode = subFolderPillColorMode,
+        subFolderPillFixedColor = subFolderPillFixedColor,
         fontScale = fontScale,
         fontFamily = fontFamily,
         customFontPath = customFontPath,

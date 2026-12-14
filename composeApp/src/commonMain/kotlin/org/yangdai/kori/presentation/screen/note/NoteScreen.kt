@@ -153,9 +153,11 @@ import org.yangdai.kori.presentation.component.note.richtext.htmlToPlainText
 import org.yangdai.kori.presentation.component.note.richtext.rememberRichTextEditorController
 import org.yangdai.kori.presentation.navigation.Screen
 import org.yangdai.kori.presentation.navigation.UiEvent
+import org.yangdai.kori.presentation.theme.rememberPinAccentColor
 import org.yangdai.kori.presentation.util.rememberIsScreenWidthExpanded
 
-private val NotePinYellow = Color(0xFFF5A623)
+private val NotePinYellow: Color
+    @Composable get() = rememberPinAccentColor()
 
 private const val SYNC_INITIAL_CHAR_COUNT_HTML_LIMIT = 4_000
 private const val CHAR_COUNT_EDIT_DEBOUNCE_MS = 200L

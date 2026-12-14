@@ -7,6 +7,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -26,6 +27,9 @@ import org.yangdai.kori.presentation.screen.settings.AppFontFamily
 import org.yangdai.kori.presentation.screen.settings.AppMotionStyle
 import org.yangdai.kori.presentation.screen.settings.AppPaletteStyle
 import org.yangdai.kori.presentation.screen.settings.DEFAULT_CUSTOM_SEED_COLOR
+import org.yangdai.kori.presentation.screen.settings.DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR
+import org.yangdai.kori.presentation.screen.settings.PinColorMode
+import org.yangdai.kori.presentation.screen.settings.SubFolderPillColorMode
 
 // 色彩过渡动画时长常量（毫秒）
 private const val COLOR_ANIMATION_DURATION = 500
@@ -34,6 +38,9 @@ private const val COLOR_ANIMATION_DURATION = 500
 data class AppConfig(
     val darkMode: Boolean = false,
     val amoledMode: Boolean = false,
+    val pinColorMode: PinColorMode = PinColorMode.FIXED_GOLD,
+    val subFolderPillColorMode: SubFolderPillColorMode = SubFolderPillColorMode.FIXED,
+    val subFolderPillFixedColor: Int = DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR,
     val fontScale: Float = 1f,
     val fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     val customFontPath: String = "",
@@ -44,6 +51,33 @@ data class AppConfig(
 )
 
 val LocalAppConfig = staticCompositionLocalOf { AppConfig() }
+
+@Composable
+fun rememberPinAccentColor(): Color {
+    val mode = LocalAppConfig.current.pinColorMode
+    val scheme = MaterialTheme.colorScheme
+    return resolvePinAccentColor(mode = mode, colorScheme = scheme)
+}
+
+@Composable
+fun rememberSubFolderPillPalette(): SubFolderPillPalette {
+    val config = LocalAppConfig.current
+    val scheme = MaterialTheme.colorScheme
+    return remember(
+        config.subFolderPillColorMode,
+        config.subFolderPillFixedColor,
+        config.darkMode,
+        scheme.primary,
+        scheme.tertiary
+    ) {
+        resolveSubFolderPillPalette(
+            mode = config.subFolderPillColorMode,
+            fixedColorArgb = config.subFolderPillFixedColor,
+            colorScheme = scheme,
+            isDark = config.darkMode
+        )
+    }
+}
 
 /**
  * 使颜色变暗的辅助函数
@@ -180,6 +214,9 @@ expect fun KoriTheme(
     color: AppColor = AppColor.DYNAMIC,
     paletteStyle: AppPaletteStyle = AppPaletteStyle.TONAL_SPOT,
     customSeedColor: Int = DEFAULT_CUSTOM_SEED_COLOR,
+    pinColorMode: PinColorMode = PinColorMode.FIXED_GOLD,
+    subFolderPillColorMode: SubFolderPillColorMode = SubFolderPillColorMode.FIXED,
+    subFolderPillFixedColor: Int = DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR,
     fontScale: Float = 1f,
     fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     customFontPath: String = "",
@@ -196,6 +233,9 @@ fun ExpressiveTheme(
     darkMode: Boolean,
     amoledMode: Boolean,
     targetColorScheme: ColorScheme,
+    pinColorMode: PinColorMode = PinColorMode.FIXED_GOLD,
+    subFolderPillColorMode: SubFolderPillColorMode = SubFolderPillColorMode.FIXED,
+    subFolderPillFixedColor: Int = DEFAULT_SUB_FOLDER_PILL_FIXED_COLOR,
     fontScale: Float,
     fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     customFontPath: String = "",
@@ -260,6 +300,9 @@ fun ExpressiveTheme(
         LocalAppConfig provides AppConfig(
             darkMode = darkMode,
             amoledMode = amoledMode,
+            pinColorMode = pinColorMode,
+            subFolderPillColorMode = subFolderPillColorMode,
+            subFolderPillFixedColor = subFolderPillFixedColor,
             fontScale = fontScale,
             fontFamily = fontFamily,
             customFontPath = customFontPath,

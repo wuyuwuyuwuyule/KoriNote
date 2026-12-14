@@ -466,4 +466,14 @@
     <string name="palette_preview_note2_body">整理本周摘录与待办事项，按主题有序归档。</string>
     <string name="palette_preview_pinned">置顶</string>
     <string name="palette_preview_time">刚刚</string>
+    <string name="palette_preview_yesterday">昨天</string>
+    <string name="palette_preview_sub_meeting">会议</string>
+    <string name="pin_color_title">置顶标记颜色</string>
+    <string name="pin_color_fixed_gold">固定金色</string>
+    <string name="accent_follow_primary">跟随主色</string>
+    <string name="accent_follow_tertiary">跟随点缀色</string>
+    <string name="subfolder_pill_color_title">二级子文件夹胶囊</string>
+    <string name="subfolder_pill_color_fixed">固定颜色</string>
+    <string name="subfolder_pill_fixed_color_title">自定义胶囊固定色</string>
+    <string name="subfolder_pill_fixed_color_hint">拖动色盘选取任意固定颜色，深浅模式自动保持清晰对比度</string>
 </resources>

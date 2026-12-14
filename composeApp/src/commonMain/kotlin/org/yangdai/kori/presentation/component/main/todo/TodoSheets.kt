@@ -115,9 +115,11 @@ import org.yangdai.kori.data.local.entity.TodoSubTask
 import org.yangdai.kori.data.local.entity.decodeTodoSubTasks
 import org.yangdai.kori.presentation.screen.main.formatFullIsoDate
 import org.yangdai.kori.presentation.screen.main.todayLocalDate
+import org.yangdai.kori.presentation.theme.rememberPinAccentColor
 import kotlin.uuid.Uuid
 
-internal val TodoPinYellow = Color(0xFFF5A623)
+internal val TodoPinYellow: Color
+    @Composable get() = rememberPinAccentColor()
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable

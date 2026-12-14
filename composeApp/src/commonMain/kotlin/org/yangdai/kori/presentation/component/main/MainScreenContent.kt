@@ -187,6 +187,7 @@ import org.yangdai.kori.presentation.component.main.todo.TodoQuickAddSheet
 import org.yangdai.kori.presentation.navigation.Screen
 import org.yangdai.kori.presentation.screen.main.MainViewModel
 import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.rememberPinAccentColor
 import org.yangdai.kori.presentation.theme.scaledMotionDuration
 import org.yangdai.kori.presentation.theme.scaledSpringStiffness
 import org.yangdai.kori.presentation.util.rememberIsScreenWidthExpanded
@@ -675,11 +676,12 @@ fun MainScreenContent(
                                         selectedCount,
                                         selectedCount
                                     )
+                                val pinAccentColor = rememberPinAccentColor()
                                 TooltipIconButton(
                                     hint = stringResource(if (allSelectedPinned) Res.string.unpin else Res.string.pin),
                                     icon = if (allSelectedPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
                                     colors = IconButtonDefaults.iconButtonColors(
-                                        contentColor = if (allSelectedPinned) Color(0xFFF5A623) else LocalContentColor.current
+                                        contentColor = if (allSelectedPinned) pinAccentColor else LocalContentColor.current
                                     ),
                                     onClick = {
                                         val targetPinned = !allSelectedPinned

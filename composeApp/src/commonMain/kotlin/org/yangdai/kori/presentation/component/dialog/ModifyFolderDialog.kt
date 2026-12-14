@@ -93,6 +93,9 @@ import kori.composeapp.generated.resources.parent_folder_none
 import kori.composeapp.generated.resources.pin_folder
 import kori.composeapp.generated.resources.unpin_folder
 import kotlinx.coroutines.launch
+import org.yangdai.kori.presentation.screen.settings.PinColorMode
+import org.yangdai.kori.presentation.theme.LocalAppConfig
+import org.yangdai.kori.presentation.theme.rememberPinAccentColor
 import org.jetbrains.compose.resources.stringResource
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.defaultFolderColor
@@ -180,6 +183,13 @@ fun SharedTransitionScope.ModifyFolderDialog(
                         style = MaterialTheme.typography.headlineSmallEmphasized
                             .copy(color = AlertDialogDefaults.titleContentColor)
                     )
+                    val appConfig = LocalAppConfig.current
+                    val pinColor = rememberPinAccentColor()
+                    val pinCheckedContentColor = if (appConfig.pinColorMode == PinColorMode.FIXED_GOLD && !appConfig.darkMode) {
+                        Color(0xFFD98A00)
+                    } else {
+                        pinColor
+                    }
                     FilledIconToggleButton(
                         checked = isStarred,
                         onCheckedChange = {
@@ -191,8 +201,8 @@ fun SharedTransitionScope.ModifyFolderDialog(
                         },
                         shapes = IconButtonDefaults.toggleableShapes(),
                         colors = IconButtonDefaults.filledIconToggleButtonColors(
-                            checkedContainerColor = Color(0xFFF5A623).copy(alpha = 0.22f),
-                            checkedContentColor = Color(0xFFD98A00)
+                            checkedContainerColor = pinColor.copy(alpha = 0.22f),
+                            checkedContentColor = pinCheckedContentColor
                         )
                     ) {
                         Icon(

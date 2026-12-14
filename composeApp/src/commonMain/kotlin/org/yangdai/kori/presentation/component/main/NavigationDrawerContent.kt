@@ -119,8 +119,10 @@ import org.yangdai.kori.domain.model.SubFolderSelection
 import org.yangdai.kori.presentation.component.TooltipIconButton
 import org.yangdai.kori.presentation.component.setting.detail.formatSyncRelativeTime
 import org.yangdai.kori.presentation.navigation.Screen
+import org.yangdai.kori.presentation.theme.rememberPinAccentColor
 
-private val PinYellowColor = Color(0xFFF5A623)
+private val PinYellowColor: Color
+    @Composable get() = rememberPinAccentColor()
 
 /**
  * 抽屉状态数据类，用于统一管理抽屉中需要显示的所有数据
