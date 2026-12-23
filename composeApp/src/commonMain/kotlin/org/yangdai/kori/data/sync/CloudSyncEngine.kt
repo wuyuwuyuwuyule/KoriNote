@@ -1293,6 +1293,10 @@ class CloudSyncEngine internal constructor(
             if (!folder.parentId.isNullOrEmpty()) {
                 append('\u0000').append(folder.parentId)
             }
+            // Only append excludeFromAll marker when true so existing folders keep identical hashes
+            if (folder.excludeFromAll) {
+                append('\u0000').append("excludeFromAll:true")
+            }
         }
         return platformSupport.sha256Hex(canonical.encodeToByteArray())
     }

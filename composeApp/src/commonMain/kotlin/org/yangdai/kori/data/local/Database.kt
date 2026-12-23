@@ -205,6 +205,14 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
     }
 }
 
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "ALTER TABLE folders ADD COLUMN exclude_from_all INTEGER NOT NULL DEFAULT 0"
+        )
+    }
+}
+
 @Database(
     entities = [
         NoteEntity::class,
@@ -214,7 +222,7 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
         SyncRecordEntity::class,
         TodoEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 @ConstructedBy(AppDatabaseConstructor::class)
@@ -244,7 +252,8 @@ fun getRoomDatabase(
             MIGRATION_4_5,
             MIGRATION_5_6,
             MIGRATION_6_7,
-            MIGRATION_7_8
+            MIGRATION_7_8,
+            MIGRATION_8_9
         )
         .addCallback(
             object : RoomDatabase.Callback() {

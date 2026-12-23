@@ -65,6 +65,7 @@ import org.yangdai.kori.domain.model.FolderTreeNode
 import org.yangdai.kori.domain.model.SubFolderSelection
 import org.yangdai.kori.domain.model.buildFolderHierarchy
 import org.yangdai.kori.domain.model.canAssignParentFolder
+import org.yangdai.kori.domain.model.computeExcludedFolderIds
 import org.yangdai.kori.domain.model.sanitizeTwoLevelFolders
 import org.yangdai.kori.domain.repository.DataStoreRepository
 import org.yangdai.kori.domain.repository.FolderRepository
@@ -418,12 +419,7 @@ class MainViewModel(
             initialValue = emptyList()
         )
 
-    // 计数（active/uncategorized 直接从 allNoteSummaries 派生，避免冷启动额外并发查库）
-    val activeNotesCount: StateFlow<Int> = allNoteSummaries
-        .map { it.size }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
-
+    // 计数（uncategorized 直接从 allNoteSummaries 派生，避免冷启动额外并发查库）
     val uncategorizedNotesCount: StateFlow<Int> = allNoteSummaries
         .map { notes -> notes.count { it.folderId == null } }
         .distinctUntilChanged()
@@ -763,6 +759,39 @@ class MainViewModel(
             initialValue = emptyList()
         )
 
+    val excludedFromAllFolderIds: StateFlow<Set<String>> = foldersWithNoteCounts
+        .map { entries -> computeExcludedFolderIds(entries.map { it.folder }) }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptySet()
+        )
+
+    /** 「全部」标签页实际展示的笔记列表（过滤掉开启了「不在全部中显示」的文件夹及其继承子文件夹） */
+    val visibleAllNoteCards: StateFlow<List<NoteCardUiModel>> = combine(
+        allNoteCards,
+        excludedFromAllFolderIds
+    ) { cards, excludedIds ->
+        if (excludedIds.isEmpty()) cards else cards.filter { it.folderId !in excludedIds }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
+
+    /** 抽屉「全部内容」计数（与「全部」标签页可见笔记数保持一致） */
+    val activeNotesCount: StateFlow<Int> = combine(
+        allNoteSummaries,
+        excludedFromAllFolderIds
+    ) { notes, excludedIds ->
+        if (excludedIds.isEmpty()) notes.size else notes.count { it.folderId !in excludedIds }
+    }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             noteRepository.backfillMissingSummaries()
@@ -770,8 +799,8 @@ class MainViewModel(
         }
         viewModelScope.launch(Dispatchers.IO) {
             delay(650L)
-            allNoteSummaries
-                .map { summaries -> summaries.take(8).map { it.id } }
+            visibleAllNoteCards
+                .map { cards -> cards.take(8).map { it.id } }
                 .distinctUntilChanged()
                 .collect { topIds ->
                     for (id in topIds) {
@@ -827,7 +856,8 @@ class MainViewModel(
         name: String,
         colorValue: Long = defaultFolderColor,
         isStarred: Boolean = false,
-        parentId: String? = null
+        parentId: String? = null,
+        excludeFromAll: Boolean = false
     ) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
@@ -843,7 +873,8 @@ class MainViewModel(
                     colorValue = colorValue,
                     isStarred = isStarred,
                     sortOrder = nextOrder,
-                    parentId = safeParentId
+                    parentId = safeParentId,
+                    excludeFromAll = excludeFromAll
                 )
             )
         }
@@ -865,6 +896,12 @@ class MainViewModel(
     fun toggleFolderPin(folder: FolderEntity) {
         viewModelScope.launch {
             folderRepository.updateFolder(folder.copy(isStarred = !folder.isStarred))
+        }
+    }
+
+    fun toggleFolderExcludeFromAll(folder: FolderEntity) {
+        viewModelScope.launch {
+            folderRepository.updateFolder(folder.copy(excludeFromAll = !folder.excludeFromAll))
         }
     }
 

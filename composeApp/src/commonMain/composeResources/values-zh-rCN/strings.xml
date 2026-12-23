@@ -476,4 +476,9 @@
     <string name="subfolder_pill_color_fixed">固定</string>
     <string name="subfolder_pill_fixed_color_title">自定义胶囊固定色</string>
     <string name="subfolder_pill_fixed_color_hint">拖动色盘选取任意固定颜色，深浅模式自动保持清晰对比度</string>
+    <string name="exclude_from_all_title">不在「全部」中显示</string>
+    <string name="exclude_from_all_hint">此文件夹及子文件夹的笔记不出现在「全部」与小组件中，仍可进入查看或搜索</string>
+    <string name="exclude_from_all_inherited_hint">父文件夹已隐藏，该子文件夹自动继承隐藏</string>
+    <string name="show_in_all_action">在「全部」中显示</string>
+    <string name="exclude_from_all_badge">已从全部隐藏</string>
 </resources>

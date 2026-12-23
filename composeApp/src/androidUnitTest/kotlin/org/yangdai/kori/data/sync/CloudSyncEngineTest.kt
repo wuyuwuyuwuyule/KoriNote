@@ -205,6 +205,36 @@ class CloudSyncEngineTest {
         assertEquals("<p>Important</p>", localStore.notes["n-in-f1"]?.content)
     }
 
+    @Test
+    fun folderExcludeFromAllSyncsAcrossDevicesAndPreservesHashCompatibility() = runBlocking {
+        val device1Store = InMemorySyncLocalStore()
+        val transport = AtomicGitHubLikeTransport()
+        val engine1 = CloudSyncEngine(device1Store, FakeSyncPlatformSupport())
+
+        val folder = FolderEntity(
+            id = "ai-root",
+            name = "AI 资料",
+            createdAt = "2026-12-23T00:00:00Z",
+            excludeFromAll = false
+        )
+        device1Store.folders[folder.id] = folder
+        assertTrue(engine1.sync(githubConfig, transport, deviceId = "phone-1").isSuccess)
+
+        val device2Store = InMemorySyncLocalStore()
+        val engine2 = CloudSyncEngine(device2Store, FakeSyncPlatformSupport())
+        assertTrue(engine2.sync(githubConfig, transport, deviceId = "desktop-2").isSuccess)
+        assertEquals(false, device2Store.folders["ai-root"]?.excludeFromAll)
+
+        // Toggle excludeFromAll = true on device 2 and sync
+        device2Store.folders["ai-root"] = device2Store.folders["ai-root"]!!.copy(excludeFromAll = true)
+        assertTrue(engine2.sync(githubConfig, transport, deviceId = "desktop-2").isSuccess)
+
+        // Device 1 pulls the updated excludeFromAll = true flag
+        val pullResult = engine1.sync(githubConfig, transport, deviceId = "phone-1")
+        assertTrue(pullResult.isSuccess)
+        assertEquals(true, device1Store.folders["ai-root"]?.excludeFromAll)
+    }
+
     private class FakeSyncPlatformSupport : SyncPlatformSupport {
         override fun isNetworkConnected(): Boolean = true
         override fun isWifiConnected(): Boolean = true

@@ -102,6 +102,9 @@ fun MainScreen(
                 onTogglePinFolder = { folder ->
                     viewModel.toggleFolderPin(folder)
                 },
+                onToggleExcludeFromAll = { folder ->
+                    viewModel.toggleFolderExcludeFromAll(folder)
+                },
                 onRenameFolder = { folder ->
                     renamingFolder = folder
                 },

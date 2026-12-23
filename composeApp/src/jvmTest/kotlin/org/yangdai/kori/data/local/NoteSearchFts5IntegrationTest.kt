@@ -261,4 +261,35 @@ class NoteSearchFts5IntegrationTest {
 
         runFtsIntegrityCheck()
     }
+
+    @Test
+    fun visibleWidgetQueriesExcludeHiddenFoldersAndInheritedChildrenWhileSearchStillFindsThem() = runBlocking {
+        val aiParent = FolderEntity(id = "f-ai", name = "AI 资料", excludeFromAll = true)
+        val aiChild = FolderEntity(id = "f-ai-sub", name = "AI 摘要", parentId = "f-ai", excludeFromAll = false)
+        val workParent = FolderEntity(id = "f-work", name = "工作", excludeFromAll = false)
+        val workHiddenChild = FolderEntity(id = "f-work-ai", name = "工作草稿", parentId = "f-work", excludeFromAll = true)
+        folderRepository.insertFolders(listOf(aiParent, aiChild, workParent, workHiddenChild))
+
+        noteRepository.insertNotes(
+            listOf(
+                NoteEntity(id = "n-ai-root", title = "AI 总结", content = "<p>隐藏检索词</p>", folderId = "f-ai"),
+                NoteEntity(id = "n-ai-sub", title = "AI 子摘要", content = "<p>隐藏检索词</p>", folderId = "f-ai-sub"),
+                NoteEntity(id = "n-work", title = "正常周报", content = "<p>隐藏检索词</p>", folderId = "f-work"),
+                NoteEntity(id = "n-work-draft", title = "隐藏草稿", content = "<p>隐藏检索词</p>", folderId = "f-work-ai"),
+                NoteEntity(id = "n-uncat", title = "未分类灵感", content = "<p>隐藏检索词</p>", folderId = null)
+            )
+        )
+
+        // Widget / visible queries filter out hidden parent, inherited child, and hidden child
+        assertEquals(2, noteRepository.getVisibleActiveNotesCount().first())
+        val visibleRecent = noteRepository.getVisibleRecentNoteSummaries(25).first()
+        assertEquals(setOf("n-work", "n-uncat"), visibleRecent.map { it.id }.toSet())
+
+        // Global active count still sees all 5
+        assertEquals(5, noteRepository.getActiveNotesCount().first())
+
+        // Global FTS5 search still finds notes inside hidden folders
+        val searchHits = noteRepository.searchNoteHitsByKeyword("隐藏检索词", NoteSortType.UPDATE_TIME_DESC).first()
+        assertEquals(5, searchHits.size)
+    }
 }

@@ -16,6 +16,9 @@ import org.yangdai.kori.data.local.entity.NoteSyncMeta
 private const val NOTE_SUMMARY_COLUMNS =
     "id, title, created_at, updated_at, is_pinned, is_deleted, folder_id, note_type, is_template, preview_title, preview_text, formatted_preview, first_image_url, summary_version"
 
+private const val QUALIFIED_NOTE_SUMMARY_COLUMNS =
+    "n.id, n.title, n.created_at, n.updated_at, n.is_pinned, n.is_deleted, n.folder_id, n.note_type, n.is_template, n.preview_title, n.preview_text, n.formatted_preview, n.first_image_url, n.summary_version"
+
 @Dao
 interface NoteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -151,6 +154,19 @@ interface NoteDao {
     @Query("SELECT COUNT(*) FROM notes WHERE is_deleted = 0 AND is_template = 0")
     fun getActiveNotesCount(): Flow<Int>
 
+    @Query(
+        """
+        SELECT COUNT(*) FROM notes n
+        LEFT JOIN folders f ON n.folder_id = f.id
+        LEFT JOIN folders pf ON f.parent_id = pf.id
+        WHERE n.is_deleted = 0
+          AND n.is_template = 0
+          AND COALESCE(f.exclude_from_all, 0) = 0
+          AND COALESCE(pf.exclude_from_all, 0) = 0
+        """
+    )
+    fun getVisibleActiveNotesCount(): Flow<Int>
+
     @Query("SELECT COUNT(*) FROM notes WHERE folder_id IS NULL AND is_deleted = 0 AND is_template = 0")
     fun getUncategorizedNotesCount(): Flow<Int>
 
@@ -244,6 +260,21 @@ interface NoteDao {
         "SELECT $NOTE_SUMMARY_COLUMNS FROM notes WHERE is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, updated_at DESC LIMIT :limit"
     )
     fun getRecentNoteSummaries(limit: Int = 25): Flow<List<NoteSummary>>
+
+    @Query(
+        """
+        SELECT $QUALIFIED_NOTE_SUMMARY_COLUMNS FROM notes n
+        LEFT JOIN folders f ON n.folder_id = f.id
+        LEFT JOIN folders pf ON f.parent_id = pf.id
+        WHERE n.is_deleted = 0
+          AND n.is_template = 0
+          AND COALESCE(f.exclude_from_all, 0) = 0
+          AND COALESCE(pf.exclude_from_all, 0) = 0
+        ORDER BY n.is_pinned DESC, n.updated_at DESC
+        LIMIT :limit
+        """
+    )
+    fun getVisibleRecentNoteSummaries(limit: Int = 25): Flow<List<NoteSummary>>
 
     // 活跃笔记摘要（6 种排序）
     @Query("SELECT $NOTE_SUMMARY_COLUMNS FROM notes WHERE is_deleted = 0 AND is_template = 0 ORDER BY is_pinned DESC, title ASC")

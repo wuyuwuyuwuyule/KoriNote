@@ -476,4 +476,9 @@
     <string name="subfolder_pill_color_fixed">固定</string>
     <string name="subfolder_pill_fixed_color_title">自訂膠囊固定色</string>
     <string name="subfolder_pill_fixed_color_hint">拖曳色盤選取任意固定顏色，深淺模式自動保持清晰對比度</string>
+    <string name="exclude_from_all_title">不在「全部」中顯示</string>
+    <string name="exclude_from_all_hint">此資料夾及子資料夾的筆記不出現在「全部」與小工具中，仍可進入查看或搜尋</string>
+    <string name="exclude_from_all_inherited_hint">父資料夾已隱藏，該子資料夾自動繼承隱藏</string>
+    <string name="show_in_all_action">在「全部」中顯示</string>
+    <string name="exclude_from_all_badge">已從全部隱藏</string>
 </resources>

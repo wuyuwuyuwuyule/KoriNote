@@ -25,6 +25,7 @@ interface NoteRepository {
     fun getTrashNotesCount(): Flow<Int>
     fun getTrashNotesTotalBytes(): Flow<Long>
     fun getActiveNotesCount(): Flow<Int>
+    fun getVisibleActiveNotesCount(): Flow<Int>
     fun getUncategorizedNotesCount(): Flow<Int>
     fun getTemplatesCount(): Flow<Int>
     suspend fun getNoteById(id: String): NoteEntity?
@@ -38,6 +39,11 @@ interface NoteRepository {
      * 获取最近修改的活跃笔记摘要（供桌面小组件等轻量场景使用）
      */
     fun getRecentNoteSummaries(limit: Int = 25): Flow<List<NoteSummary>>
+
+    /**
+     * 获取最近修改的可见活跃笔记摘要（自动过滤自身或父文件夹开启「不在全部中显示」的笔记，供桌面小组件使用）
+     */
+    fun getVisibleRecentNoteSummaries(limit: Int = 25): Flow<List<NoteSummary>>
 
     /**
      * 获取回收站中的笔记摘要（不加载正文 content）

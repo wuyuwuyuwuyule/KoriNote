@@ -479,4 +479,9 @@
     <string name="subfolder_pill_color_fixed">Fixed</string>
     <string name="subfolder_pill_fixed_color_title">Subfolder fixed color</string>
     <string name="subfolder_pill_fixed_color_hint">Pick any fixed color; text &amp; border contrast adapts automatically</string>
+    <string name="exclude_from_all_title">Hide from "All"</string>
+    <string name="exclude_from_all_hint">Notes here (and in subfolders) stay out of All and the widget, while remaining searchable</string>
+    <string name="exclude_from_all_inherited_hint">Inherited from parent folder (already hidden from "All")</string>
+    <string name="show_in_all_action">Show in "All"</string>
+    <string name="exclude_from_all_badge">Hidden from All</string>
 </resources>

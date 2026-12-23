@@ -1353,6 +1353,7 @@ fun MainScreenContent(
                 }
                 MainSection.NOTES -> {
                     val allNoteCards by viewModel.allNoteCards.collectAsStateWithLifecycle()
+                    val visibleAllNoteCards by viewModel.visibleAllNoteCards.collectAsStateWithLifecycle()
                     val uncategorizedNoteCards by viewModel.uncategorizedNoteCards.collectAsStateWithLifecycle()
                     val notesByFolderId by viewModel.noteCardsByFolderId.collectAsStateWithLifecycle()
                     val searchResultCards by viewModel.searchResultCards.collectAsStateWithLifecycle()
@@ -1672,6 +1673,7 @@ fun MainScreenContent(
                                                 folderNodeById = folderNodeById,
                                                 selectedSubFolderByParent = selectedSubFolderByParent,
                                                 subFolderBarAnimationMode = stylePaneState.subFolderBarAnimationMode,
+                                                visibleAllNoteCards = visibleAllNoteCards,
                                                 allNoteCards = allNoteCards,
                                                 uncategorizedNoteCards = uncategorizedNoteCards,
                                                 notesByFolderId = notesByFolderId,
@@ -1717,6 +1719,7 @@ fun MainScreenContent(
                                             folderNodeById = folderNodeById,
                                             selectedSubFolderByParent = selectedSubFolderByParent,
                                             subFolderBarAnimationMode = stylePaneState.subFolderBarAnimationMode,
+                                            visibleAllNoteCards = visibleAllNoteCards,
                                             allNoteCards = allNoteCards,
                                             uncategorizedNoteCards = uncategorizedNoteCards,
                                             notesByFolderId = notesByFolderId,
@@ -1895,6 +1898,7 @@ private fun FolderTabPageContent(
     folderNodeById: Map<String, FolderTreeNode>,
     selectedSubFolderByParent: Map<String, SubFolderSelection>,
     subFolderBarAnimationMode: SubFolderBarAnimationMode,
+    visibleAllNoteCards: List<NoteCardUiModel>,
     allNoteCards: List<NoteCardUiModel>,
     uncategorizedNoteCards: List<NoteCardUiModel>,
     notesByFolderId: Map<String?, List<NoteCardUiModel>>,
@@ -2004,13 +2008,13 @@ private fun FolderTabPageContent(
     } else {
         val pageNotes = remember(
             tab,
-            allNoteCards,
+            visibleAllNoteCards,
             uncategorizedNoteCards,
             notesByFolderId
         ) {
             ImmutableList(
                 when (tab) {
-                    DrawerItem.AllNotes, null -> allNoteCards
+                    DrawerItem.AllNotes, null -> visibleAllNoteCards
                     DrawerItem.Uncategorized -> uncategorizedNoteCards
                     is DrawerItem.Folder -> notesByFolderId[tab.folder.id].orEmpty()
                     else -> emptyList()

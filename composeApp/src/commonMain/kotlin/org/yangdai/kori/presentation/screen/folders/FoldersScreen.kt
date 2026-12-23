@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.SubdirectoryArrowRight
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FloatingActionButton
@@ -95,6 +96,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.deleting_a_folder_will_also_delete_all_the_notes_it_contains_and_they_cannot_be_restored_do_you_want_to_continue
 import kori.composeapp.generated.resources.drag_to_reorder_hint
+import kori.composeapp.generated.resources.exclude_from_all_badge
 import kori.composeapp.generated.resources.folders
 import kori.composeapp.generated.resources.new_subfolder
 import kori.composeapp.generated.resources.note_count
@@ -211,7 +213,8 @@ fun FoldersScreen(
                             isSubFolder = true,
                             parentName = node.folder.name,
                             totalNoteCount = child.noteCount,
-                            childCount = 0
+                            childCount = 0,
+                            isParentExcludedFromAll = node.folder.excludeFromAll
                         )
                     )
                 }
@@ -1011,25 +1014,48 @@ fun SharedTransitionScope.FolderItem(
             )
             Spacer(modifier = Modifier.width(if (flatItem.isSubFolder) 10.dp else 14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = folder.name,
-                    style = (if (flatItem.isSubFolder) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium).copy(
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = folder.name,
+                        style = (if (flatItem.isSubFolder) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium).copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (flatItem.isEffectivelyExcludedFromAll) {
+                        Icon(
+                            imageVector = Icons.Outlined.VisibilityOff,
+                            contentDescription = stringResource(Res.string.exclude_from_all_badge),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
                 val noteCountText = pluralStringResource(
                     Res.plurals.note_count,
                     flatItem.totalNoteCount,
                     flatItem.totalNoteCount
                 )
-                val subtitle = if (!flatItem.isSubFolder && flatItem.childCount > 0) {
-                    "$noteCountText · ${stringResource(Res.string.subfolder_count_badge, flatItem.childCount)}"
+                val hiddenTag = if (flatItem.isEffectivelyExcludedFromAll) {
+                    stringResource(Res.string.exclude_from_all_badge)
                 } else {
-                    noteCountText
+                    null
                 }
+                val subtitle = buildList {
+                    add(noteCountText)
+                    if (!flatItem.isSubFolder && flatItem.childCount > 0) {
+                        add(stringResource(Res.string.subfolder_count_badge, flatItem.childCount))
+                    }
+                    if (hiddenTag != null) {
+                        add(hiddenTag)
+                    }
+                }.joinToString(" · ")
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,

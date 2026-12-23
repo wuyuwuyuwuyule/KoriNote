@@ -104,8 +104,8 @@ class MyAppWidget : GlanceAppWidget() {
         val dataStoreRepository = DataStoreRepositoryImpl(context.dataStore, eagerPreload = false)
 
         provideContent {
-            val notes by noteRepository.getRecentNoteSummaries(25).collectAsState(initial = emptyList())
-            val totalCount by noteRepository.getActiveNotesCount().collectAsState(initial = 0)
+            val notes by noteRepository.getVisibleRecentNoteSummaries(25).collectAsState(initial = emptyList())
+            val totalCount by noteRepository.getVisibleActiveNotesCount().collectAsState(initial = 0)
             val fontSize by dataStoreRepository.intFlow(WIDGET_FONT_SIZE, 14)
                 .collectAsState(initial = 14)
             val maxLines by dataStoreRepository.intFlow(WIDGET_MAX_LINES, 3)

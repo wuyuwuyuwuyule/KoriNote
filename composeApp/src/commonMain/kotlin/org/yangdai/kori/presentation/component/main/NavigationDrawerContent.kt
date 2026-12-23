@@ -53,6 +53,8 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -89,6 +91,8 @@ import androidx.compose.ui.util.fastForEach
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.all_content
 import kori.composeapp.generated.resources.delete
+import kori.composeapp.generated.resources.exclude_from_all_inherited_hint
+import kori.composeapp.generated.resources.exclude_from_all_title
 import kori.composeapp.generated.resources.lock
 import kori.composeapp.generated.resources.manage_folders
 import kori.composeapp.generated.resources.move_to_top_level
@@ -98,6 +102,7 @@ import kori.composeapp.generated.resources.pin_folder
 import kori.composeapp.generated.resources.recently_deleted
 import kori.composeapp.generated.resources.rename
 import kori.composeapp.generated.resources.settings
+import kori.composeapp.generated.resources.show_in_all_action
 import kori.composeapp.generated.resources.todo_list_title
 import kori.composeapp.generated.resources.uncategorized
 import kori.composeapp.generated.resources.unpin_folder
@@ -167,7 +172,8 @@ sealed class DrawerItem(val id: String) {
                         drawerItem.folder.createdAt,
                         drawerItem.folder.isStarred,
                         drawerItem.folder.sortOrder,
-                        drawerItem.folder.parentId ?: ""
+                        drawerItem.folder.parentId ?: "",
+                        drawerItem.folder.excludeFromAll
                     )
                 }
             },
@@ -185,7 +191,8 @@ sealed class DrawerItem(val id: String) {
                             createdAt = state[4] as String,
                             isStarred = (state.getOrNull(5) as? Boolean) ?: false,
                             sortOrder = (state.getOrNull(6) as? Number)?.toInt() ?: 0,
-                            parentId = (state.getOrNull(7) as? String)?.takeIf { it.isNotBlank() }
+                            parentId = (state.getOrNull(7) as? String)?.takeIf { it.isNotBlank() },
+                            excludeFromAll = (state.getOrNull(8) as? Boolean) ?: false
                         )
                     )
 
@@ -204,6 +211,7 @@ private fun DrawerRowItem(
     count: Int?,
     isSelected: Boolean,
     isPinned: Boolean = false,
+    isExcludedFromAll: Boolean = false,
     isIndented: Boolean = false,
     hasExpandChevron: Boolean = false,
     isExpanded: Boolean = false,
@@ -260,6 +268,16 @@ private fun DrawerRowItem(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
+        if (isExcludedFromAll) {
+            Icon(
+                imageVector = Icons.Outlined.VisibilityOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f),
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .size(14.dp)
+            )
+        }
         if (isPinned) {
             Icon(
                 imageVector = Icons.Default.PushPin,
@@ -306,6 +324,7 @@ fun NavigationDrawerContent(
     onCreateSubFolderClick: (FolderEntity) -> Unit = {},
     onMoveFolderToTopLevel: (FolderEntity) -> Unit = {},
     onTogglePinFolder: (FolderEntity) -> Unit = {},
+    onToggleExcludeFromAll: (FolderEntity) -> Unit = {},
     onRenameFolder: (FolderEntity) -> Unit = {},
     onDeleteFolder: (FolderEntity) -> Unit = {},
     onSyncNowClick: () -> Unit = {},
@@ -450,6 +469,7 @@ fun NavigationDrawerContent(
                         count = node.totalNoteCount,
                         isSelected = isParentSelected,
                         isPinned = folder.isStarred,
+                        isExcludedFromAll = folder.excludeFromAll,
                         hasExpandChevron = node.hasChildren,
                         isExpanded = isExpanded,
                         onToggleExpand = if (node.hasChildren) {
@@ -501,6 +521,27 @@ fun NavigationDrawerContent(
                             onClick = {
                                 showFolderMenu = false
                                 onTogglePinFolder(folder)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    stringResource(
+                                        if (folder.excludeFromAll) Res.string.show_in_all_action
+                                        else Res.string.exclude_from_all_title
+                                    )
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (folder.excludeFromAll) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            onClick = {
+                                showFolderMenu = false
+                                onToggleExcludeFromAll(folder)
                             }
                         )
                         DropdownMenuItem(
@@ -564,6 +605,7 @@ fun NavigationDrawerContent(
                                             count = childEntry.noteCount,
                                             isSelected = isSelectedChild,
                                             isPinned = child.isStarred,
+                                            isExcludedFromAll = child.excludeFromAll || folder.excludeFromAll,
                                             isIndented = true,
                                             onClick = { onSubFolderClick(folder, child) },
                                             onLongClick = {
@@ -597,6 +639,47 @@ fun NavigationDrawerContent(
                                                     onTogglePinFolder(child)
                                                 }
                                             )
+                                            if (folder.excludeFromAll) {
+                                                DropdownMenuItem(
+                                                    enabled = false,
+                                                    text = {
+                                                        Text(
+                                                            text = stringResource(Res.string.exclude_from_all_inherited_hint),
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.VisibilityOff,
+                                                            contentDescription = null
+                                                        )
+                                                    },
+                                                    onClick = {}
+                                                )
+                                            } else {
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            stringResource(
+                                                                if (child.excludeFromAll) Res.string.show_in_all_action
+                                                                else Res.string.exclude_from_all_title
+                                                            )
+                                                        )
+                                                    },
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            imageVector = if (child.excludeFromAll) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showChildMenu = false
+                                                        onToggleExcludeFromAll(child)
+                                                    }
+                                                )
+                                            }
                                             DropdownMenuItem(
                                                 text = { Text(stringResource(Res.string.rename)) },
                                                 leadingIcon = {

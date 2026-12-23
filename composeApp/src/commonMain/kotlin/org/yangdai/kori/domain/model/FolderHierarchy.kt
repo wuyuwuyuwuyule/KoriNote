@@ -45,10 +45,14 @@ data class FlatFolderItem(
     val isSubFolder: Boolean,
     val parentName: String? = null,
     val totalNoteCount: Int = item.noteCount,
-    val childCount: Int = 0
+    val childCount: Int = 0,
+    val isParentExcludedFromAll: Boolean = false
 ) {
     val folder: FolderEntity
         get() = item.folder
+
+    val isEffectivelyExcludedFromAll: Boolean
+        get() = folder.excludeFromAll || (isSubFolder && isParentExcludedFromAll)
 }
 
 /**
@@ -125,7 +129,8 @@ fun flattenFolderHierarchy(folders: List<FolderWithNoteCount>): List<FlatFolderI
                     isSubFolder = true,
                     parentName = node.folder.name,
                     totalNoteCount = child.noteCount,
-                    childCount = 0
+                    childCount = 0,
+                    isParentExcludedFromAll = node.folder.excludeFromAll
                 )
             )
         }
@@ -196,4 +201,33 @@ fun sanitizeTwoLevelFolders(folders: List<FolderEntity>): List<FolderEntity> {
             if (valid) folder else folder.copy(parentId = null)
         }
     }
+}
+
+/**
+ * 计算在「全部」列表与桌面小组件中需要隐藏的文件夹 ID 集合。
+ * 规则：
+ * - 自身开启 excludeFromAll 的文件夹（顶层或子文件夹）
+ * - 父文件夹开启 excludeFromAll 的所有子文件夹（自动继承）
+ */
+fun computeExcludedFolderIds(folders: List<FolderEntity>): Set<String> {
+    if (folders.isEmpty()) return emptySet()
+    val excludedParents = HashSet<String>()
+    val excluded = HashSet<String>()
+    for (folder in folders) {
+        if (folder.excludeFromAll) {
+            excluded.add(folder.id)
+            if (folder.parentId.isNullOrBlank()) {
+                excludedParents.add(folder.id)
+            }
+        }
+    }
+    if (excludedParents.isNotEmpty()) {
+        for (folder in folders) {
+            val pid = folder.parentId?.takeIf { it.isNotBlank() }
+            if (pid != null && pid in excludedParents) {
+                excluded.add(folder.id)
+            }
+        }
+    }
+    return excluded
 }

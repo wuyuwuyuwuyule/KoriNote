@@ -223,6 +223,7 @@ class NoteRepositoryImpl(
     override fun getTrashNotesCount(): Flow<Int> = dao.getTrashNotesCount()
     override fun getTrashNotesTotalBytes(): Flow<Long> = dao.getTrashNotesTotalBytes()
     override fun getActiveNotesCount(): Flow<Int> = dao.getActiveNotesCount()
+    override fun getVisibleActiveNotesCount(): Flow<Int> = dao.getVisibleActiveNotesCount()
     override fun getUncategorizedNotesCount(): Flow<Int> = dao.getUncategorizedNotesCount()
     override fun getTemplatesCount(): Flow<Int> = dao.getTemplatesCount()
 
@@ -279,6 +280,9 @@ class NoteRepositoryImpl(
 
     override fun getRecentNoteSummaries(limit: Int): Flow<List<NoteSummary>> =
         dao.getRecentNoteSummaries(limit)
+
+    override fun getVisibleRecentNoteSummaries(limit: Int): Flow<List<NoteSummary>> =
+        dao.getVisibleRecentNoteSummaries(limit)
 
     override fun getTrashNoteSummaries(sortType: NoteSortType): Flow<List<NoteSummary>> = when (sortType) {
         NoteSortType.NAME_ASC -> dao.getTrashNoteSummariesOrderByNameAsc()

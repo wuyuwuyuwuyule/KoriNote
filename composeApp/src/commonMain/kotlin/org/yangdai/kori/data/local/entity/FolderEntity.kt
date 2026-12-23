@@ -39,7 +39,9 @@ data class FolderEntity(
     @ColumnInfo(name = "sort_order", defaultValue = "0")
     val sortOrder: Int = 0, // 自定义排序顺序
     @ColumnInfo(name = "parent_id")
-    val parentId: String? = null // 可选父文件夹 ID（最多支持两级目录，null 表示顶层文件夹）
+    val parentId: String? = null, // 可选父文件夹 ID（最多支持两级目录，null 表示顶层文件夹）
+    @ColumnInfo(name = "exclude_from_all", defaultValue = "0")
+    val excludeFromAll: Boolean = false // 是否不在「全部」列表与小组件中显示（父文件夹开启时子文件夹自动继承）
 ) {
     val isSubFolder: Boolean
         get() = !parentId.isNullOrBlank()

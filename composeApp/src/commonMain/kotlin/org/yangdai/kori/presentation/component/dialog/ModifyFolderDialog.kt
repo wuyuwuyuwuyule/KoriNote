@@ -39,6 +39,8 @@ import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.FolderDelete
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -54,6 +56,7 @@ import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -85,6 +88,9 @@ import kolor.HsvColorPicker
 import kolor.rememberColorPickerController
 import kori.composeapp.generated.resources.Res
 import kori.composeapp.generated.resources.color_picker
+import kori.composeapp.generated.resources.exclude_from_all_hint
+import kori.composeapp.generated.resources.exclude_from_all_inherited_hint
+import kori.composeapp.generated.resources.exclude_from_all_title
 import kori.composeapp.generated.resources.modify
 import kori.composeapp.generated.resources.name
 import kori.composeapp.generated.resources.parent_folder
@@ -132,6 +138,9 @@ fun SharedTransitionScope.ModifyFolderDialog(
             }
 
             var isStarred by remember { mutableStateOf(targetState.isStarred) }
+            var excludeFromAll by remember(targetState.id, targetState.excludeFromAll) {
+                mutableStateOf(targetState.excludeFromAll)
+            }
             val textFieldState = rememberTextFieldState(initialText = targetState.name)
             var color by remember { mutableLongStateOf(targetState.colorValue) }
             var selectedParentId by remember(targetState.id, targetState.parentId) {
@@ -409,6 +418,75 @@ fun SharedTransitionScope.ModifyFolderDialog(
                     }
                 }
 
+                val selectedParentForExclusion = if (!hasChildren) {
+                    availableParentFolders.firstOrNull { it.id == selectedParentId }
+                } else {
+                    null
+                }
+                val isInheritedExcluded = selectedParentForExclusion?.excludeFromAll == true
+                val effectiveExcluded = isInheritedExcluded || excludeFromAll
+
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable(enabled = !isInheritedExcluded) {
+                            val next = !excludeFromAll
+                            haptic.performHapticFeedback(
+                                if (next) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff
+                            )
+                            excludeFromAll = next
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (effectiveExcluded) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            contentDescription = null,
+                            tint = if (effectiveExcluded) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(Res.string.exclude_from_all_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stringResource(
+                                    if (isInheritedExcluded) Res.string.exclude_from_all_inherited_hint
+                                    else Res.string.exclude_from_all_hint
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = effectiveExcluded,
+                            enabled = !isInheritedExcluded,
+                            onCheckedChange = { checked ->
+                                haptic.performHapticFeedback(
+                                    if (checked) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff
+                                )
+                                excludeFromAll = checked
+                            }
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -450,7 +528,8 @@ fun SharedTransitionScope.ModifyFolderDialog(
                                     isStarred = isStarred,
                                     createdAt = targetState.createdAt,
                                     sortOrder = targetState.sortOrder,
-                                    parentId = if (hasChildren) null else selectedParentId
+                                    parentId = if (hasChildren) null else selectedParentId,
+                                    excludeFromAll = excludeFromAll
                                 )
                             )
                         }

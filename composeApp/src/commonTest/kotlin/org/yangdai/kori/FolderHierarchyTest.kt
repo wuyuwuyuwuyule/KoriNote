@@ -5,6 +5,7 @@ import org.yangdai.kori.data.local.dao.FolderDao.FolderWithNoteCount
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.domain.model.buildFolderHierarchy
 import org.yangdai.kori.domain.model.canAssignParentFolder
+import org.yangdai.kori.domain.model.computeExcludedFolderIds
 import org.yangdai.kori.domain.model.eligibleParentFoldersFor
 import org.yangdai.kori.domain.model.flattenFolderHierarchy
 import org.yangdai.kori.domain.model.formatFolderPath
@@ -147,11 +148,38 @@ class FolderHierarchyTest {
         val decodedLegacy = codec.decodeFromString<FolderEntity>(legacyJson)
         assertNull(decodedLegacy.parentId)
         assertFalse(decodedLegacy.isSubFolder)
+        assertFalse(decodedLegacy.excludeFromAll)
 
-        val subFolder = FolderEntity(id = "f2", name = "RPG", parentId = "f1")
+        val subFolder = FolderEntity(id = "f2", name = "RPG", parentId = "f1", excludeFromAll = true)
         val encoded = codec.encodeToString(subFolder)
         val decodedSub = codec.decodeFromString<FolderEntity>(encoded)
         assertEquals("f1", decodedSub.parentId)
         assertTrue(decodedSub.isSubFolder)
+        assertTrue(decodedSub.excludeFromAll)
+    }
+
+    @Test
+    fun computeExcludedFolderIdsInheritsFromParentAndSupportsChildOverride() {
+        val folders = listOf(
+            FolderEntity(id = "ai", name = "AI 资料", excludeFromAll = true),
+            FolderEntity(id = "ai-sub", name = "AI 摘要", parentId = "ai", excludeFromAll = false),
+            FolderEntity(id = "work", name = "工作", excludeFromAll = false),
+            FolderEntity(id = "work-draft", name = "AI 草稿", parentId = "work", excludeFromAll = true),
+            FolderEntity(id = "work-pub", name = "正式文档", parentId = "work", excludeFromAll = false),
+            FolderEntity(id = "daily", name = "日常", excludeFromAll = false)
+        )
+
+        val excluded = computeExcludedFolderIds(folders)
+        assertEquals(setOf("ai", "ai-sub", "work-draft"), excluded)
+
+        val flat = flattenFolderHierarchy(folders.map { FolderWithNoteCount(it, 1) })
+            .associateBy { it.folder.id }
+        assertTrue(flat["ai"]!!.isEffectivelyExcludedFromAll)
+        assertTrue(flat["ai-sub"]!!.isParentExcludedFromAll)
+        assertTrue(flat["ai-sub"]!!.isEffectivelyExcludedFromAll)
+        assertFalse(flat["work"]!!.isEffectivelyExcludedFromAll)
+        assertFalse(flat["work-draft"]!!.isParentExcludedFromAll)
+        assertTrue(flat["work-draft"]!!.isEffectivelyExcludedFromAll)
+        assertFalse(flat["work-pub"]!!.isEffectivelyExcludedFromAll)
     }
 }
