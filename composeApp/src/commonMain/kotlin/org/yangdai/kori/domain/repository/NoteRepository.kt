@@ -3,6 +3,7 @@ package org.yangdai.kori.domain.repository
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.Flow
 import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.NoteSearchHit
 import org.yangdai.kori.data.local.entity.NoteSummary
 import org.yangdai.kori.domain.sort.NoteSortType
 
@@ -30,6 +31,7 @@ interface NoteRepository {
     fun getCachedNote(id: String): NoteEntity?
     fun prefetchNote(id: String): Deferred<NoteEntity?>
     suspend fun backfillMissingSummaries()
+    suspend fun backfillMissingSearchIndex()
     suspend fun getAllActiveNotesRaw(): List<NoteEntity>
 
     /**
@@ -52,12 +54,20 @@ interface NoteRepository {
     ): Flow<List<NoteSummary>>
 
     /**
-     * 搜索笔记摘要（排除模板笔记，保持 SQLite LIKE 搜索，仅返回轻量摘要）
+     * 搜索笔记摘要（FTS5 trigram + 短词纯文本混合检索，仅返回轻量摘要）
      */
     fun searchNoteSummariesByKeyword(
         keyword: String,
         sortType: NoteSortType = NoteSortType.UPDATE_TIME_DESC
     ): Flow<List<NoteSummary>>
+
+    /**
+     * 搜索笔记摘要并附带正文命中上下文片段（FTS5 trigram + 短词纯文本混合检索）
+     */
+    fun searchNoteHitsByKeyword(
+        keyword: String,
+        sortType: NoteSortType = NoteSortType.UPDATE_TIME_DESC
+    ): Flow<List<NoteSearchHit>>
 
     /**
      * 获取回收站中的笔记

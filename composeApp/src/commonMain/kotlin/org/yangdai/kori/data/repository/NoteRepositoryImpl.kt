@@ -2,16 +2,28 @@ package org.yangdai.kori.data.repository
 
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.yangdai.kori.data.cache.NoteContentCache
 import org.yangdai.kori.data.local.dao.NoteDao
+import org.yangdai.kori.data.local.dao.NoteSearchDao
 import org.yangdai.kori.data.local.dao.SyncRecordDao
+import org.yangdai.kori.data.local.entity.NOTE_SEARCH_INDEX_VERSION
 import org.yangdai.kori.data.local.entity.NOTE_SUMMARY_VERSION
 import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.NoteSearchHit
 import org.yangdai.kori.data.local.entity.NoteSummary
 import org.yangdai.kori.data.local.entity.SyncRecordEntity
+import org.yangdai.kori.data.local.entity.toSearchContentEntity
 import org.yangdai.kori.data.local.entity.withComputedSummary
+import org.yangdai.kori.data.local.search.buildHybridSearchQuery
+import org.yangdai.kori.data.local.search.buildLegacyFallbackSearchQuery
+import org.yangdai.kori.data.local.search.normalizeSnippetForCard
 import org.yangdai.kori.data.sync.SyncChangeNotifier
 import org.yangdai.kori.domain.repository.NoteRepository
 import org.yangdai.kori.domain.sort.NoteSortType
@@ -20,13 +32,25 @@ import kotlin.uuid.Uuid
 
 class NoteRepositoryImpl(
     private val dao: NoteDao,
+    private val noteSearchDao: NoteSearchDao,
     private val syncRecordDao: SyncRecordDao,
     private val syncChangeNotifier: SyncChangeNotifier,
     private val noteContentCache: NoteContentCache = NoteContentCache()
 ) : NoteRepository {
+    private val searchIndexReady = MutableStateFlow(false)
+
     override suspend fun insertNote(note: NoteEntity): Long {
-        val prepared = note.withComputedSummary()
+        val (prepared, searchEntry) = withContext(Dispatchers.Default) {
+            val summaryNote = note.withComputedSummary()
+            summaryNote to summaryNote.toSearchContentEntity()
+        }
         val result = dao.insertNote(prepared)
+        noteSearchDao.upsertSearchContent(
+            noteId = searchEntry.noteId,
+            title = searchEntry.title,
+            plainContent = searchEntry.plainContent,
+            indexVersion = searchEntry.indexVersion
+        )
         if (prepared.isDeleted) {
             noteContentCache.invalidate(prepared.id)
         } else {
@@ -39,18 +63,29 @@ class NoteRepositoryImpl(
 
     override suspend fun insertNotes(notes: List<NoteEntity>) {
         if (notes.isEmpty()) return
-        val prepared = withContext(Dispatchers.Default) {
-            notes.map { it.withComputedSummary() }
+        val (prepared, searchEntries) = withContext(Dispatchers.Default) {
+            val preparedList = notes.map { it.withComputedSummary() }
+            preparedList to preparedList.map { it.toSearchContentEntity() }
         }
         dao.insertNotes(prepared)
+        noteSearchDao.upsertSearchContents(searchEntries)
         noteContentCache.invalidate(prepared.map { it.id })
         syncRecordDao.clearLocalTombstonesIfPresent(prepared.map { SyncRecordEntity.noteKey(it.id) })
         syncChangeNotifier.onLocalDataMutated()
     }
 
     override suspend fun updateNote(note: NoteEntity) {
-        val prepared = note.withComputedSummary()
+        val (prepared, searchEntry) = withContext(Dispatchers.Default) {
+            val summaryNote = note.withComputedSummary()
+            summaryNote to summaryNote.toSearchContentEntity()
+        }
         dao.updateNote(prepared)
+        noteSearchDao.upsertSearchContent(
+            noteId = searchEntry.noteId,
+            title = searchEntry.title,
+            plainContent = searchEntry.plainContent,
+            indexVersion = searchEntry.indexVersion
+        )
         if (prepared.isDeleted) {
             noteContentCache.invalidate(prepared.id)
         } else {
@@ -97,6 +132,7 @@ class NoteRepositoryImpl(
     override suspend fun deleteAllNotes() {
         // Local database reset: clear local sync baselines instead of propagating destructive tombstones to cloud
         dao.deleteAllNotes()
+        noteSearchDao.deleteAll()
         noteContentCache.invalidateAll()
         syncRecordDao.deleteAllRecords()
     }
@@ -167,8 +203,8 @@ class NoteRepositoryImpl(
         if (ids.isEmpty()) return
         val originals = dao.getNotesByIdsBatch(ids)
         if (originals.isEmpty()) return
-        val duplicates = withContext(Dispatchers.Default) {
-            originals.map { original ->
+        val (duplicates, searchEntries) = withContext(Dispatchers.Default) {
+            val duplicateList = originals.map { original ->
                 val now = Clock.System.now().toString()
                 original.copy(
                     id = Uuid.random().toString(),
@@ -177,8 +213,10 @@ class NoteRepositoryImpl(
                     updatedAt = now
                 ).withComputedSummary()
             }
+            duplicateList to duplicateList.map { it.toSearchContentEntity() }
         }
         dao.insertNotes(duplicates)
+        noteSearchDao.upsertSearchContents(searchEntries)
         syncChangeNotifier.onLocalDataMutated()
     }
 
@@ -214,6 +252,29 @@ class NoteRepositoryImpl(
         }
     }
 
+    override suspend fun backfillMissingSearchIndex() {
+        val pendingCount = noteSearchDao.countNotesNeedingSearchIndex(NOTE_SEARCH_INDEX_VERSION)
+        if (pendingCount == 0) {
+            searchIndexReady.value = true
+            return
+        }
+        val seenIds = HashSet<String>()
+        while (true) {
+            val batch = noteSearchDao.getNotesNeedingSearchIndex(
+                targetVersion = NOTE_SEARCH_INDEX_VERSION,
+                limit = SUMMARY_BACKFILL_BATCH_SIZE
+            )
+            if (batch.isEmpty()) break
+            val pending = batch.filter { seenIds.add(it.id) }
+            if (pending.isEmpty()) break
+            val entries = withContext(Dispatchers.Default) {
+                pending.map { it.toSearchContentEntity() }
+            }
+            noteSearchDao.upsertSearchContents(entries)
+        }
+        searchIndexReady.value = true
+    }
+
     override suspend fun getAllActiveNotesRaw(): List<NoteEntity> = dao.getAllActiveNotesRaw()
 
     override fun getRecentNoteSummaries(limit: Int): Flow<List<NoteSummary>> =
@@ -240,13 +301,31 @@ class NoteRepositoryImpl(
     override fun searchNoteSummariesByKeyword(
         keyword: String,
         sortType: NoteSortType
-    ): Flow<List<NoteSummary>> = when (sortType) {
-        NoteSortType.NAME_ASC -> dao.searchNoteSummariesByKeywordOrderByNameAsc(keyword)
-        NoteSortType.NAME_DESC -> dao.searchNoteSummariesByKeywordOrderByNameDesc(keyword)
-        NoteSortType.CREATE_TIME_ASC -> dao.searchNoteSummariesByKeywordOrderByCreatedAsc(keyword)
-        NoteSortType.CREATE_TIME_DESC -> dao.searchNoteSummariesByKeywordOrderByCreatedDesc(keyword)
-        NoteSortType.UPDATE_TIME_ASC -> dao.searchNoteSummariesByKeywordOrderByUpdatedAsc(keyword)
-        NoteSortType.UPDATE_TIME_DESC -> dao.searchNoteSummariesByKeywordOrderByUpdatedDesc(keyword)
+    ): Flow<List<NoteSummary>> = searchNoteHitsByKeyword(keyword, sortType).map { hits ->
+        hits.map { it.summary }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun searchNoteHitsByKeyword(
+        keyword: String,
+        sortType: NoteSortType
+    ): Flow<List<NoteSearchHit>> {
+        val hybridQuery = buildHybridSearchQuery(keyword, sortType) ?: return flowOf(emptyList())
+        return searchIndexReady.flatMapLatest { ready ->
+            val rawQuery = if (ready) {
+                hybridQuery
+            } else {
+                buildLegacyFallbackSearchQuery(keyword, sortType) ?: return@flatMapLatest flowOf(emptyList())
+            }
+            noteSearchDao.searchRaw(rawQuery).map { rows ->
+                rows.map { row ->
+                    NoteSearchHit(
+                        summary = row.toNoteSummary(),
+                        matchedSnippet = normalizeSnippetForCard(row.matchedSnippet)
+                    )
+                }
+            }
+        }
     }
 
     override fun getNotesInTrash(sortType: NoteSortType): Flow<List<NoteEntity>> = when (sortType) {

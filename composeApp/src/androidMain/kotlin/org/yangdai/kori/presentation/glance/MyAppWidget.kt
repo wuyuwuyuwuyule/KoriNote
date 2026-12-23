@@ -95,6 +95,7 @@ class MyAppWidget : GlanceAppWidget() {
         val database = getRoomDatabase(getDatabaseBuilder(context.applicationContext))
         val noteRepository = NoteRepositoryImpl(
             dao = database.noteDao(),
+            noteSearchDao = database.noteSearchDao(),
             syncRecordDao = database.syncRecordDao(),
             syncChangeNotifier = object : SyncChangeNotifier {
                 override fun onLocalDataMutated() = Unit

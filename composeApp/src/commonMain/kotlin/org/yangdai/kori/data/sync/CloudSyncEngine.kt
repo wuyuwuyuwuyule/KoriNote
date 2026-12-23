@@ -8,6 +8,7 @@ import org.yangdai.kori.data.cache.NoteContentCache
 import org.yangdai.kori.data.local.AppDatabase
 import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.dao.NoteDao
+import org.yangdai.kori.data.local.dao.NoteSearchDao
 import org.yangdai.kori.data.local.dao.SyncRecordDao
 import org.yangdai.kori.data.local.dao.TodoDao
 import org.yangdai.kori.data.local.entity.FolderEntity
@@ -16,18 +17,113 @@ import org.yangdai.kori.data.local.entity.NoteSyncMeta
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.data.local.entity.SyncRecordEntity
 import org.yangdai.kori.data.local.entity.TodoEntity
+import org.yangdai.kori.data.local.entity.toSearchContentEntity
 import org.yangdai.kori.data.local.entity.withComputedSummary
+import org.yangdai.kori.data.repository.SnapshotRepositoryImpl
 import org.yangdai.kori.domain.model.sanitizeTwoLevelFolders
+import org.yangdai.kori.domain.repository.SnapshotRepository
 import org.yangdai.kori.presentation.screen.settings.extractBackupMediaRelativePaths
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-class CloudSyncEngine internal constructor(
+internal interface SyncLocalStore {
+    suspend fun getAllRecords(): List<SyncRecordEntity>
+    suspend fun upsertRecord(record: SyncRecordEntity)
+    suspend fun deleteRecord(entityKey: String)
+    suspend fun commitPendingRecordChanges(
+        upserts: List<SyncRecordEntity>,
+        deleteKeys: List<String>
+    )
+
+    suspend fun getAllFoldersRaw(): List<FolderEntity>
+    suspend fun getAllFolderIds(): List<String>
+    suspend fun insertFolder(folder: FolderEntity)
+    suspend fun updateFolder(folder: FolderEntity)
+    suspend fun clearParentIdForChildren(parentId: String)
+    suspend fun deleteFolderById(id: String)
+    suspend fun updateFolderParentId(id: String, parentId: String?)
+
+    suspend fun getAllNoteSyncMeta(): List<NoteSyncMeta>
+    suspend fun getNoteById(id: String): NoteEntity?
+    suspend fun getNoteIdsByFolderId(folderId: String): List<String>
+    suspend fun insertNote(note: NoteEntity)
+    suspend fun updateNote(note: NoteEntity)
+    suspend fun deleteNoteById(id: String)
+
+    suspend fun saveNoteSnapshot(noteId: String, content: String)
+
+    suspend fun getAllTodosRaw(): List<TodoEntity>
+    suspend fun insertTodo(todo: TodoEntity)
+    suspend fun deleteTodoById(id: String)
+}
+
+private class RoomSyncLocalStore(
     private val noteDao: NoteDao,
+    private val noteSearchDao: NoteSearchDao,
     private val folderDao: FolderDao,
     private val todoDao: TodoDao,
     private val syncRecordDao: SyncRecordDao,
+    private val snapshotRepository: SnapshotRepository
+) : SyncLocalStore {
+    override suspend fun getAllRecords(): List<SyncRecordEntity> = syncRecordDao.getAllRecords()
+    override suspend fun upsertRecord(record: SyncRecordEntity) = syncRecordDao.upsertRecord(record)
+    override suspend fun deleteRecord(entityKey: String) = syncRecordDao.deleteRecord(entityKey)
+    override suspend fun commitPendingRecordChanges(
+        upserts: List<SyncRecordEntity>,
+        deleteKeys: List<String>
+    ) = syncRecordDao.commitPendingRecordChanges(upserts, deleteKeys)
+
+    override suspend fun getAllFoldersRaw(): List<FolderEntity> = folderDao.getAllFoldersRaw()
+    override suspend fun getAllFolderIds(): List<String> = folderDao.getAllFolderIds()
+    override suspend fun insertFolder(folder: FolderEntity) {
+        folderDao.insertFolder(folder)
+    }
+    override suspend fun updateFolder(folder: FolderEntity) = folderDao.updateFolder(folder)
+    override suspend fun clearParentIdForChildren(parentId: String) = folderDao.clearParentIdForChildren(parentId)
+    override suspend fun deleteFolderById(id: String) {
+        val affectedNoteIds = noteDao.getNoteIdsByFolderId(id)
+        folderDao.deleteFolderById(id)
+        noteSearchDao.deleteByNoteIds(affectedNoteIds)
+    }
+    override suspend fun updateFolderParentId(id: String, parentId: String?) =
+        folderDao.updateFolderParentId(id, parentId)
+
+    override suspend fun getAllNoteSyncMeta(): List<NoteSyncMeta> = noteDao.getAllNoteSyncMeta()
+    override suspend fun getNoteById(id: String): NoteEntity? = noteDao.getNoteById(id)
+    override suspend fun getNoteIdsByFolderId(folderId: String): List<String> = noteDao.getNoteIdsByFolderId(folderId)
+    override suspend fun insertNote(note: NoteEntity) {
+        noteDao.insertNote(note)
+        val entry = note.toSearchContentEntity()
+        noteSearchDao.upsertSearchContent(
+            noteId = entry.noteId,
+            title = entry.title,
+            plainContent = entry.plainContent,
+            indexVersion = entry.indexVersion
+        )
+    }
+    override suspend fun updateNote(note: NoteEntity) {
+        noteDao.updateNote(note)
+        val entry = note.toSearchContentEntity()
+        noteSearchDao.upsertSearchContent(
+            noteId = entry.noteId,
+            title = entry.title,
+            plainContent = entry.plainContent,
+            indexVersion = entry.indexVersion
+        )
+    }
+    override suspend fun deleteNoteById(id: String) = noteDao.deleteNoteById(id)
+
+    override suspend fun saveNoteSnapshot(noteId: String, content: String) =
+        snapshotRepository.saveNewSnapshotForNote(noteId, content)
+
+    override suspend fun getAllTodosRaw(): List<TodoEntity> = todoDao.getAllTodosRaw()
+    override suspend fun insertTodo(todo: TodoEntity) = todoDao.insertTodo(todo)
+    override suspend fun deleteTodoById(id: String) = todoDao.deleteTodoById(id)
+}
+
+class CloudSyncEngine internal constructor(
+    private val localStore: SyncLocalStore,
     private val platformSupport: SyncPlatformSupport,
     private val noteContentCache: NoteContentCache = NoteContentCache()
 ) {
@@ -36,10 +132,14 @@ class CloudSyncEngine internal constructor(
         platformSupport: SyncPlatformSupport,
         noteContentCache: NoteContentCache = NoteContentCache()
     ) : this(
-        noteDao = database.noteDao(),
-        folderDao = database.folderDao(),
-        todoDao = database.todoDao(),
-        syncRecordDao = database.syncRecordDao(),
+        localStore = RoomSyncLocalStore(
+            noteDao = database.noteDao(),
+            noteSearchDao = database.noteSearchDao(),
+            folderDao = database.folderDao(),
+            todoDao = database.todoDao(),
+            syncRecordDao = database.syncRecordDao(),
+            snapshotRepository = SnapshotRepositoryImpl(database.snapshotDao())
+        ),
         platformSupport = platformSupport,
         noteContentCache = noteContentCache
     )
@@ -161,6 +261,47 @@ class CloudSyncEngine internal constructor(
         lateinit var allRecords: MutableMap<String, SyncRecordEntity>
         lateinit var validFolderIds: HashSet<String>
 
+        // Deferred sync_records changes for staged remote mutations.
+        // Persisted atomically ONLY after transport.commitCheckpoint(...) succeeds so an
+        // aborted/failed upload can never advance local baselines ahead of remote state.
+        val pendingRecordUpserts = LinkedHashMap<String, SyncRecordEntity>()
+        val pendingRecordDeletes = LinkedHashSet<String>()
+
+        private fun stageRecordUpsert(rec: SyncRecordEntity) {
+            pendingRecordDeletes.remove(rec.entityKey)
+            pendingRecordUpserts[rec.entityKey] = rec
+            allRecords[rec.entityKey] = rec
+        }
+
+        private fun stageRecordDelete(key: String) {
+            pendingRecordUpserts.remove(key)
+            pendingRecordDeletes.add(key)
+            allRecords.remove(key)
+        }
+
+        private suspend fun persistRecordUpsertNow(rec: SyncRecordEntity) {
+            pendingRecordDeletes.remove(rec.entityKey)
+            pendingRecordUpserts.remove(rec.entityKey)
+            localStore.upsertRecord(rec)
+            allRecords[rec.entityKey] = rec
+        }
+
+        private suspend fun persistRecordDeleteNow(key: String) {
+            pendingRecordUpserts.remove(key)
+            pendingRecordDeletes.remove(key)
+            localStore.deleteRecord(key)
+            allRecords.remove(key)
+        }
+
+        private suspend fun commitPendingSyncRecords() {
+            if (pendingRecordUpserts.isEmpty() && pendingRecordDeletes.isEmpty()) return
+            val upserts = pendingRecordUpserts.values.toList()
+            val deletes = pendingRecordDeletes.toList()
+            localStore.commitPendingRecordChanges(upserts = upserts, deleteKeys = deletes)
+            pendingRecordUpserts.clear()
+            pendingRecordDeletes.clear()
+        }
+
         fun buildCurrentReport(): SyncReport = SyncReport(
             pushedNotes = pushedNotes,
             pulledNotes = pulledNotes,
@@ -212,6 +353,7 @@ class CloudSyncEngine internal constructor(
                 "KoriNote checkpoint #$nextRevision: $reportSummary"
             }
             transport.commitCheckpoint(config, INDEX_FILE, indexBytes, commitMsg).getOrThrow()
+            commitPendingSyncRecords()
             currentRevision = nextRevision
             remoteIndexDirty = false
             pendingIndexNoteOps = 0
@@ -240,13 +382,13 @@ class CloudSyncEngine internal constructor(
         }
 
         suspend fun run(): SyncReport {
-            allRecords = syncRecordDao.getAllRecords().associateBy { it.entityKey }.toMutableMap()
+            allRecords = localStore.getAllRecords().associateBy { it.entityKey }.toMutableMap()
             try {
                 // Phase A: Bidirectional Folder Merge (must run before Notes)
                 syncFolders()
 
                 // Phase B: Bidirectional Note Merge (3-way + zero-loss conflict)
-                validFolderIds = folderDao.getAllFolderIds().toHashSet()
+                validFolderIds = localStore.getAllFolderIds().toHashSet()
                 syncNotes()
 
                 // Phase C: Bidirectional Todo Merge (3-way + tombstone)
@@ -317,7 +459,7 @@ class CloudSyncEngine internal constructor(
 
         private suspend fun syncFolders() {
             onStage("正在同步文件夹…")
-            val localFolders = folderDao.getAllFoldersRaw().associateBy { it.id }
+            val localFolders = localStore.getAllFoldersRaw().associateBy { it.id }
 
             val localFolderTombstoneIds = allRecords.values
                 .filter { it.entityType == SyncRecordEntity.TYPE_FOLDER && it.isDeletedLocally }
@@ -338,12 +480,12 @@ class CloudSyncEngine internal constructor(
             }
 
             // Enforce strict max 2-level folder invariant after multi-device merge
-            val mergedFolders = folderDao.getAllFoldersRaw()
+            val mergedFolders = localStore.getAllFoldersRaw()
             val sanitized = sanitizeTwoLevelFolders(mergedFolders)
             sanitized.forEachIndexed { idx, fixed ->
                 val original = mergedFolders[idx]
                 if (fixed.parentId != original.parentId) {
-                    folderDao.updateFolderParentId(fixed.id, fixed.parentId)
+                    localStore.updateFolderParentId(fixed.id, fixed.parentId)
                     pulledAnyLocal = true
                 }
             }
@@ -369,15 +511,13 @@ class CloudSyncEngine internal constructor(
                             nextRemoteFolders.remove(folderId)
                             nextRemoteFolderTombstones[folderId] = base.deletedAt ?: nowIso
                             remoteIndexDirty = true
-                            syncRecordDao.deleteRecord(key)
-                            allRecords.remove(key)
+                            stageRecordDelete(key)
                         } else {
                             // Remote modified while local deleted -> keep remote folder
-                            pullRemoteFolder(folderId, key, remote)
+                            pullRemoteFolder(folderId, key, remote, existsLocally = false)
                         }
                     } else {
-                        syncRecordDao.deleteRecord(key)
-                        allRecords.remove(key)
+                        persistRecordDeleteNow(key)
                     }
                 }
 
@@ -385,9 +525,9 @@ class CloudSyncEngine internal constructor(
                 local != null && remote == null && remoteTombstone != null -> {
                     if (baseHash != null && localHash == baseHash) {
                         // Detach any locally modified child notes so CASCADE never destroys edits
-                        val childIds = noteDao.getNoteIdsByFolderId(folderId)
+                        val childIds = localStore.getNoteIdsByFolderId(folderId)
                         for (childId in childIds) {
-                            val childNote = noteDao.getNoteById(childId) ?: continue
+                            val childNote = localStore.getNoteById(childId) ?: continue
                             val childRec = allRecords[SyncRecordEntity.noteKey(childId)]
                             val childHash = computeNoteHash(childNote)
                             val childModifiedLocally = childRec == null || childRec.lastSyncedHash != childHash
@@ -396,15 +536,14 @@ class CloudSyncEngine internal constructor(
                                     folderId = null,
                                     updatedAt = nowIso
                                 ).withComputedSummary()
-                                noteDao.updateNote(detached)
+                                localStore.updateNote(detached)
                             }
                         }
-                        folderDao.clearParentIdForChildren(folderId)
-                        folderDao.deleteFolderById(folderId)
+                        localStore.clearParentIdForChildren(folderId)
+                        localStore.deleteFolderById(folderId)
                         noteContentCache.invalidate(childIds)
                         pulledAnyLocal = true
-                        syncRecordDao.deleteRecord(key)
-                        allRecords.remove(key)
+                        persistRecordDeleteNow(key)
                     } else {
                         // Locally created or modified -> revive folder remotely
                         pushLocalFolder(folderId, key, local, localHash!!)
@@ -418,7 +557,7 @@ class CloudSyncEngine internal constructor(
 
                 // Case A4: Only remote folder exists
                 local == null && remote != null -> {
-                    pullRemoteFolder(folderId, key, remote)
+                    pullRemoteFolder(folderId, key, remote, existsLocally = false)
                 }
 
                 // Case A5: Both local and remote exist
@@ -426,7 +565,7 @@ class CloudSyncEngine internal constructor(
                     val hash = localHash!!
                     if (hash == remote.hash) {
                         if (base == null || base.lastSyncedHash != hash || base.isDeletedLocally) {
-                            saveFolderRecord(folderId, key, hash, remote.updatedAt)
+                            persistRecordUpsertNow(buildFolderRecord(folderId, key, hash, remote.updatedAt))
                         }
                     } else {
                         val localChanged = baseHash == null || hash != baseHash
@@ -434,13 +573,13 @@ class CloudSyncEngine internal constructor(
                         if (localChanged && !remoteChanged) {
                             pushLocalFolder(folderId, key, local, hash)
                         } else if (!localChanged && remoteChanged) {
-                            pullRemoteFolder(folderId, key, remote)
+                            pullRemoteFolder(folderId, key, remote, existsLocally = true)
                         } else {
                             // Both changed: prefer the newer folder metadata
                             val remoteMs = parseTimestampMs(remote.updatedAt)
                             val localBaseMs = parseTimestampMs(base?.lastSyncedUpdatedAt ?: local.createdAt)
                             if (remoteMs > localBaseMs) {
-                                pullRemoteFolder(folderId, key, remote)
+                                pullRemoteFolder(folderId, key, remote, existsLocally = true)
                             } else {
                                 pushLocalFolder(folderId, key, local, hash)
                             }
@@ -449,6 +588,47 @@ class CloudSyncEngine internal constructor(
                 }
             }
         }
+
+        private fun buildFolderRecord(
+            folderId: String,
+            key: String,
+            hash: String,
+            updatedAt: String
+        ) = SyncRecordEntity(
+            entityKey = key,
+            entityType = SyncRecordEntity.TYPE_FOLDER,
+            entityId = folderId,
+            lastSyncedHash = hash,
+            lastSyncedUpdatedAt = updatedAt
+        )
+
+        private fun buildNoteRecord(
+            noteId: String,
+            key: String,
+            hash: String,
+            updatedAt: String
+        ) = SyncRecordEntity(
+            entityKey = key,
+            entityType = SyncRecordEntity.TYPE_NOTE,
+            entityId = noteId,
+            lastSyncedHash = hash,
+            lastSyncedUpdatedAt = updatedAt
+        )
+
+        private fun buildTodoRecord(
+            todoId: String,
+            key: String,
+            hash: String,
+            updatedAt: String
+        ) = SyncRecordEntity(
+            entityKey = key,
+            entityType = SyncRecordEntity.TYPE_TODO,
+            entityId = todoId,
+            lastSyncedHash = hash,
+            lastSyncedUpdatedAt = updatedAt,
+            isDeletedLocally = false,
+            deletedAt = null
+        )
 
         private suspend fun pushLocalFolder(
             folderId: String,
@@ -464,52 +644,25 @@ class CloudSyncEngine internal constructor(
             nextRemoteFolderTombstones.remove(folderId)
             remoteIndexDirty = true
             pushedFolders++
-            saveFolderRecord(folderId, key, hash, nowIso)
+            stageRecordUpsert(buildFolderRecord(folderId, key, hash, nowIso))
         }
 
         private suspend fun pullRemoteFolder(
             folderId: String,
             key: String,
-            remote: SyncFolderPayload
+            remote: SyncFolderPayload,
+            existsLocally: Boolean
         ) {
-            folderDao.insertFolder(remote.folder)
+            if (existsLocally) {
+                // Use UPDATE instead of INSERT OR REPLACE so ForeignKey ON DELETE CASCADE
+                // on `notes(folder_id)` never deletes local notes inside the updated folder.
+                localStore.updateFolder(remote.folder)
+            } else {
+                localStore.insertFolder(remote.folder)
+            }
             pulledFolders++
             pulledAnyLocal = true
-            saveFolderRecord(folderId, key, remote.hash, remote.updatedAt)
-        }
-
-        private suspend fun saveFolderRecord(
-            folderId: String,
-            key: String,
-            hash: String,
-            updatedAt: String
-        ) {
-            val rec = SyncRecordEntity(
-                entityKey = key,
-                entityType = SyncRecordEntity.TYPE_FOLDER,
-                entityId = folderId,
-                lastSyncedHash = hash,
-                lastSyncedUpdatedAt = updatedAt
-            )
-            syncRecordDao.upsertRecord(rec)
-            allRecords[key] = rec
-        }
-
-        private suspend fun saveNoteRecord(
-            noteId: String,
-            key: String,
-            hash: String,
-            updatedAt: String
-        ) {
-            val rec = SyncRecordEntity(
-                entityKey = key,
-                entityType = SyncRecordEntity.TYPE_NOTE,
-                entityId = noteId,
-                lastSyncedHash = hash,
-                lastSyncedUpdatedAt = updatedAt
-            )
-            syncRecordDao.upsertRecord(rec)
-            allRecords[key] = rec
+            persistRecordUpsertNow(buildFolderRecord(folderId, key, remote.hash, remote.updatedAt))
         }
 
         private suspend fun uploadNoteAndMedia(
@@ -641,17 +794,34 @@ class CloudSyncEngine internal constructor(
             )
         }
 
-        private suspend fun pullRemoteNote(noteId: String, key: String) {
+        private suspend fun pullRemoteNote(
+            noteId: String,
+            key: String,
+            existingLocal: NoteEntity? = null
+        ) {
             val payload = fetchRemoteNotePayload(noteId) ?: return
-            val sanitized = sanitizeFolderId(payload.note).withComputedSummary()
+            val remoteNote = if (payload.note.id == noteId) payload.note else payload.note.copy(id = noteId)
+            val sanitized = sanitizeFolderId(remoteNote).withComputedSummary()
             val allMedia = (payload.mediaPaths + extractBackupMediaRelativePaths(listOf(sanitized))).distinct()
             downloadMissingMedia(allMedia)
-            noteDao.insertNote(sanitized)
+            val previousLocal = existingLocal ?: localStore.getNoteById(noteId)
+            if (previousLocal != null) {
+                if (previousLocal.content.isNotEmpty() && previousLocal.content != sanitized.content) {
+                    runCatching {
+                        localStore.saveNoteSnapshot(noteId, previousLocal.content)
+                    }
+                }
+                // Use UPDATE instead of INSERT OR REPLACE so ForeignKey ON DELETE CASCADE
+                // on `snapshots(note_id)` never wipes existing or newly saved snapshots.
+                localStore.updateNote(sanitized)
+            } else {
+                localStore.insertNote(sanitized)
+            }
             noteContentCache.invalidate(noteId)
             pulledNotes++
             pulledAnyLocal = true
             val finalHash = computeNoteHash(sanitized)
-            saveNoteRecord(noteId, key, finalHash, sanitized.updatedAt)
+            persistRecordUpsertNow(buildNoteRecord(noteId, key, finalHash, sanitized.updatedAt))
         }
 
         private suspend fun pushLocalNote(
@@ -669,13 +839,13 @@ class CloudSyncEngine internal constructor(
                 checkpointStage = checkpointStage
             )
             pushedNotes++
-            saveNoteRecord(noteId, key, hash, local.updatedAt)
+            stageRecordUpsert(buildNoteRecord(noteId, key, hash, local.updatedAt))
             maybeFlushCheckpoint(checkpointStage)
         }
 
         private suspend fun syncNotes() {
             onStage("正在比对笔记变更…")
-            val localNoteMetas = noteDao.getAllNoteSyncMeta().associateBy { it.id }
+            val localNoteMetas = localStore.getAllNoteSyncMeta().associateBy { it.id }
             val localNoteTombstoneIds = allRecords.values
                 .filter { it.entityType == SyncRecordEntity.TYPE_NOTE && it.isDeletedLocally }
                 .map { it.entityId }
@@ -730,7 +900,7 @@ class CloudSyncEngine internal constructor(
                 return
             }
 
-            val local = if (localMeta != null) noteDao.getNoteById(noteId) else null
+            val local = if (localMeta != null) localStore.getNoteById(noteId) else null
             val localHash = local?.let { computeNoteHash(it) }
             val localDeleted = local == null && base?.isDeletedLocally == true
             val isBeingEdited = activeEditingNoteId != null && noteId == activeEditingNoteId
@@ -748,17 +918,15 @@ class CloudSyncEngine internal constructor(
                             remoteIndexDirty = true
                             pendingIndexNoteOps++
                             deletedRemoteNotes++
-                            syncRecordDao.deleteRecord(key)
-                            allRecords.remove(key)
+                            stageRecordDelete(key)
                             maybeFlushCheckpoint(checkpointStage)
                         } else {
                             // Remote was edited while local deleted -> edit wins over delete
                             onStage("正在拉取云端更新 ($processedNotes/$totalNotesCount)…")
-                            pullRemoteNote(noteId, key)
+                            pullRemoteNote(noteId, key, existingLocal = null)
                         }
                     } else {
-                        syncRecordDao.deleteRecord(key)
-                        allRecords.remove(key)
+                        persistRecordDeleteNow(key)
                     }
                 }
 
@@ -766,12 +934,11 @@ class CloudSyncEngine internal constructor(
                 local != null && remoteEntry == null && remoteTombstone != null -> {
                     if (baseHash != null && localHash == baseHash) {
                         if (!isBeingEdited) {
-                            noteDao.deleteNoteById(noteId)
+                            localStore.deleteNoteById(noteId)
                             noteContentCache.invalidate(noteId)
                             deletedLocalNotes++
                             pulledAnyLocal = true
-                            syncRecordDao.deleteRecord(key)
-                            allRecords.remove(key)
+                            persistRecordDeleteNow(key)
                         }
                     } else {
                         // Locally modified or created -> keep local edit and push to cloud
@@ -805,7 +972,7 @@ class CloudSyncEngine internal constructor(
                 // Case B4: Only exists remotely -> Pull
                 local == null && remoteEntry != null -> {
                     onStage("正在拉取云端笔记 ($processedNotes/$totalNotesCount)…")
-                    pullRemoteNote(noteId, key)
+                    pullRemoteNote(noteId, key, existingLocal = null)
                 }
 
                 // Case B5: Exists on both local and remote
@@ -817,7 +984,7 @@ class CloudSyncEngine internal constructor(
                             downloadMissingMedia(remoteEntry.mediaPaths)
                         }
                         if (base == null || base.lastSyncedHash != hash || base.isDeletedLocally) {
-                            saveNoteRecord(noteId, key, hash, local.updatedAt)
+                            persistRecordUpsertNow(buildNoteRecord(noteId, key, hash, local.updatedAt))
                         }
                     } else {
                         val localChanged = baseHash == null || hash != baseHash
@@ -839,7 +1006,7 @@ class CloudSyncEngine internal constructor(
                             !localChanged && remoteChanged -> {
                                 if (!isBeingEdited) {
                                     onStage("正在拉取更新 ($processedNotes/$totalNotesCount)…")
-                                    pullRemoteNote(noteId, key)
+                                    pullRemoteNote(noteId, key, existingLocal = local)
                                 }
                             }
 
@@ -870,7 +1037,12 @@ class CloudSyncEngine internal constructor(
         ) {
             onStage("检测到多端编辑冲突，正在保留冲突副本…")
             val remotePayload = fetchRemoteNotePayload(noteId) ?: return
-            val remoteNote = sanitizeFolderId(remotePayload.note)
+            val normalizedRemote = if (remotePayload.note.id == noteId) {
+                remotePayload.note
+            } else {
+                remotePayload.note.copy(id = noteId)
+            }
+            val remoteNote = sanitizeFolderId(normalizedRemote)
             val remoteMedia = (remotePayload.mediaPaths + extractBackupMediaRelativePaths(listOf(remoteNote))).distinct()
             downloadMissingMedia(remoteMedia)
 
@@ -881,7 +1053,7 @@ class CloudSyncEngine internal constructor(
                 // Local is newer -> keep local as main, save remote as conflict copy
                 val conflictCopy = buildConflictCopy(remoteNote).withComputedSummary()
                 val conflictHash = computeNoteHash(conflictCopy)
-                noteDao.insertNote(conflictCopy)
+                localStore.insertNote(conflictCopy)
                 noteContentCache.invalidate(conflictCopy.id)
                 uploadNoteAndMedia(
                     note = conflictCopy,
@@ -889,11 +1061,13 @@ class CloudSyncEngine internal constructor(
                     preferRemoteMediaCheck = false,
                     checkpointStage = checkpointStage
                 )
-                saveNoteRecord(
-                    noteId = conflictCopy.id,
-                    key = SyncRecordEntity.noteKey(conflictCopy.id),
-                    hash = conflictHash,
-                    updatedAt = conflictCopy.updatedAt
+                stageRecordUpsert(
+                    buildNoteRecord(
+                        noteId = conflictCopy.id,
+                        key = SyncRecordEntity.noteKey(conflictCopy.id),
+                        hash = conflictHash,
+                        updatedAt = conflictCopy.updatedAt
+                    )
                 )
 
                 uploadNoteAndMedia(
@@ -902,7 +1076,7 @@ class CloudSyncEngine internal constructor(
                     preferRemoteMediaCheck = false,
                     checkpointStage = checkpointStage
                 )
-                saveNoteRecord(noteId, key, localHash, local.updatedAt)
+                stageRecordUpsert(buildNoteRecord(noteId, key, localHash, local.updatedAt))
                 pushedNotes++
                 conflictCopiesCreated++
                 pulledAnyLocal = true
@@ -911,7 +1085,7 @@ class CloudSyncEngine internal constructor(
                 // Remote is newer -> save local as conflict copy, pull remote as main
                 val conflictCopy = buildConflictCopy(local).withComputedSummary()
                 val conflictHash = computeNoteHash(conflictCopy)
-                noteDao.insertNote(conflictCopy)
+                localStore.insertNote(conflictCopy)
                 noteContentCache.invalidate(conflictCopy.id)
                 uploadNoteAndMedia(
                     note = conflictCopy,
@@ -919,18 +1093,25 @@ class CloudSyncEngine internal constructor(
                     preferRemoteMediaCheck = false,
                     checkpointStage = checkpointStage
                 )
-                saveNoteRecord(
-                    noteId = conflictCopy.id,
-                    key = SyncRecordEntity.noteKey(conflictCopy.id),
-                    hash = conflictHash,
-                    updatedAt = conflictCopy.updatedAt
+                stageRecordUpsert(
+                    buildNoteRecord(
+                        noteId = conflictCopy.id,
+                        key = SyncRecordEntity.noteKey(conflictCopy.id),
+                        hash = conflictHash,
+                        updatedAt = conflictCopy.updatedAt
+                    )
                 )
 
                 val preparedRemote = remoteNote.withComputedSummary()
-                noteDao.insertNote(preparedRemote)
+                if (local.content.isNotEmpty() && local.content != preparedRemote.content) {
+                    runCatching {
+                        localStore.saveNoteSnapshot(noteId, local.content)
+                    }
+                }
+                localStore.updateNote(preparedRemote)
                 noteContentCache.invalidate(noteId)
                 val remoteFinalHash = computeNoteHash(preparedRemote)
-                saveNoteRecord(noteId, key, remoteFinalHash, preparedRemote.updatedAt)
+                persistRecordUpsertNow(buildNoteRecord(noteId, key, remoteFinalHash, preparedRemote.updatedAt))
                 pulledNotes++
                 conflictCopiesCreated++
                 pulledAnyLocal = true
@@ -940,7 +1121,7 @@ class CloudSyncEngine internal constructor(
 
         private suspend fun syncTodos() {
             onStage("正在同步待办事项…")
-            val localTodos = todoDao.getAllTodosRaw().associateBy { it.id }
+            val localTodos = localStore.getAllTodosRaw().associateBy { it.id }
 
             val localTodoTombstoneIds = allRecords.values
                 .filter { it.entityType == SyncRecordEntity.TYPE_TODO && it.isDeletedLocally }
@@ -982,26 +1163,23 @@ class CloudSyncEngine internal constructor(
                             nextRemoteTodoTombstones[todoId] = base.deletedAt ?: nowIso
                             remoteIndexDirty = true
                             deletedRemoteTodos++
-                            syncRecordDao.deleteRecord(key)
-                            allRecords.remove(key)
+                            stageRecordDelete(key)
                         } else {
                             // Remote modified while local deleted -> keep remote todo
                             pullRemoteTodo(todoId, key, remote)
                         }
                     } else {
-                        syncRecordDao.deleteRecord(key)
-                        allRecords.remove(key)
+                        persistRecordDeleteNow(key)
                     }
                 }
 
                 // Case T2: Remote tombstone exists (and no active remote todo)
                 local != null && remote == null && remoteTombstone != null -> {
                     if (baseHash != null && localHash == baseHash) {
-                        todoDao.deleteTodoById(todoId)
+                        localStore.deleteTodoById(todoId)
                         deletedLocalTodos++
                         pulledAnyLocal = true
-                        syncRecordDao.deleteRecord(key)
-                        allRecords.remove(key)
+                        persistRecordDeleteNow(key)
                     } else {
                         // Locally created or modified -> revive todo remotely
                         pushLocalTodo(todoId, key, local, localHash!!)
@@ -1023,7 +1201,7 @@ class CloudSyncEngine internal constructor(
                     val hash = localHash!!
                     if (hash == remote.hash) {
                         if (base == null || base.lastSyncedHash != hash || base.isDeletedLocally) {
-                            saveTodoRecord(todoId, key, hash, remote.updatedAt)
+                            persistRecordUpsertNow(buildTodoRecord(todoId, key, hash, remote.updatedAt))
                         }
                     } else {
                         val localChanged = baseHash == null || hash != baseHash
@@ -1062,7 +1240,7 @@ class CloudSyncEngine internal constructor(
             nextRemoteTodoTombstones.remove(todoId)
             remoteIndexDirty = true
             pushedTodos++
-            saveTodoRecord(todoId, key, hash, timestamp)
+            stageRecordUpsert(buildTodoRecord(todoId, key, hash, timestamp))
         }
 
         private suspend fun pullRemoteTodo(
@@ -1070,29 +1248,10 @@ class CloudSyncEngine internal constructor(
             key: String,
             remote: SyncTodoPayload
         ) {
-            todoDao.insertTodo(remote.todo)
+            localStore.insertTodo(remote.todo)
             pulledTodos++
             pulledAnyLocal = true
-            saveTodoRecord(todoId, key, remote.hash, remote.updatedAt)
-        }
-
-        private suspend fun saveTodoRecord(
-            todoId: String,
-            key: String,
-            hash: String,
-            updatedAt: String
-        ) {
-            val rec = SyncRecordEntity(
-                entityKey = key,
-                entityType = SyncRecordEntity.TYPE_TODO,
-                entityId = todoId,
-                lastSyncedHash = hash,
-                lastSyncedUpdatedAt = updatedAt,
-                isDeletedLocally = false,
-                deletedAt = null
-            )
-            syncRecordDao.upsertRecord(rec)
-            allRecords[key] = rec
+            persistRecordUpsertNow(buildTodoRecord(todoId, key, remote.hash, remote.updatedAt))
         }
     }
 

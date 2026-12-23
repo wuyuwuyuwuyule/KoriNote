@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -39,8 +40,11 @@ import kotlinx.serialization.json.Json
 import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.NoteSearchHit
 import org.yangdai.kori.data.local.entity.NoteSummary
 import org.yangdai.kori.data.local.entity.NoteType
+import org.yangdai.kori.data.local.search.shouldUseSearchSnippet
+import org.yangdai.kori.data.local.search.tokenizeSearchQuery
 import org.yangdai.kori.data.local.entity.SyncRecordEntity
 import org.yangdai.kori.data.local.entity.TodoEntity
 import org.yangdai.kori.data.local.entity.TodoSubTask
@@ -606,25 +610,47 @@ class MainViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val searchResultSummaries: StateFlow<List<NoteSummary>> = combine(
-        _searchKeyword,
+    private val debouncedSearchKeyword: StateFlow<String> = _searchKeyword
+        .map { it.trim() }
+        .distinctUntilChanged()
+        .flatMapLatest { keyword ->
+            if (keyword.isEmpty()) {
+                flowOf("")
+            } else {
+                flow {
+                    delay(90L)
+                    emit(keyword)
+                }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = ""
+        )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val searchResultHits: StateFlow<List<NoteSearchHit>> = combine(
+        debouncedSearchKeyword,
         _dateFilter,
         _noteSortTypeFlow
     ) { keyword, filter, sortType ->
-        Triple(keyword.trim(), filter, sortType)
+        Triple(keyword, filter, sortType)
     }.flatMapLatest { (keyword, filter, sortType) ->
         when {
             keyword.isEmpty() && filter == null -> flowOf(emptyList())
             keyword.isEmpty() && filter != null -> {
                 val tz = TimeZone.currentSystemDefault()
-                allNoteSummaries.map { notes -> notes.filter { filter.matches(it, tz) } }
+                allNoteSummaries.map { notes ->
+                    notes.filter { filter.matches(it, tz) }.map { NoteSearchHit(it) }
+                }
             }
 
-            filter == null -> noteRepository.searchNoteSummariesByKeyword(keyword, sortType)
+            filter == null -> noteRepository.searchNoteHitsByKeyword(keyword, sortType)
             else -> {
                 val tz = TimeZone.currentSystemDefault()
-                noteRepository.searchNoteSummariesByKeyword(keyword, sortType)
-                    .map { notes -> notes.filter { filter.matches(it, tz) } }
+                noteRepository.searchNoteHitsByKeyword(keyword, sortType)
+                    .map { hits -> hits.filter { filter.matches(it.summary, tz) } }
             }
         }
     }.stateIn(
@@ -633,8 +659,31 @@ class MainViewModel(
         initialValue = emptyList()
     )
 
-    val searchResultCards: StateFlow<List<NoteCardUiModel>> = searchResultSummaries
-        .map { summaries -> mapSummariesReusingCache(summaries) }
+    val searchResultSummaries: StateFlow<List<NoteSummary>> = searchResultHits
+        .map { hits -> hits.map { it.summary } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyList()
+        )
+
+    val searchResultCards: StateFlow<List<NoteCardUiModel>> = combine(
+        searchResultHits,
+        debouncedSearchKeyword
+    ) { hits, keyword ->
+        if (hits.isEmpty()) return@combine emptyList()
+        val baseCards = mapSummariesReusingCache(hits.map { it.summary })
+        val terms = tokenizeSearchQuery(keyword)
+        if (terms.isEmpty()) return@combine baseCards
+        baseCards.mapIndexed { index, card ->
+            val snippet = hits[index].matchedSnippet
+            if (snippet != null && shouldUseSearchSnippet(card.resolvedTitle, card.resolvedPreview, terms)) {
+                card.copy(searchSnippet = snippet)
+            } else {
+                card
+            }
+        }
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -717,6 +766,7 @@ class MainViewModel(
     init {
         viewModelScope.launch(Dispatchers.IO) {
             noteRepository.backfillMissingSummaries()
+            noteRepository.backfillMissingSearchIndex()
         }
         viewModelScope.launch(Dispatchers.IO) {
             delay(650L)

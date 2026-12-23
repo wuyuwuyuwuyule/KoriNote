@@ -5,6 +5,7 @@ import org.yangdai.kori.data.cache.NoteContentCache
 import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.dao.FolderDao.FolderWithNoteCount
 import org.yangdai.kori.data.local.dao.NoteDao
+import org.yangdai.kori.data.local.dao.NoteSearchDao
 import org.yangdai.kori.data.local.dao.SyncRecordDao
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.SyncRecordEntity
@@ -17,6 +18,7 @@ import kotlin.time.Clock
 class FolderRepositoryImpl(
     private val dao: FolderDao,
     private val noteDao: NoteDao,
+    private val noteSearchDao: NoteSearchDao,
     private val syncRecordDao: SyncRecordDao,
     private val syncChangeNotifier: SyncChangeNotifier,
     private val noteContentCache: NoteContentCache = NoteContentCache()
@@ -46,6 +48,7 @@ class FolderRepositoryImpl(
         dao.clearParentIdForChildren(folder.id)
         val affectedNoteIds = recordFolderAndCascadeNoteTombstones(folder.id)
         dao.deleteFolder(folder)
+        noteSearchDao.deleteByNoteIds(affectedNoteIds)
         noteContentCache.invalidate(affectedNoteIds)
         syncChangeNotifier.onLocalDataMutated()
     }
@@ -54,6 +57,7 @@ class FolderRepositoryImpl(
         dao.clearParentIdForChildren(id)
         val affectedNoteIds = recordFolderAndCascadeNoteTombstones(id)
         dao.deleteFolderById(id)
+        noteSearchDao.deleteByNoteIds(affectedNoteIds)
         noteContentCache.invalidate(affectedNoteIds)
         syncChangeNotifier.onLocalDataMutated()
     }
@@ -95,6 +99,7 @@ class FolderRepositoryImpl(
     override suspend fun deleteAllFolders() {
         // Local database reset: do not propagate destructive tombstones to cloud
         dao.deleteAllFolders()
+        noteSearchDao.deleteAll()
         noteContentCache.invalidateAll()
         syncRecordDao.deleteAllRecords()
     }

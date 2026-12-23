@@ -12,11 +12,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import org.yangdai.kori.data.local.dao.FolderDao
 import org.yangdai.kori.data.local.dao.NoteDao
+import org.yangdai.kori.data.local.dao.NoteSearchDao
 import org.yangdai.kori.data.local.dao.SnapshotDao
 import org.yangdai.kori.data.local.dao.SyncRecordDao
 import org.yangdai.kori.data.local.dao.TodoDao
 import org.yangdai.kori.data.local.entity.FolderEntity
 import org.yangdai.kori.data.local.entity.NoteEntity
+import org.yangdai.kori.data.local.entity.NoteSearchContentEntity
 import org.yangdai.kori.data.local.entity.SnapshotEntity
 import org.yangdai.kori.data.local.entity.SyncRecordEntity
 import org.yangdai.kori.data.local.entity.TodoEntity
@@ -136,20 +138,89 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+internal fun ensureNoteSearchFtsSchema(connection: SQLiteConnection) {
+    connection.execSQL(
+        """
+        CREATE VIRTUAL TABLE IF NOT EXISTS `notes_fts` USING fts5(
+            `title`,
+            `plain_content`,
+            content='note_search_content',
+            content_rowid='id',
+            tokenize='trigram'
+        )
+        """.trimIndent()
+    )
+    connection.execSQL(
+        """
+        CREATE TRIGGER IF NOT EXISTS `trg_note_search_ai` AFTER INSERT ON `note_search_content` BEGIN
+            INSERT INTO `notes_fts`(`rowid`, `title`, `plain_content`)
+            VALUES (new.`id`, new.`title`, new.`plain_content`);
+        END
+        """.trimIndent()
+    )
+    connection.execSQL(
+        """
+        CREATE TRIGGER IF NOT EXISTS `trg_note_search_ad` AFTER DELETE ON `note_search_content` BEGIN
+            INSERT INTO `notes_fts`(`notes_fts`, `rowid`, `title`, `plain_content`)
+            VALUES ('delete', old.`id`, old.`title`, old.`plain_content`);
+        END
+        """.trimIndent()
+    )
+    connection.execSQL(
+        """
+        CREATE TRIGGER IF NOT EXISTS `trg_note_search_au` AFTER UPDATE OF `title`, `plain_content` ON `note_search_content` BEGIN
+            INSERT INTO `notes_fts`(`notes_fts`, `rowid`, `title`, `plain_content`)
+            VALUES ('delete', old.`id`, old.`title`, old.`plain_content`);
+            INSERT INTO `notes_fts`(`rowid`, `title`, `plain_content`)
+            VALUES (new.`id`, new.`title`, new.`plain_content`);
+        END
+        """.trimIndent()
+    )
+    connection.execSQL(
+        """
+        CREATE TRIGGER IF NOT EXISTS `trg_notes_ad_search_cleanup` AFTER DELETE ON `notes` BEGIN
+            DELETE FROM `note_search_content` WHERE `note_id` = old.`id`;
+        END
+        """.trimIndent()
+    )
+}
+
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `note_search_content` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `note_id` TEXT NOT NULL,
+                `title` TEXT NOT NULL,
+                `plain_content` TEXT NOT NULL,
+                `index_version` INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        connection.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `idx_note_search_content_note_id` ON `note_search_content` (`note_id`)"
+        )
+        ensureNoteSearchFtsSchema(connection)
+    }
+}
+
 @Database(
     entities = [
         NoteEntity::class,
+        NoteSearchContentEntity::class,
         FolderEntity::class,
         SnapshotEntity::class,
         SyncRecordEntity::class,
         TodoEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
+    abstract fun noteSearchDao(): NoteSearchDao
     abstract fun folderDao(): FolderDao
     abstract fun snapshotDao(): SnapshotDao
     abstract fun syncRecordDao(): SyncRecordDao
@@ -172,7 +243,19 @@ fun getRoomDatabase(
             MIGRATION_3_4,
             MIGRATION_4_5,
             MIGRATION_5_6,
-            MIGRATION_6_7
+            MIGRATION_6_7,
+            MIGRATION_7_8
+        )
+        .addCallback(
+            object : RoomDatabase.Callback() {
+                override fun onCreate(connection: SQLiteConnection) {
+                    ensureNoteSearchFtsSchema(connection)
+                }
+
+                override fun onOpen(connection: SQLiteConnection) {
+                    ensureNoteSearchFtsSchema(connection)
+                }
+            }
         )
         .fallbackToDestructiveMigration(true)
         .fallbackToDestructiveMigrationOnDowngrade(true)

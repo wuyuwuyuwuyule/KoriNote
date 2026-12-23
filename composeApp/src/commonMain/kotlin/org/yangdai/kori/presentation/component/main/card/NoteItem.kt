@@ -307,9 +307,14 @@ fun NoteCard(
         NoteType.RICH_TEXT, NoteType.PLAIN_TEXT -> null
     }
     val maxPreviewLines = if (noteItemProperties.cardSize == CardSize.DEFAULT) 2 else 1
+    val activePreviewText = if (keyword.isNotBlank() && !note.searchSnippet.isNullOrBlank()) {
+        note.searchSnippet
+    } else {
+        note.resolvedPreview
+    }
     val showPreviewLine = noteItemProperties.cardSize != CardSize.TITLE_ONLY &&
         note.noteType != NoteType.Drawing &&
-        note.resolvedPreview.isNotBlank()
+        activePreviewText.isNotBlank()
 
     val containerColor = when {
         selectedProgress <= 0.001f -> baseCardContainerColor
@@ -446,8 +451,8 @@ fun NoteCard(
                         val previewText = when (note.noteType) {
                             NoteType.MARKDOWN -> {
                                 if (keyword.isNotBlank()) {
-                                    remember(note.resolvedPreview, keyword, highlightColor) {
-                                        buildHighlightedAnnotatedString(note.resolvedPreview, keyword, highlightColor)
+                                    remember(activePreviewText, keyword, highlightColor) {
+                                        buildHighlightedAnnotatedString(activePreviewText, keyword, highlightColor)
                                     }
                                 } else {
                                     remember(note.rawFormattedLines) {
@@ -458,8 +463,8 @@ fun NoteCard(
 
                             NoteType.TODO -> {
                                 if (keyword.isNotBlank()) {
-                                    remember(note.resolvedPreview, keyword, highlightColor) {
-                                        buildHighlightedAnnotatedString(note.resolvedPreview, keyword, highlightColor)
+                                    remember(activePreviewText, keyword, highlightColor) {
+                                        buildHighlightedAnnotatedString(activePreviewText, keyword, highlightColor)
                                     }
                                 } else {
                                     remember(note.rawFormattedLines) {
@@ -468,8 +473,8 @@ fun NoteCard(
                                 }
                             }
 
-                            else -> remember(note.resolvedPreview, keyword, highlightColor) {
-                                buildHighlightedAnnotatedString(note.resolvedPreview, keyword, highlightColor)
+                            else -> remember(activePreviewText, keyword, highlightColor) {
+                                buildHighlightedAnnotatedString(activePreviewText, keyword, highlightColor)
                             }
                         }
 

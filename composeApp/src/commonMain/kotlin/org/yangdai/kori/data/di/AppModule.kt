@@ -35,11 +35,11 @@ val appModule = module {
     single<SyncChangeNotifier> { get<CloudSyncManager>() }
     single<FolderRepository> {
         val db = get<AppDatabase>()
-        FolderRepositoryImpl(db.folderDao(), db.noteDao(), db.syncRecordDao(), get(), get())
+        FolderRepositoryImpl(db.folderDao(), db.noteDao(), db.noteSearchDao(), db.syncRecordDao(), get(), get())
     }
     single<NoteRepository> {
         val db = get<AppDatabase>()
-        NoteRepositoryImpl(db.noteDao(), db.syncRecordDao(), get(), get())
+        NoteRepositoryImpl(db.noteDao(), db.noteSearchDao(), db.syncRecordDao(), get(), get())
     }
     single<TodoRepository> {
         val db = get<AppDatabase>()

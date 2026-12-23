@@ -17,6 +17,7 @@ import org.yangdai.kori.data.local.entity.NoteEntity
 import org.yangdai.kori.data.local.entity.NoteSummary
 import org.yangdai.kori.data.local.entity.NoteType
 import org.yangdai.kori.data.local.entity.computeNoteSummary
+import org.yangdai.kori.data.local.search.tokenizeSearchQuery
 import org.yangdai.kori.presentation.component.note.richtext.extractFirstImageUrl
 import org.yangdai.kori.presentation.component.note.richtext.htmlToCardPreviewText
 import kotlin.time.Clock
@@ -45,7 +46,8 @@ data class NoteCardUiModel(
     val createdTimeLabel: String,
     val updatedTimeLabel: String,
     val createdYearMonthLabel: String = "",
-    val updatedYearMonthLabel: String = ""
+    val updatedYearMonthLabel: String = "",
+    val searchSnippet: String? = null
 )
 
 /**
@@ -197,31 +199,56 @@ fun NoteEntity.toCardUiModel(
 }
 
 /**
- * Highlights all case-insensitive occurrences of [keyword] in [text].
+ * Highlights all case-insensitive occurrences of space-separated search terms in [keyword]
+ * within [text], safely merging overlapping match spans.
  */
 fun buildHighlightedAnnotatedString(
     text: String,
     keyword: String,
     highlightColor: Color
 ): AnnotatedString = buildAnnotatedString {
-    if (keyword.isBlank() || text.isEmpty()) {
+    val terms = tokenizeSearchQuery(keyword)
+    if (terms.isEmpty() || text.isEmpty()) {
         append(text)
         return@buildAnnotatedString
     }
-    var startIndex = 0
-    while (startIndex < text.length) {
-        val matchIndex = text.indexOf(keyword, startIndex = startIndex, ignoreCase = true)
-        if (matchIndex == -1) {
-            append(text.substring(startIndex))
-            break
+    val ranges = ArrayList<IntRange>()
+    for (term in terms) {
+        var startIndex = 0
+        while (startIndex < text.length) {
+            val matchIndex = text.indexOf(term, startIndex = startIndex, ignoreCase = true)
+            if (matchIndex == -1) break
+            ranges.add(matchIndex until (matchIndex + term.length))
+            startIndex = matchIndex + term.length
         }
-        if (matchIndex > startIndex) {
-            append(text.substring(startIndex, matchIndex))
+    }
+    if (ranges.isEmpty()) {
+        append(text)
+        return@buildAnnotatedString
+    }
+    ranges.sortWith(compareBy<IntRange> { it.first }.thenByDescending { it.last })
+    val merged = ArrayList<IntRange>(ranges.size)
+    for (range in ranges) {
+        val last = merged.lastOrNull()
+        if (last == null || range.first > last.last + 1) {
+            merged.add(range)
+        } else if (range.last > last.last) {
+            merged[merged.lastIndex] = last.first..range.last
+        }
+    }
+
+    var cursor = 0
+    for (span in merged) {
+        if (span.first > cursor) {
+            append(text.substring(cursor, span.first))
         }
         withStyle(SpanStyle(background = highlightColor)) {
-            append(text.substring(matchIndex, matchIndex + keyword.length))
+            append(text.substring(span.first, span.last + 1))
         }
-        startIndex = matchIndex + keyword.length
+        cursor = span.last + 1
+    }
+    if (cursor < text.length) {
+        append(text.substring(cursor))
     }
 }
 

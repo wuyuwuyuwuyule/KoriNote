@@ -64,6 +64,26 @@ interface SyncRecordDao {
         }
     }
 
+    /**
+     * Atomically commits deferred sync_records changes after a remote checkpoint succeeds.
+     */
+    @Transaction
+    suspend fun commitPendingRecordChanges(
+        upserts: List<SyncRecordEntity>,
+        deleteKeys: List<String>
+    ) {
+        if (deleteKeys.isNotEmpty()) {
+            deleteKeys.chunked(500).forEach { chunk ->
+                deleteRecordsByKeysChunk(chunk)
+            }
+        }
+        if (upserts.isNotEmpty()) {
+            upserts.chunked(500).forEach { chunk ->
+                upsertRecords(chunk)
+            }
+        }
+    }
+
     @Transaction
     suspend fun clearLocalTombstoneIfPresent(entityKey: String) {
         val existing = getRecord(entityKey) ?: return
