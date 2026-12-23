@@ -159,7 +159,7 @@ class CloudSyncEngineTest {
         assertEquals("<p>Remote updated content</p>", localStore.notes["n-snap"]?.content)
 
         // Snapshot of previous local content was saved and UPDATE (not INSERT OR REPLACE) was used
-        assertEquals(listOf("<p>Local original content</p>"), localStore.savedSnapshots["n-snap"])
+        assertEquals(listOf("<p>Local original content</p>"), localStore.savedSnapshots["n-snap"]?.toList())
         assertTrue("n-snap" in localStore.updateNoteCalls)
         assertTrue("n-snap" !in localStore.insertNoteCalls)
     }
