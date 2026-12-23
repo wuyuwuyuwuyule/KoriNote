@@ -18,5 +18,9 @@ captures
 **/xcshareddata/WorkspaceSettings.xcsettings
 rich-editor/node_modules/
 rich-editor/dist-preview/
+mcp-server/node_modules/
+mcp-server/dist/
+mcp-server/.env
+mcp-server/.cache/
 brand-preview/
 apk-downloads/
